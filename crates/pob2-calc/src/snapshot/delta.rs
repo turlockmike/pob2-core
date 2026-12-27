@@ -1,22 +1,51 @@
 //! What a tree edit changed, and whether a stage could notice.
 
 use super::*;
+use overlay::AttrGuardCheck;
+use pass1_cache::lazy_entry;
 
-/// Per-call state of [`BaseSnapshot::evaluate_tree_delta_req`]: the diffs and the lazily built
-/// edited inputs (each weapon set at most once).
+/// Per-call state of one evaluated edit: the diffs and the lazily built edited inputs (each
+/// weapon set at most once).
 pub(super) struct DeltaCtx<'s> {
     pub(super) snap: &'s BaseSnapshot,
-    pub(super) game: &'s GameData,
-    pub(super) parser: &'s ModParser,
-    pub(super) cat: &'s SkillCatalog,
+    pub(super) data: SweepData<'s>,
     pub(super) edit: &'s TreeEdit,
+    /// Some diff is [`TreeDiff::structural`].
     pub(super) structural: bool,
     pub(super) diffs: [Option<TreeDiff>; 2],
-    pub(super) rebuilt: [RebuiltTreeSlot; 2],
-    pub(super) cells: [OnceCell<EditedSet<'s>>; 2],
+    rebuilt: [RebuiltTreeSlot; 2],
+    cells: [OnceCell<EditedSet<'s>>; 2],
+    /// Tree inputs with the patch applied that [`EditedSet::tree_borrowed_for_patch`] left out.
+    patched: [OnceCell<TreeInput>; 2],
+}
+
+/// What an edit does to a cached Pass 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Pass1Change {
+    None,
+    /// Only granted-skill levels change, through these new `(Str, Dex, Int)`.
+    Attrs([f64; 3]),
+    /// Pass 1 reads the edit.
+    Reads,
 }
 
 impl<'s> DeltaCtx<'s> {
+    pub(super) fn new(snap: &'s BaseSnapshot, data: SweepData<'s>, edit: &'s TreeEdit) -> Self {
+        Self::with_diffs(snap, data, edit, BaseSnapshot::tree_diff)
+    }
+
+    /// [`Self::new`] without copying the mods of plain changed nodes into the diff.
+    pub(super) fn for_sweep(snap: &'s BaseSnapshot, data: SweepData<'s>, edit: &'s TreeEdit) -> Self {
+        Self::with_diffs(snap, data, edit, BaseSnapshot::tree_diff_sweep)
+    }
+
+    fn with_diffs(snap: &'s BaseSnapshot, data: SweepData<'s>, edit: &'s TreeEdit, diff: fn(&BaseSnapshot, &ModParser, u8, &TreeEdit) -> TreeDiff) -> Self {
+        let mut diffs = [Some(diff(snap, data.parser, 1, edit)), snap.uses_ws2.then(|| diff(snap, data.parser, 2, edit))];
+        let structural = diffs.iter().flatten().any(|d| d.structural);
+        let rebuilt = diffs.each_mut().map(|d| RefCell::new(d.as_mut().and_then(|d| d.rebuilt.take())));
+        DeltaCtx { snap, data, edit, structural, diffs, rebuilt, cells: Default::default(), patched: Default::default() }
+    }
+
     /// Short-circuit predicate over every delta mod across all active weapon-set diffs.
     pub(super) fn any_diff_mod(&self, mut f: impl FnMut(&Mod) -> bool) -> bool {
         for (i, d_opt) in self.diffs.iter().enumerate() {
@@ -31,157 +60,24 @@ impl<'s> DeltaCtx<'s> {
 
     /// `true` when the edit may change a stage with trace `read`.
     pub(super) fn affects(&self, read: &ReadTrace) -> bool {
-        self.structural || self.any_diff_mod(|m| self.snap.mod_can_affect(self.cat, read, m))
+        self.structural || self.any_diff_mod(|m| self.snap.mod_can_affect(self.data.cat, read, m))
     }
 
-    /// `true` when the edit may change a cached [`Pass1Snapshot`] under `read` and `guard`,
-    /// checking both the read trace and `Pass1AttrGuard` (supporting both `Base` and `Inc`).
-    pub(super) fn pass1_affects_with(&self, read: &ReadTrace, guard: Option<&Pass1AttrGuard>) -> bool {
+    /// What the edit does to a Pass 1 with trace `read` whose granted-skill levels hold within
+    /// `guard`.
+    pub(super) fn pass1_change(&self, read: &ReadTrace, guard: Option<&Pass1AttrGuard>) -> Pass1Change {
         if self.affects(read) {
-            return true;
+            return Pass1Change::Reads;
         }
-        let Some(g) = guard else { return false };
-        let pure_add = self.edit.remove.is_empty() && self.edit.attr.is_empty();
-        let pure_rem = self.edit.add.is_empty() && self.edit.add_mode.is_empty() && self.edit.attr.is_empty() && self.edit.grant.is_empty();
-        let mut flat = [0.0f64; 3];
-        let mut inc = [0.0f64; 3];
-        let mut touched = [false; 3];
-        let aborted = self.any_diff_mod(|m| {
-            let axes: [bool; 3] = match m.name.as_str() {
-                "Str" => [true, false, false],
-                "Dex" => [false, true, false],
-                "Int" => [false, false, true],
-                "AllAttributes" | "Attributes" => [true, true, true],
-                _ => return false,
-            };
-            if !(0..3).any(|a| axes[a] && g.bounds.used[a]) {
-                return false;
-            }
-            if !pure_add && !pure_rem {
-                return true;
-            }
-            if !matches!(m.kind, ModKind::Base | ModKind::Inc) || !m.tags.is_empty() || m.flags != pob2_mods::ModFlags::NONE || m.keyword_flags != pob2_mods::KeywordFlags::NONE {
-                return true;
-            }
-            let Some(v) = m.value.as_f64().filter(|x| x.is_finite() && *x >= 0.0) else {
-                return true;
-            };
-            for a in 0..3 {
-                if axes[a] && g.bounds.used[a] {
-                    if g.has_override[a] {
-                        return true;
-                    }
-                    touched[a] = true;
-                    if m.kind == ModKind::Base {
-                        flat[a] += v;
-                    } else {
-                        inc[a] += v;
-                    }
-                }
-            }
-            false
-        });
-        if aborted {
-            return true;
+        match guard.map(|g| self.edit.check_attr_guard(g, |visit| self.any_diff_mod(visit))) {
+            None | Some(AttrGuardCheck::Unchanged) => Pass1Change::None,
+            Some(AttrGuardCheck::Crossed(attrs)) => Pass1Change::Attrs(attrs),
+            Some(AttrGuardCheck::Unsupported) => Pass1Change::Reads,
         }
-        for a in 0..3 {
-            if !touched[a] {
-                continue;
-            }
-            if pure_add {
-                if g.bounds.next_req[a].is_finite() {
-                    let mult = (1.0 + (g.base_inc[a] + inc[a]) / 100.0) * g.base_more[a];
-                    let new_v = pob2_mods::round::round0((g.base_sum[a] + flat[a]) * mult).max(0.0);
-                    if new_v >= g.bounds.next_req[a] {
-                        return true;
-                    }
-                }
-            } else {
-                let mult = (1.0 + (g.base_inc[a] - inc[a]) / 100.0) * g.base_more[a];
-                let new_v = pob2_mods::round::round0((g.base_sum[a] - flat[a]) * mult).max(0.0);
-                if new_v < g.bounds.min_req[a] {
-                    return true;
-                }
-            }
-        }
-        false
     }
 
-    /// Compute the exact new `(Str, Dex, Int)` when every attribute mod touching a `guard`-used
-    /// axis is a plain untagged non-negative `Base` or `Inc` mod under a pure add or pure remove,
-    /// returning `Some(new_attrs)` only if it actually crosses `guard.bounds`.
-    pub(super) fn pass1_attr_delta(&self, g: &Pass1AttrGuard) -> Option<[f64; 3]> {
-        let pure_add = self.edit.remove.is_empty() && self.edit.attr.is_empty();
-        let pure_rem = self.edit.add.is_empty() && self.edit.add_mode.is_empty() && self.edit.attr.is_empty() && self.edit.grant.is_empty();
-        if !pure_add && !pure_rem {
-            return None;
-        }
-        let mut flat = [0.0f64; 3];
-        let mut inc = [0.0f64; 3];
-        let mut touched = [false; 3];
-        let aborted = self.any_diff_mod(|m| {
-            let axes: [bool; 3] = match m.name.as_str() {
-                "Str" => [true, false, false],
-                "Dex" => [false, true, false],
-                "Int" => [false, false, true],
-                "AllAttributes" | "Attributes" => [true, true, true],
-                _ => return false,
-            };
-            if !(0..3).any(|a| axes[a] && g.bounds.used[a]) {
-                return false;
-            }
-            if !matches!(m.kind, ModKind::Base | ModKind::Inc)
-                || !m.tags.is_empty()
-                || m.flags != pob2_mods::ModFlags::NONE
-                || m.keyword_flags != pob2_mods::KeywordFlags::NONE
-            {
-                return true;
-            }
-            let Some(v) = m.value.as_f64().filter(|x| x.is_finite() && *x >= 0.0) else {
-                return true;
-            };
-            for a in 0..3 {
-                if axes[a] && g.bounds.used[a] {
-                    if g.has_override[a] {
-                        return true;
-                    }
-                    touched[a] = true;
-                    if m.kind == ModKind::Base {
-                        flat[a] += v;
-                    } else {
-                        inc[a] += v;
-                    }
-                }
-            }
-            false
-        });
-        if aborted {
-            return None;
-        }
-        let mut new_attrs = g.bounds.base;
-        let mut crossed = false;
-        for a in 0..3 {
-            if !touched[a] {
-                continue;
-            }
-            let new_v = if pure_add {
-                let mult = (1.0 + (g.base_inc[a] + inc[a]) / 100.0) * g.base_more[a];
-                let v = pob2_mods::round::round0((g.base_sum[a] + flat[a]) * mult).max(0.0);
-                if g.bounds.next_req[a].is_finite() && v >= g.bounds.next_req[a] {
-                    crossed = true;
-                }
-                v
-            } else {
-                let mult = (1.0 + (g.base_inc[a] - inc[a]) / 100.0) * g.base_more[a];
-                let v = pob2_mods::round::round0((g.base_sum[a] - flat[a]) * mult).max(0.0);
-                if v < g.bounds.min_req[a] {
-                    crossed = true;
-                }
-                v
-            };
-            new_attrs[a] = new_v;
-        }
-        crossed.then_some(new_attrs)
+    pub(super) fn pass1_affects_with(&self, read: &ReadTrace, guard: Option<&Pass1AttrGuard>) -> bool {
+        self.pass1_change(read, guard) != Pass1Change::None
     }
 
     /// [`Self::pass1_affects_with`] using `p1.read` and `p1.attr_guard`.
@@ -320,24 +216,22 @@ impl<'s> DeltaCtx<'s> {
         self.set_ex(ws, None)
     }
 
-    /// Materialized [`TreeInput`] for weapon set `ws`, applying its [`NodePatch`] if `cells[i]`
-    /// was previously initialized via [`Self::set_ex`] with `tree_borrowed_for_patch = true`.
-    pub(super) fn materialized_tree_input(&self, ws: u8) -> Cow<'_, TreeInput> {
-        let i = usize::from(ws.clamp(1, 2) - 1);
+    /// The edited tree input of weapon set `ws`, also when [`Self::set_ex`] left its patch to
+    /// `init_env_cached`.
+    pub(super) fn tree_input(&self, ws: u8) -> &TreeInput {
+        let i = set_index(ws);
         let cur = self.set(ws);
-        if cur.tree_borrowed_for_patch {
-            if let Some(patch) = self.diffs[i].as_ref().and_then(|d| d.patch.as_ref()) {
-                return Cow::Owned(patch.apply(&cur.tree_input));
-            }
+        match self.diffs[i].as_ref().and_then(|d| d.patch.as_ref()) {
+            Some(patch) if cur.tree_borrowed_for_patch => self.patched[i].get_or_init(|| patch.apply(&cur.tree_input)),
+            _ => &cur.tree_input,
         }
-        Cow::Borrowed(&cur.tree_input)
     }
 
     /// Edited inputs of weapon set `ws`; when `sweep_buff_mode` is `Some(bm)` and the diff has a
     /// bucket-diff-safe plain [`NodePatch`], borrows `&set.tree_input` directly to avoid cloning
     /// all ~115 `NodeInput`s.
     pub(super) fn set_ex(&self, ws: u8, sweep_buff_mode: Option<crate::perform::BuffMode>) -> &EditedSet<'s> {
-        let i = usize::from(ws.clamp(1, 2) - 1);
+        let i = set_index(ws);
         self.cells[i].get_or_init(|| {
             let snap = self.snap;
             let set = &snap.sets[i];
@@ -372,24 +266,11 @@ impl<'s> DeltaCtx<'s> {
                 if eq_inert && !diff.removed_jewels.is_empty() {
                     let mut key = diff.removed_jewels.clone();
                     key.sort_unstable();
-                    let cell = {
-                        let hit = set.jewel_equip_cache.read().ok().and_then(|g| g.get(&key).cloned());
-                        match hit {
-                            Some(c) => c,
-                            None => match set.jewel_equip_cache.write() {
-                                Ok(mut g) => Arc::clone(g.entry(key.clone()).or_insert_with(|| Arc::new(std::sync::OnceLock::new()))),
-                                Err(_) => Arc::new(std::sync::OnceLock::new()),
-                            },
-                        }
-                    };
-                    let ji = Arc::clone(cell.get_or_init(|| {
+                    let ji = lazy_entry(&set.jewel_equip_cache, &key, || {
                         let eq = equipment_without_plain_jewels(&set.equipment, &set.plain_jewels, &key)
-                            .unwrap_or_else(|| {
-                                let tin_tmp = patch.apply(&set.tree_input);
-                                snap.equipment_for(self.game, self.parser, &tin_tmp, set.weapon_set)
-                            });
-                        Arc::new(build_plain_jewel_init_cache(&set.init_cache, &set.tree_input, Arc::new(eq)))
-                    }));
+                            .unwrap_or_else(|| snap.equipment_for(self.data.game, self.data.parser, &patch.apply(&set.tree_input), set.weapon_set));
+                        build_plain_jewel_init_cache(&set.init_cache, &set.tree_input, Arc::new(eq))
+                    });
                     if let Some(bm) = sweep_buff_mode {
                         if set.init_cache.can_bucket_diff_patch(patch, false, Some(&ji), bm, ws) {
                             return EditedSet {
@@ -411,17 +292,17 @@ impl<'s> DeltaCtx<'s> {
                     };
                 }
                 let tin = patch.apply(&set.tree_input);
-                let equipment = Arc::new(snap.equipment_for(self.game, self.parser, &tin, set.weapon_set));
+                let equipment = Arc::new(snap.equipment_for(self.data.game, self.data.parser, &tin, set.weapon_set));
                 return EditedSet { tree_diagnostics: Cow::Borrowed(&set.effective.diagnostics), tree_input: Cow::Owned(tin), equipment, jewel_init: None, tree_borrowed_for_patch: false };
             }
             // Structural / fallback diff already rebuilt `(diagnostics, tree_input)` once in
             // `tree_diff_full`: move it here instead of rebuilding `EffectiveTree` a second time.
             if let (Some(diff), Some((diags, tin))) = (self.diffs[i].as_ref(), self.rebuilt[i].borrow_mut().take()) {
                 let reuse = !self.structural && !diff.structural && !set.equipment_read.any_can_affect(&diff.mods);
-                let equipment = if reuse { Arc::clone(&set.equipment) } else { Arc::new(snap.equipment_for(self.game, self.parser, &tin, set.weapon_set)) };
+                let equipment = if reuse { Arc::clone(&set.equipment) } else { Arc::new(snap.equipment_for(self.data.game, self.data.parser, &tin, set.weapon_set)) };
                 return EditedSet { tree_diagnostics: Cow::Owned(diags), tree_input: Cow::Owned(tin), equipment, jewel_init: None, tree_borrowed_for_patch: false };
             }
-            let effective = self.edit.apply(self.parser, &set.effective);
+            let effective = self.edit.apply(self.data.parser, &set.effective);
             let tin = tree_input(&effective, Arc::clone(&set.tree_input.passive_catalog));
             let full;
             let diff = match &self.diffs[i] {
@@ -432,7 +313,7 @@ impl<'s> DeltaCtx<'s> {
                 }
             };
             let reuse = !self.structural && !diff.structural && !set.equipment_read.any_can_affect(&diff.mods);
-            let equipment = if reuse { Arc::clone(&set.equipment) } else { Arc::new(snap.equipment_for(self.game, self.parser, &tin, set.weapon_set)) };
+            let equipment = if reuse { Arc::clone(&set.equipment) } else { Arc::new(snap.equipment_for(self.data.game, self.data.parser, &tin, set.weapon_set)) };
             EditedSet { tree_diagnostics: Cow::Owned(effective.diagnostics), tree_input: Cow::Owned(tin), equipment, jewel_init: None, tree_borrowed_for_patch: false }
         })
     }

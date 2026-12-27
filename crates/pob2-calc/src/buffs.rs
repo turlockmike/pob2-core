@@ -70,6 +70,23 @@ pub struct SkillEffects {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+impl SkillEffects {
+    /// Same mods, conditions and multipliers on the player.
+    pub(crate) fn same_on_player(&self, base: &Self) -> bool {
+        self.player_mods == base.player_mods && self.player_conditions == base.player_conditions && self.player_multipliers == base.player_multipliers
+    }
+
+    /// Nothing `perform` applies to the player or the minion differs.
+    pub(crate) fn differs_only_on_enemy(&self, base: &Self) -> bool {
+        self.same_on_player(base) && self.minion_buffs == base.minion_buffs && self.exposure == base.exposure && self.frost_bomb_exposure_cap.to_bits() == base.frost_bomb_exposure_cap.to_bits()
+    }
+
+    /// A stage with trace `read` may see the enemy effects.
+    pub(crate) fn enemy_side_read_by(&self, read: &pob2_mods::ReadTrace) -> bool {
+        self.enemy_mods.iter().any(|m| read.mod_can_affect(m)) || self.enemy_conditions.iter().any(|c| read.actor_conditions.contains(c.as_str()))
+    }
+}
+
 /// One player buff / aura that also applies to `env.minion` (CAP-07 §6.3 step 6).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MinionBuff {

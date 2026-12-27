@@ -106,7 +106,7 @@ pub(super) fn dot_can_stack(s: &ActiveSkill<'_>) -> bool {
 /// `(skill part, skill name)` of a pass's minion as its Full DPS row shows them:
 /// "Skeletal Sniper: Gas Arrow" and "Gas Arrow".
 pub(super) fn minion_labels(cat: &SkillCatalog, pass1: &Pass1Output, minion_skill: Option<&ActiveSkill<'_>>) -> (Option<String>, Option<String>) {
-    let Some(setup) = pass1.main_minion.and_then(|i| pass1.minion_setups.get(i)) else {
+    let Some(setup) = pass1.main_minion_setup() else {
         return (None, None);
     };
     let minion = &setup.actor.template.name;
@@ -139,18 +139,12 @@ pub(crate) fn eval_fulldps_pass_on_env(
     skill: &crate::fulldps::FullDpsSkill,
     pf: &FullDpsPassFast,
     ovr: Option<&FullDpsPassP2Override>,
-    run_poff: bool,
-    run_minion: bool,
-    reuse_skills: bool,
-    reuse_ailments: bool,
-    use_fast_minion: bool,
-    fast_minion_skip_pools: bool,
-    fast_minion_skip_asm: bool,
+    reuse: PassReuse,
     pure_add_nodes: Option<&[&crate::tree::NodeInput]>,
     attr_base: Option<[f64; 3]>,
 ) -> Option<crate::fulldps::Pass> {
     let class_id = game.class_base(&env.tree.tree_version, &doc.character.class).map(|c| c.id);
-    let setup_opt = pass1.main_minion.and_then(|i| pass1.minion_setups.get(i));
+    let setup_opt = pass1.main_minion_setup();
     let active_mb = ovr.map_or(pf.minion_base.as_ref(), |o| o.minion_base.as_ref());
     let active_main_skill = ovr.map_or(pf.main_skill.as_ref(), |o| o.main_skill.as_ref());
     let active_minion_skill = ovr.map_or(pf.minion_skill.as_ref(), |o| o.minion_skill.as_ref());
@@ -162,12 +156,12 @@ pub(crate) fn eval_fulldps_pass_on_env(
     let active_minion_skill_part = ovr.map_or(pf.minion_skill_part.as_deref(), |o| o.minion_skill_part.as_deref());
     let active_minion_skill_name = ovr.map_or(pf.minion_skill_name.as_deref(), |o| o.minion_skill_name.as_deref());
 
-    if pf.has_minion && run_minion {
+    if pf.has_minion && reuse.run_minion {
         let setup = setup_opt?;
-        if use_fast_minion {
+        if reuse.minion {
             let mb = active_mb?;
-            let skip_pools = fast_minion_skip_pools && mb.pools_skip_safe;
-            let skip_asm = fast_minion_skip_asm && skip_pools;
+            let skip_pools = reuse.minion_pools && mb.pools_skip_safe;
+            let skip_asm = reuse.minion_action_speed && skip_pools;
             install_fast_minion_ex(env, setup, mb, skip_pools, skip_asm, pure_add_nodes);
         } else {
             // Run uncoupled minion perform directly on top of the shared post-perform player `env`
@@ -219,9 +213,9 @@ pub(crate) fn eval_fulldps_pass_on_env(
     }
 
     type MinionSweepOut = Option<(Output, Option<Output>)>;
-    let (player_out, dot_can_stack, minion_out): (Cow<'_, Output>, bool, MinionSweepOut) = if reuse_skills && reuse_ailments {
+    let (player_out, dot_can_stack, minion_out): (Cow<'_, Output>, bool, MinionSweepOut) = if reuse.skills && reuse.ailments {
         active_ailments.apply(&mut env.enemy, &mut env.output);
-        let (p_out, dcs) = if run_poff {
+        let (p_out, dcs) = if reuse.run_poff {
             let inst = active_main_skill.and_then(|cs| cs.instantiate_for_offence(cat, Some(&env.player)));
             match inst {
                 Some(mut s) => {
@@ -235,7 +229,7 @@ pub(crate) fn eval_fulldps_pass_on_env(
             (Cow::Borrowed(active_base_player_out), active_dot_can_stack)
         };
         let m_out = if pf.has_minion {
-            if run_minion {
+            if reuse.run_minion {
                 minion_offence_fulldps_sweep_cached(env, config, cat, active_minion_skill, active_il_skill, setup_opt)
             } else {
                 active_base_minion_out.clone()
@@ -249,12 +243,12 @@ pub(crate) fn eval_fulldps_pass_on_env(
         let sopts = skill_options(popts, ws, config);
         let mut bounds_storage = attr_base.map(GrantedAttrBounds::empty);
         let mut set = resolve_pass2_skills(&cx, doc, equipment, &env.player, &sopts, bounds_storage.as_mut());
-        if reuse_ailments {
+        if reuse.ailments {
             active_ailments.apply(&mut env.enemy, &mut env.output);
         } else {
             non_damaging_ailments(game, &env.player, &mut env.enemy, &mut env.output, &set);
         }
-        let (p_out, dcs) = if run_poff {
+        let (p_out, dcs) = if reuse.run_poff {
             match set.main_skill {
                 Some(i) => {
                     let s = &mut set.skills[i];
@@ -268,7 +262,7 @@ pub(crate) fn eval_fulldps_pass_on_env(
             (Cow::Borrowed(active_base_player_out), active_dot_can_stack)
         };
         let m_out = if pf.has_minion {
-            if run_minion {
+            if reuse.run_minion {
                 if env.minion_setups.is_empty() && !pass1.minion_setups.is_empty() {
                     env.minion_setups = pass1.minion_setups.clone();
                 }
@@ -350,13 +344,8 @@ pub(crate) fn build_fulldps_p1_overlay_p2(
             continue;
         };
         let first_base_p1 = &first_p.pass1.output;
-        let grp_p1_changed = first_proj.popts != first_base_p1.popts
-            || first_proj.effects != first_base_p1.effects
-            || first_proj.reservations != first_base_p1.reservations
-            || first_proj.gem_requirements != first_base_p1.gem_requirements;
-        let p1_player_fx_same = first_proj.effects.player_mods == first_base_p1.effects.player_mods
-            && first_proj.effects.player_conditions == first_base_p1.effects.player_conditions
-            && first_proj.effects.player_multipliers == first_base_p1.effects.player_multipliers;
+        let grp_p1_changed = !first_proj.same_for_player(first_base_p1);
+        let p1_player_fx_same = first_proj.effects.same_on_player(&first_base_p1.effects);
 
         // Rebuild group `SweepPass2Cache` only when group Pass-1 player state changed (and player
         // effects didn't introduce untraced reads).
@@ -400,8 +389,7 @@ pub(crate) fn build_fulldps_p1_overlay_p2(
                 continue;
             };
             let base_p1 = &p.pass1.output;
-            let minion_same = proj.main_minion == base_p1.main_minion
-                && proj.main_minion.and_then(|m| proj.minion_setups.get(m)) == base_p1.main_minion.and_then(|m| base_p1.minion_setups.get(m));
+            let minion_same = proj.same_main_minion(base_p1);
             let pass_p1_same = !grp_p1_changed && minion_same;
             if !has_p1_key && pass_p1_same && forced_attrs.is_none() {
                 continue;
@@ -448,7 +436,7 @@ pub(crate) fn build_fulldps_p1_overlay_p2(
             let ((cached_main_skill, cached_minion_skill, cached_il_skill, cached_ailments, base_player_out, base_minion_out, dot_can_stack, minion_skill_part, minion_skill_name, base_pass), tr_pass) =
                 ReadTrace::scope(|| {
                     if pf.has_minion && env.minion.is_none() {
-                        if let (Some(m), Some(setup)) = (mb.as_ref(), proj.main_minion.and_then(|i| proj.minion_setups.get(i))) {
+                        if let (Some(m), Some(setup)) = (mb.as_ref(), proj.main_minion_setup()) {
                             install_fast_minion(&mut env, setup, m, false, false);
                         } else {
                             perform_minion_stages(&mut env);
@@ -537,13 +525,7 @@ pub(crate) fn build_fulldps_p1_overlay_p2(
                 &p.skill,
                 pf,
                 Some(&ovr),
-                true,
-                pf.has_minion,
-                true,
-                true,
-                ovr.minion_base.is_some(),
-                !has_p1_key,
-                !has_p1_key,
+                PassReuse { run_poff: true, run_minion: pf.has_minion, skills: true, ailments: true, minion: ovr.minion_base.is_some(), minion_pools: !has_p1_key, minion_action_speed: !has_p1_key },
                 if has_p1_key { None } else { Some(&[]) },
                 forced_attrs,
             )

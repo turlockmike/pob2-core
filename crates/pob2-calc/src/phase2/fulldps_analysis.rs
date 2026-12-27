@@ -131,7 +131,7 @@ fn analyze_pass<'a>(g: &GroupInputs<'a>, run: &TracedPerform, env: &mut Env<'a>,
     let minion_skill = m_main.as_ref().map(CachedActiveSkill::from_active);
     let il_skill = m_il.as_ref().map(CachedActiveSkill::from_active);
     let (minion_skill_part, minion_skill_name) = minion_labels(cat, mem.pass1, m_main.as_ref());
-    let minion_template_id = mem.pass1.main_minion.and_then(|i| mem.pass1.minion_setups.get(i)).map(|s| s.actor.template.id.clone());
+    let minion_template_id = mem.pass1.main_minion_setup().map(|s| s.actor.template.id.clone());
 
     let mut minion_inner_read = ReadTrace::default();
     if let Some(mb) = &mut minion_base {
@@ -322,7 +322,7 @@ fn verify_passes(g: &GroupInputs<'_>, members: &[FullDpsGroupMember<'_>], passes
         let mut env = build_fulldps_group_env(g.game, g.doc, g.config, g.tinput, g.equipment, mem.pass1, &opts);
         let fast_minion = pf.minion_base.is_some();
         eval_fulldps_pass_on_env(
-            &mut env, g.game, g.cat, g.doc, &mem.popts, g.config, g.ws, g.equipment, mem.pass1, mem.skill, pf, None, true, pf.has_minion, true, true, fast_minion, true, true, opts.pure_add_nodes, g.attr_base,
+            &mut env, g.game, g.cat, g.doc, &mem.popts, g.config, g.ws, g.equipment, mem.pass1, mem.skill, pf, None, PassReuse { run_poff: true, run_minion: pf.has_minion, skills: true, ailments: true, minion: fast_minion, minion_pools: true, minion_action_speed: true }, opts.pure_add_nodes, g.attr_base,
         )
         .is_some_and(|got| crate::fulldps::passes_bit_exact(&got, mem.base_pass))
     };

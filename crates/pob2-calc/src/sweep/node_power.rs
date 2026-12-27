@@ -148,7 +148,7 @@ impl StatPlan<'_> {
         channel: crate::snapshot::SweepChannel,
     ) -> Vec<Measure> {
         if self.can_use_fast_sweep() {
-            let Some(after) = snap.evaluate_tree_delta_sweep_ex(eng.pack, eng.game, eng.parser, eng.cat, edit, self.req.need_ehp, true, self.is_offdef_only(), channel) else {
+            let Some(after) = snap.evaluate_tree_delta_sweep_ex(eng.sweep_data(), edit, self.req.need_ehp, self.is_offdef_only(), channel) else {
                 return self.zero_measures(flip);
             };
             return self
@@ -196,7 +196,7 @@ impl StatPlan<'_> {
                 .collect();
         }
         if self.is_fulldps_only() {
-            let Some(fd) = snap.evaluate_fulldps_sweep(eng.pack, eng.game, eng.parser, eng.cat, edit) else {
+            let Some(fd) = snap.evaluate_fulldps_sweep(eng.sweep_data(), edit) else {
                 return self.zero_measures(flip);
             };
             let after = StatSource { eval: None, fulldps: Some(&fd), used_full_dps: self.before.used_full_dps };

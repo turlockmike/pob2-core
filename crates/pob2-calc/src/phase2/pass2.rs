@@ -149,19 +149,32 @@ impl SweepOutputs {
     }
 }
 
+/// Which parts of a pass to evaluate, and which cached results to start from.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PassReuse {
+    /// Evaluate the player's offence (else the cached output stands).
+    pub run_poff: bool,
+    /// Evaluate the minion (else the cached output stands).
+    pub run_minion: bool,
+    /// Cached built skills.
+    pub skills: bool,
+    /// Cached ailment writes.
+    pub ailments: bool,
+    /// Cached minion `ModDB`.
+    pub minion: bool,
+    /// Cached pools of that minion.
+    pub minion_pools: bool,
+    /// Cached action speed of that minion.
+    pub minion_action_speed: bool,
+}
+
 /// Per-eval execution options for [`run_pass2_sweep`].
 pub(crate) struct SweepRunOpts<'a> {
     /// How to get to the post-perform env.
     pub replay: ReplayOpts<'a>,
     pub skip_minion_defence: bool,
     pub attr_base: Option<[f64; 3]>,
-    pub run_poff: bool,
-    pub run_minion: bool,
-    pub reuse_skills: bool,
-    pub reuse_ailments: bool,
-    pub use_fast_minion: bool,
-    pub fast_minion_skip_pools: bool,
-    pub fast_minion_skip_asm: bool,
+    pub reuse: PassReuse,
     pub base_offence: &'a Output,
     pub base_minion: Option<&'a Output>,
 }
@@ -186,21 +199,21 @@ pub(crate) fn run_pass2_sweep(
     let class_id = game.class_base(&tinput.tree_version, &doc.character.class).map(|c| c.id);
     let plan = ropts.replay.plan;
     let cache = ropts.replay.p2_cache;
-    let fast_minion: Option<&CachedMinionBase> = cache.and_then(|c| c.minion_base.as_ref()).filter(|_| ropts.run_minion && ropts.use_fast_minion);
+    let fast_minion: Option<&CachedMinionBase> = cache.and_then(|c| c.minion_base.as_ref()).filter(|_| ropts.reuse.run_minion && ropts.reuse.minion);
     let fast_minion_setup: Option<&MinionSetup> = fast_minion.and_then(|mb| pass1.minion_setups.get(mb.setup_idx));
 
     // The replay paths run neither the EHP estimate nor a live minion.
-    let replay_allowed = opts.build.skip_ehp && (!ropts.run_minion || fast_minion.is_some());
-    let live_minion = FullPathMinion::Present { main: ropts.run_minion && fast_minion.is_none(), skip_defence: ropts.skip_minion_defence };
+    let replay_allowed = opts.build.skip_ehp && (!ropts.reuse.run_minion || fast_minion.is_some());
+    let live_minion = FullPathMinion::Present { main: ropts.reuse.run_minion && fast_minion.is_none(), skip_defence: ropts.skip_minion_defence };
     let mut env = replay_env(game, doc, config, tinput, equipment, &pass1, &ropts.replay, replay_allowed, live_minion);
     if let (Some(mb), Some(setup)) = (fast_minion, fast_minion_setup) {
         let added = ropts.replay.pure_add_nodes.filter(|_| ropts.replay.equip_reused);
-        install_fast_minion_ex(&mut env, setup, mb, ropts.fast_minion_skip_pools, ropts.fast_minion_skip_asm, added);
+        install_fast_minion_ex(&mut env, setup, mb, ropts.reuse.minion_pools, ropts.reuse.minion_action_speed, added);
     }
     let mut ailments_applied = false;
     if !opts.build.skip_ehp {
         if enemy_may_be_chilled(&env) {
-            match cache.filter(|_| ropts.reuse_skills && ropts.reuse_ailments) {
+            match cache.filter(|_| ropts.reuse.skills && ropts.reuse.ailments) {
                 Some(cache) => cache.ailments.apply(&mut env.enemy, &mut env.output),
                 None => chill_enemy(&cx, doc, equipment, &mut env, &sopts),
             }
@@ -208,7 +221,7 @@ pub(crate) fn run_pass2_sweep(
         }
         crate::ehp::build_defence_estimations(&mut env, config);
     }
-    if !ropts.run_poff && !ropts.run_minion {
+    if !ropts.reuse.run_poff && !ropts.reuse.run_minion {
         return SweepOutputs {
             player: std::mem::take(&mut env.output),
             offence: ropts.base_offence.clone(),
@@ -217,12 +230,12 @@ pub(crate) fn run_pass2_sweep(
     }
 
     // Fast path: reuse cached Pass-2 `ActiveSkill`s and `non_damaging_ailments` delta when inert.
-    if ropts.reuse_skills && ropts.reuse_ailments {
+    if ropts.reuse.skills && ropts.reuse.ailments {
         if let Some(cache) = cache {
             if !ailments_applied {
                 cache.ailments.apply(&mut env.enemy, &mut env.output);
             }
-            let off_out = if ropts.run_poff {
+            let off_out = if ropts.reuse.run_poff {
                 let inst = cache.main_skill.as_ref().and_then(|cs| {
                     if plan.skip_offence_display {
                         cs.instantiate_for_offence(cat, Some(&env.player))
@@ -245,7 +258,7 @@ pub(crate) fn run_pass2_sweep(
             } else {
                 ropts.base_offence.clone()
             };
-            let minion = if ropts.run_minion {
+            let minion = if ropts.reuse.run_minion {
                 let setup_ref = fast_minion_setup.or_else(|| env.minion.as_ref().and_then(|st| pass1.minion_setups.get(st.setup)));
                 crate::minions::minion_offence_main_sweep_cached(&mut env, config, cat, cache.minion_skill.as_ref(), setup_ref)
             } else {
@@ -256,14 +269,14 @@ pub(crate) fn run_pass2_sweep(
     }
 
     // Slow path needs `env.minion_setups` for `create_minion_main_skill` / `with_minion_env`.
-    if ropts.run_minion && env.minion_setups.is_empty() && !pass1.minion_setups.is_empty() {
+    if ropts.reuse.run_minion && env.minion_setups.is_empty() && !pass1.minion_setups.is_empty() {
         env.minion_setups = pass1.minion_setups.clone();
     }
 
     let mut bounds_storage = ropts.attr_base.map(GrantedAttrBounds::empty);
     let mut set = resolve_pass2_skills(&cx, doc, equipment, &env.player, &sopts, bounds_storage.as_mut());
     non_damaging_ailments(game, &env.player, &mut env.enemy, &mut env.output, &set);
-    let off_out = if ropts.run_poff {
+    let off_out = if ropts.reuse.run_poff {
         match set.main_skill {
             Some(i) => {
                 let s = &mut set.skills[i];
@@ -280,7 +293,7 @@ pub(crate) fn run_pass2_sweep(
     } else {
         ropts.base_offence.clone()
     };
-    let minion = if ropts.run_minion {
+    let minion = if ropts.reuse.run_minion {
         let main_minion_skill = match set.main_skill {
             Some(i) if env.minion.is_some() => create_minion_main_skill(&cx, doc, &sopts, &env, &set.skills[i]),
             _ => None,

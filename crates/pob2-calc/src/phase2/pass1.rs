@@ -18,6 +18,27 @@ pub(crate) struct Pass1Output {
     pub has_paired_env: bool,
 }
 
+impl Pass1Output {
+    /// Setup of the main skill's minion.
+    pub(crate) fn main_minion_setup(&self) -> Option<&MinionSetup> {
+        self.main_minion.and_then(|i| self.minion_setups.get(i))
+    }
+
+    pub(crate) fn same_main_minion(&self, base: &Self) -> bool {
+        self.main_minion == base.main_minion && self.main_minion_setup() == base.main_minion_setup()
+    }
+
+    /// The requirement row of the support gems.
+    pub(crate) fn support_requirements(&self) -> Option<&GemRequirementRow> {
+        self.gem_requirements.iter().find(|r| r.support_gems)
+    }
+
+    /// Everything that reaches the player's `perform` is the same.
+    pub(crate) fn same_for_player(&self, base: &Self) -> bool {
+        self.popts == base.popts && self.effects == base.effects && self.reservations == base.reservations && self.gem_requirements == base.gem_requirements
+    }
+}
+
 /// Pass 1: skill facts, buffs / debuffs / curses and exposure sources for perform, over the
 /// weapon set's tree input and equipment; `other` yields the other set's inputs, called only
 /// when the env has a paired other-set env.
@@ -402,6 +423,11 @@ impl SharedPass1 {
     /// The canonical pass-1 output (the BuildDoc main group's).
     pub(crate) fn base(&self) -> &Pass1Output {
         &self.base
+    }
+
+    /// Equal output and skill list.
+    pub(crate) fn same_as(&self, other: &Self) -> bool {
+        self.base == other.base && self.skills == other.skills
     }
 
     /// Clone `self` replacing only `base.effects` (used by `CachedPass1StageA` effects-only fast path).

@@ -93,6 +93,12 @@ pub struct Engine<'a> {
     pub cat: &'a SkillCatalog,
 }
 
+impl<'a> Engine<'a> {
+    pub(crate) fn sweep_data(&self) -> crate::snapshot::SweepData<'a> {
+        crate::snapshot::SweepData { pack: self.pack, game: self.game, parser: self.parser, cat: self.cat }
+    }
+}
+
 /// Inputs of one weapon set for an overlay evaluation.
 struct SetIn<'s> {
     diags: Cow<'s, [Diagnostic]>,

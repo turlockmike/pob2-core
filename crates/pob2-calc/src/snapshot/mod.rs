@@ -27,6 +27,9 @@
 mod delta;
 mod evaluate;
 mod fulldps;
+mod main_sweep;
+mod overlay;
+mod pass1_cache;
 mod tree_diff;
 
 use std::borrow::Cow;
@@ -39,6 +42,7 @@ use pob2_model::{Attribute, BuildDoc};
 use pob2_mods::{Mod, ModKind, ModParser, ModValue, ReadEntry, ReadTrace};
 use pob2_tree::{EffectiveTree, NodeType};
 
+use crate::buffs::SkillEffects;
 use crate::config::ConfigContext;
 use crate::constants::GameData;
 use crate::equipment::{equipment_state_parsed, parse_build_items, EquipmentOptions, EquipmentState, ParsedItemTable};
@@ -46,10 +50,11 @@ use crate::fulldps::{finish_pass, merge_passes, pass_options, selected, selected
 use crate::gem::SkillCatalog;
 use crate::perform::{build_init_env_cache, build_plain_jewel_init_cache, InitEnvCache, MainSkillFacts, OffDefPlan, Output, PlainJewelInitCache};
 use crate::phase1::{node_input, tree_input, BuildOptions, TreeData};
-use crate::phase2::{analyze_fulldps_group, build_fulldps_group_env, build_fulldps_p1_overlay_p2, build_sweep_p2_cache_for_level, eval_fulldps_pass_on_env, eval_weapon_set, run_pass1, run_pass1_cached, run_pass1_effects_only, run_pass1_forced_attrs, run_pass1_shared, run_pass1_shared_cached, run_pass1_shared_traced_full, run_pass1_shared_traced_overlay, run_pass1_traced, run_pass1_traced_pools, run_pass1_traced_pools_out, run_pass2_offdef_traced, run_pass2_sweep, run_pass2_with_pass1, run_phase2, CachedPass1StageA, FullDpsGroupMember, FullDpsP1OverlayP2, FullDpsPassFast, FullDpsPerformGroup, OffDefAnalysis, Pass1AttrGuard, Pass1Output, Pass2Skills, Phase2Evaluation, Phase2Options, ReplayOpts, SharedPass1, SweepOutputs, SweepPass2Cache, SweepRunOpts};
+use crate::phase2::{analyze_fulldps_group, build_fulldps_group_env, build_fulldps_p1_overlay_p2, build_sweep_p2_cache_for_level, eval_fulldps_pass_on_env, eval_weapon_set, run_pass1, run_pass1_cached, run_pass1_effects_only, run_pass1_forced_attrs, run_pass1_shared, run_pass1_shared_cached, run_pass1_shared_traced_full, run_pass1_shared_traced_overlay, run_pass1_traced, run_pass1_traced_pools, run_pass1_traced_pools_out, run_pass2_offdef_traced, run_pass2_sweep, run_pass2_with_pass1, run_phase2, CachedPass1StageA, FullDpsGroupMember, FullDpsP1OverlayP2, FullDpsPassFast, FullDpsPassP2Override, FullDpsPerformGroup, OffDefAnalysis, Pass1AttrGuard, Pass1Output, Pass2Skills, PassReuse, Phase2Evaluation, Phase2Options, ReplayOpts, SharedPass1, SweepOutputs, SweepPass2Cache, SweepRunOpts};
 use crate::tree::{NodeInput, NodeKind, TreeInput};
 
-use delta::DeltaCtx;
+use delta::{DeltaCtx, Pass1Change};
+use pass1_cache::{AttrLevelEntry, AttrLevelKey, FullDpsP1Entry, LazyCacheMap, P1KeySeenSet, P1OverlayCacheKey, P1OverlayEntry};
 
 /// Node id of "Necromantic Talisman", read by name/id in the equipment setup.
 const NECROMANTIC_TALISMAN: u32 = 39935;
@@ -112,43 +117,6 @@ pub(crate) struct PlainJewelInfo {
     pub(crate) item_mod_range: Option<std::ops::Range<usize>>,
 }
 
-/// Cached Pass-1 output and Pass-2 COW caches for one distinct granted-skill level tuple
-/// (`Vec<(group, level)>`), built deterministically on base inputs when an overlay crosses
-/// `Pass1AttrGuard` without affecting any other Pass-1 read.
-#[derive(Debug)]
-pub(crate) struct AttrLevelEntry {
-    pub pass1: Pass1Output,
-    pub forced_attrs: [f64; 3],
-    pub hits: std::sync::atomic::AtomicU32,
-    pub p2_lazy: std::sync::OnceLock<Option<P1OverlayP2>>,
-}
-
-/// Lazily-built Pass-2 cache for a repeatedly-hit `!same_as_base` [`P1OverlayEntry`].
-#[derive(Debug)]
-pub(crate) struct P1OverlayP2 {
-    pub p2_cache: SweepPass2Cache,
-    pub base_offence: Output,
-    pub base_minion: Option<Output>,
-    pub base_poff_differs: bool,
-    /// Exact read trace guarding reuse of `base_minion` for overlays sharing this `P1OverlayEntry`.
-    pub minion_read: ReadTrace,
-}
-
-/// Cached Pass-1 output and dynamic Pass-1 read trace/guard for one distinct Pass-1-relevant
-/// plain node/jewel subset (`p1_overlay_cache`), built deterministically on `base + p1_subset`
-/// so repeated path prefixes touching the same `GemProperty`/`CurseEffect`/`Magnitude`/
-/// `EnemyModifier` node or jewel share one Pass-1 evaluation.
-#[derive(Debug)]
-pub(crate) struct P1OverlayEntry {
-    pub pass1: Pass1Output,
-    pub p1_trace: ReadTrace,
-    pub p1_guard: Option<Pass1AttrGuard>,
-    pub forced_attrs: Option<[f64; 3]>,
-    pub same_as_base: bool,
-    pub hits: std::sync::atomic::AtomicU32,
-    pub p2_lazy: std::sync::OnceLock<Option<P1OverlayP2>>,
-}
-
 /// Base inputs of one weapon set.
 #[derive(Debug, Clone)]
 pub struct SetSnapshot {
@@ -202,21 +170,6 @@ pub struct PassSnapshot {
     pub(crate) fast: Option<FullDpsPassFast>,
 }
 
-/// Cached [`SharedPass1`] (plus trace, guard, and lazy per-group/per-pass Pass-2 caches built on
-/// the 2nd hit) for a repeated Full DPS Pass-1 overlay or granted-skill attribute level tuple.
-#[derive(Debug)]
-pub(crate) struct FullDpsP1Entry {
-    pub p1_key: Vec<(bool, u32)>,
-    pub shared: SharedPass1,
-    pub p1_trace: ReadTrace,
-    pub p1_guard: Option<Pass1AttrGuard>,
-    pub same_as_base: bool,
-    pub skills_same: bool,
-    pub forced_attrs: Option<[f64; 3]>,
-    pub hits: std::sync::atomic::AtomicU32,
-    pub p2_lazy: std::sync::OnceLock<Option<FullDpsP1OverlayP2>>,
-}
-
 /// The cached Full DPS evaluation.
 #[derive(Debug)]
 pub struct FullDpsSnapshot {
@@ -238,7 +191,6 @@ pub struct FullDpsSnapshot {
     pub(crate) shared_guard: [Option<Pass1AttrGuard>; 2],
     pub(crate) shared_def_needed: [bool; 2],
     pub(crate) shared_stage_a: [Option<CachedPass1StageA>; 2],
-    pub(crate) shared_attr_cache: [Arc<LazyCacheMap<AttrLevelKey, FullDpsP1Entry>>; 2],
     pub(crate) shared_p1_overlay_cache: [Arc<LazyCacheMap<P1OverlayCacheKey, FullDpsP1Entry>>; 2],
     pub(crate) shared_p1_key_seen: [Arc<P1KeySeenSet>; 2],
     /// Shared `(weapon_set, main_skill)` post-perform groups for fast Full DPS sweeps.
@@ -250,13 +202,21 @@ pub struct FullDpsSnapshot {
     pub dot_cap: f64,
 }
 
-/// Lazy concurrent cache mapping a sorted key `K` to an `Arc<V>` built at most once.
-type LazyCacheMap<K, V> = std::sync::RwLock<BTreeMap<K, Arc<std::sync::OnceLock<Arc<V>>>>>;
-type AttrLevelKey = Vec<(usize, u32)>;
-type P1Key = Vec<(bool, u32)>;
-type P1KeySeenSet = std::sync::Mutex<BTreeMap<P1Key, ()>>;
-type P1OverlayCacheKey = (P1Key, AttrLevelKey);
 type RebuiltTreeSlot = RefCell<Option<(Vec<Diagnostic>, TreeInput)>>;
+
+/// Game data an evaluation needs besides the snapshot.
+#[derive(Clone, Copy)]
+pub(crate) struct SweepData<'s> {
+    pub pack: &'s Pack,
+    pub game: &'s GameData,
+    pub parser: &'s ModParser,
+    pub cat: &'s SkillCatalog,
+}
+
+/// Index of weapon set `ws` in [`BaseSnapshot::sets`].
+fn set_index(ws: u8) -> usize {
+    usize::from(ws.clamp(1, 2) - 1)
+}
 
 /// Which half of an `offence_defence` sweep evaluation is requested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -312,10 +272,10 @@ pub struct BaseSnapshot {
     pub(crate) eq_read: ReadTrace,
     /// Lazy, deterministic cache of `(group, granted_skill_level)` Pass-1/Pass-2 states for
     /// overlays that only cross `Pass1AttrGuard` (`OnceLock` per key prevents duplicate builds).
-    pub(crate) attr_level_cache: LazyCacheMap<Vec<(usize, u32)>, AttrLevelEntry>,
+    pub(crate) attr_level_cache: LazyCacheMap<AttrLevelKey, AttrLevelEntry>,
     /// Seen-once filter for `p1_overlay_cache`: 1-hit Pass-1 keys run `run_pass1_cached` directly
     /// without paying for traced overlay cache construction; 2nd+ hits populate `p1_overlay_cache`.
-    pub(crate) p1_key_seen: std::sync::Mutex<pob2_mods::db::FxHashMap<Vec<(bool, u32)>, ()>>,
+    pub(crate) p1_key_seen: P1KeySeenSet,
     /// Lazy, deterministic cache of Pass-1/Pass-2 states keyed by `(p1_key, lv_key)` where `p1_key`
     /// is the sorted Pass-1-relevant plain `(is_insert, node_hash)` subset and `lv_key` is the
     /// optional granted-skill level tuple when remaining mods also cross `p1_guard`.
@@ -563,7 +523,7 @@ impl BaseSnapshot {
             };
             let plain_jewels = compute_plain_jewels(&effective, &tree_input, &equipment, &config);
             let init_cache = build_init_env_cache(game, doc, &tree_input, &config, &equipment, opts.build.perform.buff_mode);
-            let jewel_equip_cache = Arc::new(std::sync::RwLock::new(BTreeMap::new()));
+            let jewel_equip_cache = Default::default();
             SetSnapshot { weapon_set: ws, effective, tree_input, equipment: Arc::new(equipment), equipment_read, inc_small, base_node_idx, in_radius_jewel, plain_jewels, init_cache, jewel_equip_cache }
         };
         let sets = [mk(1), mk(2)];
@@ -621,13 +581,7 @@ impl BaseSnapshot {
                         replay: ReplayOpts { pure_add_nodes: pure_add, skip_perform, skip_pre_def, ..ReplayOpts::on_base(plan, &sets[ws_idx].init_cache, cache) },
                         skip_minion_defence: true,
                         attr_base,
-                        run_poff: true,
-                        run_minion: has_minion,
-                        reuse_skills: cache.is_some(),
-                        reuse_ailments: cache.is_some(),
-                        use_fast_minion,
-                        fast_minion_skip_pools: use_fast_minion,
-                        fast_minion_skip_asm: use_fast_minion,
+                        reuse: PassReuse { run_poff: true, run_minion: has_minion, skills: cache.is_some(), ailments: cache.is_some(), minion: use_fast_minion, minion_pools: use_fast_minion, minion_action_speed: use_fast_minion },
                         base_offence: &main_no_ehp_eval.offence.output,
                         base_minion: main_no_ehp_eval.minion.as_ref().map(|m| &m.output),
                     };
@@ -817,9 +771,8 @@ impl BaseSnapshot {
                 shared_guard,
                 shared_def_needed,
                 shared_stage_a,
-                shared_attr_cache: [Arc::new(std::sync::RwLock::new(BTreeMap::new())), Arc::new(std::sync::RwLock::new(BTreeMap::new()))],
-                shared_p1_overlay_cache: [Arc::new(std::sync::RwLock::new(BTreeMap::new())), Arc::new(std::sync::RwLock::new(BTreeMap::new()))],
-                shared_p1_key_seen: [Arc::new(std::sync::Mutex::new(BTreeMap::new())), Arc::new(std::sync::Mutex::new(BTreeMap::new()))],
+                shared_p1_overlay_cache: Default::default(),
+                shared_p1_key_seen: Default::default(),
                 groups,
                 all_fast_verified,
                 passes,
@@ -922,9 +875,9 @@ impl BaseSnapshot {
             main_pass1_stage_a,
             main_p2_cache,
             eq_read,
-            attr_level_cache: std::sync::RwLock::new(BTreeMap::new()),
-            p1_key_seen: std::sync::Mutex::new(Default::default()),
-            p1_overlay_cache: std::sync::RwLock::new(BTreeMap::new()),
+            attr_level_cache: Default::default(),
+            p1_key_seen: Default::default(),
+            p1_overlay_cache: Default::default(),
             main_pass1,
             fulldps,
             granted_names,
@@ -946,25 +899,6 @@ impl BaseSnapshot {
     pub fn fulldps_inert(&self, diffs: &[TreeDiff]) -> bool {
         self.fulldps.as_ref().is_none_or(|f| Self::stage_inert(diffs, &f.skills_read) && f.passes.iter().all(|p| Self::stage_inert(diffs, &p.read)))
     }
-}
-
-/// Record the attribute stats guarded by `g` into the active [`ReadTrace::scope`] so callers
-/// verifying stripped plain nodes against the recorded trace (without access to `g`) see every
-/// attribute axis that could cross a Pass-1 granted-skill level threshold.
-fn record_attr_guard_axes(g: &Pass1AttrGuard) {
-    if !ReadTrace::is_recording() || !g.bounds.used.iter().any(|&u| u) {
-        return;
-    }
-    let mut extra = ReadTrace::default();
-    let entry = ReadEntry { kinds_mask: 0xFF, any_flags: true, any_kw: true, ..ReadEntry::default() };
-    for (axis, name) in [(0usize, "Str"), (1, "Dex"), (2, "Int")] {
-        if g.bounds.used[axis] {
-            extra.stats.insert(name.to_string(), entry);
-        }
-    }
-    extra.stats.insert("AllAttributes".to_string(), entry);
-    extra.stats.insert("Attributes".to_string(), entry);
-    ReadTrace::record_merge(&extra);
 }
 
 /// `true` when `m` can introduce a new read of player defence pools, attributes, or defence
@@ -1042,81 +976,10 @@ fn is_off_unsafe_mod_for(m: &Mod, read: &ReadTrace) -> bool {
         })
 }
 
-/// Outcome of checking whether `mods` cross a [`Pass1AttrGuard`]'s granted-skill bounds.
-enum AttrGuardCheck {
-    Unchanged,
-    Crossed([f64; 3]),
-    Unsupported,
-}
-
-/// Evaluate whether plain attribute mods in `mods` stay within `g`'s granted-skill bounds or
-/// cross to a known exact `(Str, Dex, Int)` tuple under a pure add or pure remove.
-fn check_mods_attr_guard(g: &Pass1AttrGuard, mods: &[&Mod], pure_add: bool, pure_rem: bool) -> AttrGuardCheck {
-    let mut flat = [0.0f64; 3];
-    let mut inc = [0.0f64; 3];
-    let mut touched = [false; 3];
-    for m in mods {
-        let axes: [bool; 3] = match m.name.as_str() {
-            "Str" => [true, false, false],
-            "Dex" => [false, true, false],
-            "Int" => [false, false, true],
-            "AllAttributes" | "Attributes" => [true, true, true],
-            _ => continue,
-        };
-        if !(0..3).any(|a| axes[a] && g.bounds.used[a]) {
-            continue;
-        }
-        if !pure_add && !pure_rem {
-            return AttrGuardCheck::Unsupported;
-        }
-        if !matches!(m.kind, ModKind::Base | ModKind::Inc) || !m.tags.is_empty() || m.flags != pob2_mods::ModFlags::NONE || m.keyword_flags != pob2_mods::KeywordFlags::NONE {
-            return AttrGuardCheck::Unsupported;
-        }
-        let Some(v) = m.value.as_f64().filter(|x| x.is_finite() && *x >= 0.0) else {
-            return AttrGuardCheck::Unsupported;
-        };
-        for a in 0..3 {
-            if axes[a] && g.bounds.used[a] {
-                if g.has_override[a] {
-                    return AttrGuardCheck::Unsupported;
-                }
-                touched[a] = true;
-                if m.kind == ModKind::Base {
-                    flat[a] += v;
-                } else {
-                    inc[a] += v;
-                }
-            }
-        }
-    }
-    let mut new_attrs = g.bounds.base;
-    let mut crossed = false;
-    for a in 0..3 {
-        if !touched[a] {
-            continue;
-        }
-        let new_v = if pure_add {
-            let mult = (1.0 + (g.base_inc[a] + inc[a]) / 100.0) * g.base_more[a];
-            let v = pob2_mods::round::round0((g.base_sum[a] + flat[a]) * mult).max(0.0);
-            if g.bounds.next_req[a].is_finite() && v >= g.bounds.next_req[a] {
-                crossed = true;
-            }
-            v
-        } else {
-            let mult = (1.0 + (g.base_inc[a] - inc[a]) / 100.0) * g.base_more[a];
-            let v = pob2_mods::round::round0((g.base_sum[a] - flat[a]) * mult).max(0.0);
-            if v < g.bounds.min_req[a] {
-                crossed = true;
-            }
-            v
-        };
-        new_attrs[a] = new_v;
-    }
-    if crossed {
-        AttrGuardCheck::Crossed(new_attrs)
-    } else {
-        AttrGuardCheck::Unchanged
-    }
+/// `effects` puts nothing on the player that makes an offence evaluation read a stage it skips:
+/// the conditions are the base's, and so are the mods or none of them `reads_defence`.
+fn player_effects_safe(effects: &SkillEffects, base: &SkillEffects, reads_defence: impl FnMut(&Mod) -> bool) -> bool {
+    effects.player_conditions == base.player_conditions && (effects.player_mods == base.player_mods || !effects.player_mods.iter().any(reads_defence))
 }
 
 /// `true` when a mod tag never reads an output of any block skipped by `plan`.
