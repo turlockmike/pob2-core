@@ -527,6 +527,11 @@ struct WeightsCtx<'a> {
     base_minion_fire: f64,
     base_minion_cold: f64,
     base_minion_light: f64,
+    traits: BuildTraits,
+}
+
+/// What the build runs, as far as it changes which mods are worth probing.
+struct BuildTraits {
     is_ci: bool,
     uses_squire: bool,
     uses_minions: bool,
@@ -712,11 +717,7 @@ impl Engine {
             base_minion_fire,
             base_minion_cold,
             base_minion_light,
-            is_ci,
-            uses_squire,
-            uses_minions,
-            has_banner_gem,
-            has_blasphemy_gem,
+            traits: BuildTraits { is_ci, uses_squire, uses_minions, has_banner_gem, has_blasphemy_gem },
         };
 
         if let Some(uniq_name) = unique_req {
@@ -762,9 +763,9 @@ impl Engine {
                 "cold_res": ctx.base_cold,
                 "lightning_res": ctx.base_light,
                 "chaos_res": ctx.base_chaos,
-                "is_ci": ctx.is_ci,
-                "uses_minions": ctx.uses_minions,
-                "uses_squire": ctx.uses_squire,
+                "is_ci": ctx.traits.is_ci,
+                "uses_minions": ctx.traits.uses_minions,
+                "uses_squire": ctx.traits.uses_squire,
             },
             "slot_count": slots_map.len(),
             "slots": Value::Object(slots_map),
@@ -798,11 +799,11 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
         let base_minion_fire = ctx.base_minion_fire;
         let base_minion_cold = ctx.base_minion_cold;
         let base_minion_light = ctx.base_minion_light;
-        let is_ci = ctx.is_ci;
-        let uses_squire = ctx.uses_squire;
-        let uses_minions = ctx.uses_minions;
-        let has_banner_gem = ctx.has_banner_gem;
-        let has_blasphemy_gem = ctx.has_blasphemy_gem;
+        let is_ci = ctx.traits.is_ci;
+        let uses_squire = ctx.traits.uses_squire;
+        let uses_minions = ctx.traits.uses_minions;
+        let has_banner_gem = ctx.traits.has_banner_gem;
+        let has_blasphemy_gem = ctx.traits.has_blasphemy_gem;
         let use_fulldps = ctx.use_fulldps;
         let dps_stat = ctx.dps_stat;
         let snap = ctx.snap;
@@ -910,242 +911,8 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
                 )
             };
 
-        // Slot-legal candidate probes.
-        let mut defs: Vec<ProbeDef> = Vec::new();
+        let defs = probe_defs(&meta, &ctx.traits);
         let is_defensive_slot = matches!(meta.archetype, SlotArchetype::Armour | SlotArchetype::Jewellery);
-        if is_defensive_slot {
-            if !is_ci {
-                defs.push(ProbeDef { stat_key: "life", label: "Maximum Life", mod_line: "+100 to maximum Life", unit: 100.0, trade_id: "pseudo.pseudo_total_life", max_weight: 6.0 });
-            }
-            defs.push(ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 3.0 });
-            defs.push(ProbeDef { stat_key: "fire_res", label: "Fire Resistance", mod_line: "+35% to Fire Resistance", unit: 35.0, trade_id: "pseudo.pseudo_total_fire_resistance", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "cold_res", label: "Cold Resistance", mod_line: "+35% to Cold Resistance", unit: 35.0, trade_id: "pseudo.pseudo_total_cold_resistance", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "light_res", label: "Lightning Resistance", mod_line: "+35% to Lightning Resistance", unit: 35.0, trade_id: "pseudo.pseudo_total_lightning_resistance", max_weight: 6.0 });
-            if !is_ci {
-                defs.push(ProbeDef { stat_key: "chaos_res", label: "Chaos Resistance", mod_line: "+20% to Chaos Resistance", unit: 20.0, trade_id: "pseudo.pseudo_total_chaos_resistance", max_weight: 8.0 });
-            }
-            defs.push(ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "dex", label: "Dexterity", mod_line: "+30 to Dexterity", unit: 30.0, trade_id: "pseudo.pseudo_total_dexterity", max_weight: 6.0 });
-            if meta.can_roll_flat_spirit {
-                defs.push(ProbeDef { stat_key: "spirit", label: "Spirit", mod_line: "+25 to Spirit", unit: 25.0, trade_id: "explicit.stat_3981240776", max_weight: 18.0 });
-            }
-            if meta.archetype == SlotArchetype::Armour {
-                defs.push(ProbeDef { stat_key: "local_flat_es", label: "Local Flat ES", mod_line: "+50 to maximum Energy Shield", unit: 50.0, trade_id: "explicit.stat_4052037485", max_weight: 6.0 });
-                defs.push(ProbeDef { stat_key: "local_inc_es", label: "Local % ES", mod_line: "40% increased Energy Shield", unit: 40.0, trade_id: "explicit.stat_4015621042", max_weight: 4.5 });
-                defs.push(ProbeDef { stat_key: "local_flat_armour", label: "Local Flat Armour", mod_line: "+200 to Armour", unit: 200.0, trade_id: "explicit.stat_3484657501", max_weight: 4.0 });
-                defs.push(ProbeDef { stat_key: "local_inc_armour", label: "Local % Armour", mod_line: "80% increased Armour", unit: 80.0, trade_id: "explicit.stat_1062208444", max_weight: 4.5 });
-                defs.push(ProbeDef { stat_key: "local_flat_evasion", label: "Local Flat Evasion", mod_line: "+200 to Evasion Rating", unit: 200.0, trade_id: "explicit.stat_53045048", max_weight: 4.0 });
-                defs.push(ProbeDef { stat_key: "local_inc_evasion", label: "Local % Evasion", mod_line: "80% increased Evasion Rating", unit: 80.0, trade_id: "explicit.stat_124859000", max_weight: 4.5 });
-                if meta.trade_category != "armour.focus" {
-                    defs.push(ProbeDef { stat_key: "armour_to_ele", label: "% Armour Applies to Elemental", mod_line: "+30% of Armour also applies to Elemental Damage", unit: 30.0, trade_id: "explicit.stat_3362812763", max_weight: 8.0 });
-                }
-                if matches!(meta.trade_category, "armour.shield" | "armour.buckler") {
-                    defs.push(ProbeDef { stat_key: "local_inc_block", label: "Increased Block Chance (Local)", mod_line: "15% increased Block chance", unit: 15.0, trade_id: "explicit.stat_2481353198", max_weight: 10.0 });
-                }
-            } else {
-                defs.push(ProbeDef { stat_key: "global_flat_es", label: "Flat Energy Shield", mod_line: "+50 to maximum Energy Shield", unit: 50.0, trade_id: "pseudo.pseudo_total_energy_shield", max_weight: 6.0 });
-            }
-            if meta.can_roll_global_inc_es {
-                defs.push(ProbeDef { stat_key: "global_inc_es", label: "% Increased Max ES", mod_line: "20% increased maximum Energy Shield", unit: 20.0, trade_id: "pseudo.pseudo_increased_energy_shield", max_weight: 10.0 });
-            }
-            if uses_minions && matches!(meta.pob_slot, "Ring 1" | "Ring 2" | "Amulet") {
-                defs.push(ProbeDef { stat_key: "minion_crit", label: "Minion Crit Chance", mod_line: "Minions have 30% increased Critical Hit Chance", unit: 30.0, trade_id: "explicit.stat_491450213", max_weight: 6.0 });
-                defs.push(ProbeDef { stat_key: "minion_crit_dmg", label: "Minion Crit Damage Bonus", mod_line: "Minions have 25% increased Critical Damage Bonus", unit: 25.0, trade_id: "explicit.stat_1854213750", max_weight: 6.0 });
-                defs.push(ProbeDef { stat_key: "minion_dmg", label: "Minion % Damage", mod_line: "Minions deal 25% increased Damage", unit: 25.0, trade_id: "explicit.stat_1589917703", max_weight: 6.0 });
-                defs.push(ProbeDef { stat_key: "minion_as", label: "Minion Attack & Cast Speed", mod_line: "Minions have 10% increased Attack Speed", unit: 10.0, trade_id: "explicit.stat_3091578504", max_weight: 8.0 });
-            }
-            if !uses_minions && matches!(meta.pob_slot, "Ring 1" | "Ring 2") {
-                // PoE2 1.0.1 buffed Ring % Elemental/Chaos Damage (6 tiers up to T1 35-40%, midpoint 37.5%).
-                defs.push(ProbeDef { stat_key: "fire_dmg", label: "% Increased Fire Damage", mod_line: "37.5% increased Fire Damage", unit: 37.5, trade_id: "explicit.stat_3962278098", max_weight: 6.0 });
-                defs.push(ProbeDef { stat_key: "cold_dmg", label: "% Increased Cold Damage", mod_line: "37.5% increased Cold Damage", unit: 37.5, trade_id: "explicit.stat_3291658075", max_weight: 6.0 });
-                defs.push(ProbeDef { stat_key: "light_dmg", label: "% Increased Lightning Damage", mod_line: "37.5% increased Lightning Damage", unit: 37.5, trade_id: "explicit.stat_2231156303", max_weight: 6.0 });
-                defs.push(ProbeDef { stat_key: "chaos_dmg", label: "% Increased Chaos Damage", mod_line: "37.5% increased Chaos Damage", unit: 37.5, trade_id: "explicit.stat_736967255", max_weight: 6.0 });
-            }
-            if meta.pob_slot == "Amulet" {
-                defs.push(ProbeDef { stat_key: "aura_mag", label: "Aura Magnitudes", mod_line: "Aura Skills have 10% increased Magnitudes", unit: 10.0, trade_id: "explicit.stat_315791320", max_weight: 10.0 });
-                if !uses_minions {
-                    // PoE2 1.0.1 buffed Amulet % Spell Damage (T1 Incanter's 42-48%, midpoint 45%).
-                    defs.push(ProbeDef { stat_key: "spell_dmg", label: "% Increased Spell Damage", mod_line: "45% increased Spell Damage", unit: 45.0, trade_id: "explicit.stat_2974417149", max_weight: 6.0 });
-                }
-            }
-            if uses_minions && meta.pob_slot == "Belt" {
-                defs.push(ProbeDef { stat_key: "minion_aoe", label: "Minion Area of Effect", mod_line: "Minions have 15% increased Area of Effect", unit: 15.0, trade_id: "explicit.stat_3811191316", max_weight: 6.0 });
-            }
-            if meta.can_roll_minion_levels && uses_minions {
-                defs.push(ProbeDef { stat_key: "minion_lvl", label: "+Minion Skill Levels", mod_line: "+1 to Level of all Minion Skills", unit: 1.0, trade_id: "explicit.stat_2162097452", max_weight: 45.0 });
-            }
-            if meta.can_roll_spell_levels && !uses_minions {
-                defs.push(ProbeDef { stat_key: "spell_lvl", label: "+Spell Skill Levels", mod_line: "+1 to Level of all Spell Skills", unit: 1.0, trade_id: "explicit.stat_124131830", max_weight: 45.0 });
-            }
-            if meta.can_roll_cast_speed && !uses_minions {
-                defs.push(ProbeDef { stat_key: "cast_speed", label: "Cast Speed", mod_line: "15% increased Cast Speed", unit: 15.0, trade_id: "explicit.stat_2891184298", max_weight: 8.0 });
-            }
-            if meta.can_roll_ms {
-                defs.push(ProbeDef { stat_key: "ms", label: "Movement Speed", mod_line: "30% increased Movement Speed", unit: 30.0, trade_id: "pseudo.pseudo_increased_movement_speed", max_weight: 6.0 });
-            }
-        } else if meta.archetype == SlotArchetype::Sceptre {
-            defs.push(ProbeDef { stat_key: "minion_lvl", label: "+Minion Skill Levels", mod_line: "+1 to Level of all Minion Skills", unit: 1.0, trade_id: "explicit.stat_2162097452", max_weight: 150.0 });
-            defs.push(ProbeDef { stat_key: "inc_spirit", label: "% Increased Spirit (Local)", mod_line: "30% increased Spirit", unit: 30.0, trade_id: "explicit.stat_3984865854", max_weight: 12.0 });
-            defs.push(ProbeDef { stat_key: "local_flat_spirit", label: "Flat Spirit (Local)", mod_line: "+30 to Spirit", unit: 30.0, trade_id: "explicit.stat_2704225257", max_weight: 12.0 });
-            defs.push(ProbeDef { stat_key: "ally_dmg", label: "Allies in Presence % Damage", mod_line: "Allies in your Presence deal 80% increased Damage", unit: 80.0, trade_id: "explicit.stat_1798257884", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "ally_as", label: "Allies in Presence Attack Speed", mod_line: "Allies in your Presence have 15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_1998951374", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "ally_cs", label: "Allies in Presence Cast Speed", mod_line: "Allies in your Presence have 15% increased Cast Speed", unit: 15.0, trade_id: "explicit.stat_289128254", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "ally_add_phys", label: "Allies Added Attack Physical", mod_line: "Allies in your Presence deal 25 to 45 added Attack Physical Damage", unit: 35.0, trade_id: "explicit.stat_1574590649", max_weight: 12.0 });
-            defs.push(ProbeDef { stat_key: "ally_add_fire", label: "Allies Added Attack Fire", mod_line: "Allies in your Presence deal 20 to 35 added Attack Fire Damage", unit: 27.5, trade_id: "explicit.stat_849987426", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "ally_add_cold", label: "Allies Added Attack Cold", mod_line: "Allies in your Presence deal 25 to 45 added Attack Cold Damage", unit: 35.0, trade_id: "explicit.stat_2347036682", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "ally_add_light", label: "Allies Added Attack Lightning", mod_line: "Allies in your Presence deal 25 to 45 added Attack Lightning Damage", unit: 35.0, trade_id: "explicit.stat_2854751904", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "ally_add_chaos", label: "Allies Added Attack Chaos", mod_line: "Allies in your Presence deal 25 to 45 added Attack Chaos Damage", unit: 35.0, trade_id: "explicit.stat_262946222", max_weight: 12.0 });
-            defs.push(ProbeDef { stat_key: "ally_extra_chaos", label: "Allies Gain % Extra Chaos", mod_line: "Allies in your Presence Gain 15% of Damage as Extra Chaos Damage", unit: 15.0, trade_id: "explicit.stat_4258251165", max_weight: 14.0 });
-            defs.push(ProbeDef { stat_key: "ally_extra_fire", label: "Allies Gain % Extra Fire", mod_line: "Allies in your Presence Gain 15% of Damage as Extra Fire Damage", unit: 15.0, trade_id: "explicit.stat_2173791158", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "ally_cdr", label: "You & Allies Cooldown Recovery", mod_line: "You and Allies in your Presence have 15% increased Cooldown Recovery Rate", unit: 15.0, trade_id: "explicit.stat_36954843", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "ally_crit", label: "Allies Crit Chance", mod_line: "Allies in your Presence have 30% increased Critical Hit Chance", unit: 30.0, trade_id: "explicit.stat_1250712710", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "ally_crit_dmg", label: "Allies Crit Damage Bonus", mod_line: "Allies in your Presence have 30% increased Critical Damage Bonus", unit: 30.0, trade_id: "explicit.stat_3057012405", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "aura_mag", label: "Aura Magnitudes", mod_line: "Aura Skills have 15% increased Magnitudes", unit: 15.0, trade_id: "explicit.stat_315791320", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "minion_aoe", label: "Minion Area of Effect", mod_line: "Minions have 15% increased Area of Effect", unit: 15.0, trade_id: "explicit.stat_3811191316", max_weight: 6.0 });
-            // PoE2 1.0.1 enabled `Puppet Master` chance in core Sceptre suffix pool (T1 of the Master 36-50%).
-            defs.push(ProbeDef { stat_key: "puppet_master_chance", label: "Puppet Master Chance on Command", mod_line: "43% Surpassing Chance to gain a Puppet Master stack whenever you use a Command Skill", unit: 43.0, trade_id: "explicit.stat_2840930496", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 4.0 });
-            defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 2.0 });
-        } else if meta.archetype == SlotArchetype::CasterWeapon {
-            defs.push(ProbeDef { stat_key: "spell_lvl", label: "+Spell Skill Levels", mod_line: "+1 to Level of all Spell Skills", unit: 1.0, trade_id: "explicit.stat_124131830", max_weight: 50.0 });
-            defs.push(ProbeDef { stat_key: "spell_dmg", label: "% Increased Spell Damage", mod_line: "60% increased Spell Damage", unit: 60.0, trade_id: "explicit.stat_2974417149", max_weight: 5.0 });
-            defs.push(ProbeDef { stat_key: "cast_speed", label: "Cast Speed", mod_line: "20% increased Cast Speed", unit: 20.0, trade_id: "explicit.stat_2891184298", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "50% increased Critical Hit Chance", unit: 50.0, trade_id: "explicit.stat_587431675", max_weight: 5.0 });
-            defs.push(ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 2.0 });
-            defs.push(ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 4.0 });
-        } else if meta.archetype == SlotArchetype::SquireWeapon {
-            // Full PoE2 1.0 Martial Weapon pool (Quarterstaff / Mace / Sword / etc.):
-            // includes both +Melee (`explicit.stat_9187492`) and +Attack Skills (`crafted.stat_3035140377`
-            // from Perfect Essence of Battle + `explicit.stat_3035140377`), %Phys, all flat damage types,
-            // WED, local weapon Crit (`explicit.stat_2375316951`), Base Crit Bonus, Local AS, and STR.
-            defs.push(ProbeDef { stat_key: "melee_lvl", label: "+Melee Skill Levels", mod_line: "+3 to Level of all Melee Skills", unit: 3.0, trade_id: "explicit.stat_9187492", max_weight: 60.0 });
-            defs.push(ProbeDef { stat_key: "attack_lvl_crafted", label: "+Attack Skill Levels (Essence)", mod_line: "+3 to Level of all Attack Skills", unit: 3.0, trade_id: "crafted.stat_3035140377", max_weight: 60.0 });
-            defs.push(ProbeDef { stat_key: "attack_lvl", label: "+Attack Skill Levels", mod_line: "+3 to Level of all Attack Skills", unit: 3.0, trade_id: "explicit.stat_3035140377", max_weight: 60.0 });
-            defs.push(ProbeDef { stat_key: "phys_pct", label: "% Increased Physical Damage", mod_line: "80% increased Physical Damage", unit: 80.0, trade_id: "explicit.stat_1509134228", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "add_phys", label: "Added Physical Damage", mod_line: "Adds 80 to 140 Physical Damage", unit: 110.0, trade_id: "explicit.stat_1940865751", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "add_fire", label: "Added Fire Damage", mod_line: "Adds 80 to 140 Fire Damage", unit: 110.0, trade_id: "explicit.stat_709508406", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "add_cold", label: "Added Cold Damage", mod_line: "Adds 80 to 140 Cold Damage", unit: 110.0, trade_id: "explicit.stat_1037193709", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "add_light", label: "Added Lightning Damage", mod_line: "Adds 80 to 140 Lightning Damage", unit: 110.0, trade_id: "explicit.stat_3336890334", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "wed", label: "% Elemental Damage with Attacks", mod_line: "80% increased Elemental Damage with Attacks", unit: 80.0, trade_id: "explicit.stat_387439868", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance (Local)", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_2375316951", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "+30% to Critical Damage Bonus", unit: 30.0, trade_id: "explicit.stat_2694482655", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed (Local)", mod_line: "15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_210067635", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 });
-        } else if meta.archetype == SlotArchetype::SquireGloves {
-            // Verified PoE2 1.0 Gloves pool (`poe2db_1_0.json`): Gloves roll +Melee, Attack Speed,
-            // Crit Chance, Flat Phys/Fire/Cold/Lightning to Attacks, Strength, `Ulaman's Gaze`,
-            // `Essence of Hysteria` (`(25-29)% increased Critical Damage Bonus`), and
-            // `Essence of Horror` (`60% increased effect of Socketed Augment Items`).
-            defs.push(ProbeDef { stat_key: "melee_lvl", label: "+Melee Skill Levels", mod_line: "+2 to Level of all Melee Skills", unit: 2.0, trade_id: "explicit.stat_9187492", max_weight: 60.0 });
-            defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed", mod_line: "14% increased Attack Speed", unit: 14.0, trade_id: "explicit.stat_681332047", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "add_phys_atk", label: "Added Attack Physical Damage", mod_line: "Adds 15 to 25 Physical Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_3032590688", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "add_fire_atk", label: "Added Attack Fire Damage", mod_line: "Adds 15 to 25 Fire Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1573130764", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "add_cold_atk", label: "Added Attack Cold Damage", mod_line: "Adds 15 to 25 Cold Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_4067062424", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "add_light_atk", label: "Added Attack Lightning Damage", mod_line: "Adds 5 to 35 Lightning Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1754445556", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_587431675", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "crit_dmg_crafted", label: "Critical Damage Bonus (Essence)", mod_line: "27% increased Critical Damage Bonus", unit: 27.0, trade_id: "crafted.stat_3556824919", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "augment_effect_crafted", label: "Socketed Augment Effect (Horror)", mod_line: "60% increased effect of Socketed Augment Items", unit: 60.0, trade_id: "crafted.stat_2081918629", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+25 to Strength", unit: 25.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "lucky_crit_parried", label: "Lucky Crit vs Parried", mod_line: "Critical Hit Chance is Lucky against Parried enemies", unit: 1.0, trade_id: "rune.stat_935518591", max_weight: 80.0 });
-        } else if meta.archetype == SlotArchetype::SquireArmour {
-            defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+40 to Strength", unit: 40.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "fire_res", label: "Fire Resistance", mod_line: "+30% to Fire Resistance", unit: 30.0, trade_id: "pseudo.pseudo_total_fire_resistance", max_weight: 4.5 });
-            defs.push(ProbeDef { stat_key: "cold_res", label: "Cold Resistance", mod_line: "+30% to Cold Resistance", unit: 30.0, trade_id: "pseudo.pseudo_total_cold_resistance", max_weight: 4.5 });
-            defs.push(ProbeDef { stat_key: "light_res", label: "Lightning Resistance", mod_line: "+30% to Lightning Resistance", unit: 30.0, trade_id: "pseudo.pseudo_total_lightning_resistance", max_weight: 4.5 });
-            defs.push(ProbeDef { stat_key: "life", label: "Maximum Life", mod_line: "+100 to maximum Life", unit: 100.0, trade_id: "pseudo.pseudo_total_life", max_weight: 4.5 });
-            if meta.can_roll_ms {
-                defs.push(ProbeDef { stat_key: "ms", label: "Movement Speed", mod_line: "30% increased Movement Speed", unit: 30.0, trade_id: "pseudo.pseudo_increased_movement_speed", max_weight: 6.0 });
-            }
-        } else if meta.archetype == SlotArchetype::Jewel {
-            let color = meta.trade_type; // None = Any, Some("Sapphire"|"Ruby"|"Emerald")
-            let is_any = color.is_none();
-            let is_sapphire = is_any || color == Some("Sapphire");
-            let is_ruby = is_any || color == Some("Ruby");
-            let is_emerald = is_any || color == Some("Emerald");
-
-            if is_sapphire {
-                if uses_minions {
-                    defs.push(ProbeDef { stat_key: "minion_dmg", label: "Minion % Damage", mod_line: "Minions deal 12% increased Damage", unit: 12.0, trade_id: "explicit.stat_1589917703", max_weight: 8.0 });
-                    defs.push(ProbeDef { stat_key: "minion_crit_dmg", label: "Minion Crit Damage Bonus", mod_line: "Minions have 20% increased Critical Damage Bonus", unit: 20.0, trade_id: "explicit.stat_1854213750", max_weight: 8.0 });
-                    defs.push(ProbeDef { stat_key: "minion_as", label: "Minion Attack & Cast Speed", mod_line: "Minions have 4% increased Attack and Cast Speed", unit: 4.0, trade_id: "explicit.stat_3091578504", max_weight: 12.0 });
-                } else {
-                    defs.push(ProbeDef { stat_key: "spell_dmg", label: "% Increased Spell Damage", mod_line: "15% increased Spell Damage", unit: 15.0, trade_id: "explicit.stat_2974417149", max_weight: 8.0 });
-                }
-                defs.push(ProbeDef { stat_key: "jewel_es", label: "% Increased Max ES", mod_line: "12% increased maximum Energy Shield", unit: 12.0, trade_id: "explicit.stat_2482852589", max_weight: 8.0 });
-                defs.push(ProbeDef { stat_key: "max_cold_res", label: "+Maximum Cold Resistance", mod_line: "+2% to Maximum Cold Resistance", unit: 2.0, trade_id: "explicit.stat_3676141501", max_weight: 15.0 });
-                defs.push(ProbeDef { stat_key: "curse_aoe", label: "Curse Area of Effect", mod_line: "12% increased Area of Effect of Curses", unit: 12.0, trade_id: "explicit.stat_153777645", max_weight: 5.0 });
-            }
-            if is_ruby {
-                if uses_minions {
-                    defs.push(ProbeDef { stat_key: "minion_aoe", label: "Minion Area of Effect", mod_line: "Minions have 8% increased Area of Effect", unit: 8.0, trade_id: "explicit.stat_3811191316", max_weight: 10.0 });
-                }
-                defs.push(ProbeDef { stat_key: "block", label: "% Increased Block Chance", mod_line: "6% increased Block chance", unit: 6.0, trade_id: "explicit.stat_4147897060", max_weight: 14.0 });
-                defs.push(ProbeDef { stat_key: "armour", label: "% Increased Armour", mod_line: "15% increased Armour", unit: 15.0, trade_id: "explicit.stat_2866361420", max_weight: 6.0 });
-                defs.push(ProbeDef { stat_key: "max_fire_res", label: "+Maximum Fire Resistance", mod_line: "+2% to Maximum Fire Resistance", unit: 2.0, trade_id: "explicit.stat_4095671657", max_weight: 15.0 });
-                defs.push(ProbeDef { stat_key: "banner_aoe", label: "Banner Area of Effect", mod_line: "Banner Skills have 12% increased Area of Effect", unit: 12.0, trade_id: "explicit.stat_429143663", max_weight: 6.0 });
-            }
-            if is_emerald {
-                if uses_squire || uses_minions {
-                    defs.push(ProbeDef { stat_key: "companion_dmg", label: "Companion % Damage", mod_line: "Companions deal 18% increased Damage", unit: 18.0, trade_id: "explicit.stat_234296660", max_weight: 8.0 });
-                }
-                defs.push(ProbeDef { stat_key: "ms", label: "Movement Speed", mod_line: "2% increased Movement Speed", unit: 2.0, trade_id: "explicit.stat_2250533757", max_weight: 15.0 });
-                defs.push(ProbeDef { stat_key: "parried_dur", label: "Parried Debuff Duration", mod_line: "15% increased Parried Debuff Duration", unit: 15.0, trade_id: "explicit.stat_3401186585", max_weight: 5.0 });
-                defs.push(ProbeDef { stat_key: "evasion", label: "% Increased Evasion Rating", mod_line: "15% increased Evasion Rating", unit: 15.0, trade_id: "explicit.stat_2106365538", max_weight: 6.0 });
-                defs.push(ProbeDef { stat_key: "max_light_res", label: "+Maximum Lightning Resistance", mod_line: "+2% to Maximum Lightning Resistance", unit: 2.0, trade_id: "explicit.stat_1011760251", max_weight: 15.0 });
-                if !uses_minions {
-                    defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed", mod_line: "6% increased Attack Speed", unit: 6.0, trade_id: "explicit.stat_681332047", max_weight: 10.0 });
-                }
-            }
-            // Universal PoE2 1.0 Preserved Cranium Desecrated Prefix mods (rollable on Sapphire, Ruby & Emerald!):
-            // - Aura Skills have (2-4)% increased Magnitudes + Presence AoE (`desecrated.stat_315791320`)
-            // - Minions deal (4-8)% increased Damage + Armour/ES/EV (`desecrated.stat_1589917703`)
-            // - Minions have (3-6)% increased Area of Effect + Life (`desecrated.stat_3811191316`)
-            // - Companions deal (5-10)% increased Damage + Life (`desecrated.stat_234296660`)
-            defs.push(ProbeDef { stat_key: "aura_mag", label: "Aura Magnitudes (Desecrated)", mod_line: "Aura Skills have 4% increased Magnitudes", unit: 4.0, trade_id: "desecrated.stat_315791320", max_weight: 12.0 });
-            if uses_minions && !is_sapphire {
-                defs.push(ProbeDef { stat_key: "desec_minion_dmg", label: "Minion % Damage (Desecrated)", mod_line: "Minions deal 8% increased Damage", unit: 8.0, trade_id: "desecrated.stat_1589917703", max_weight: 8.0 });
-            }
-            if uses_minions && !is_ruby {
-                defs.push(ProbeDef { stat_key: "desec_minion_aoe", label: "Minion Area of Effect (Desecrated)", mod_line: "Minions have 6% increased Area of Effect", unit: 6.0, trade_id: "desecrated.stat_3811191316", max_weight: 10.0 });
-            }
-            if (uses_squire || uses_minions) && !is_emerald {
-                defs.push(ProbeDef { stat_key: "desec_companion_dmg", label: "Companion % Damage (Desecrated)", mod_line: "Companions deal 10% increased Damage", unit: 10.0, trade_id: "desecrated.stat_234296660", max_weight: 8.0 });
-            }
-            if is_sapphire || is_ruby {
-                defs.push(ProbeDef { stat_key: "presence_aoe", label: "Presence Area of Effect", mod_line: "20% increased Presence Area of Effect", unit: 20.0, trade_id: "explicit.stat_101878827", max_weight: 5.0 });
-            }
-            if !uses_minions {
-                if is_sapphire || is_emerald {
-                    defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "15% increased Critical Hit Chance", unit: 15.0, trade_id: "explicit.stat_587431675", max_weight: 8.0 });
-                }
-                if is_sapphire || is_ruby {
-                    defs.push(ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "+15% to Critical Damage Bonus", unit: 15.0, trade_id: "explicit.stat_3556824919", max_weight: 8.0 });
-                    defs.push(ProbeDef { stat_key: "aoe", label: "Area of Effect", mod_line: "8% increased Area of Effect", unit: 8.0, trade_id: "explicit.stat_280731498", max_weight: 6.0 });
-                }
-            }
-        } else if meta.archetype == SlotArchetype::Quiver {
-            defs.push(ProbeDef { stat_key: "proj_lvl", label: "+Projectile Skill Levels", mod_line: "+2 to Level of all Projectile Skills", unit: 2.0, trade_id: "explicit.stat_1202301673", max_weight: 50.0 });
-            defs.push(ProbeDef { stat_key: "bow_dmg", label: "% Increased Bow Damage", mod_line: "30% increased Damage with Bow Skills", unit: 30.0, trade_id: "explicit.stat_1241625305", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "proj_speed", label: "Projectile Speed", mod_line: "20% increased Projectile Speed", unit: 20.0, trade_id: "explicit.stat_3759663284", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed", mod_line: "10% increased Attack Speed", unit: 10.0, trade_id: "explicit.stat_681332047", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_587431675", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "+25% to Critical Damage Bonus", unit: 25.0, trade_id: "explicit.stat_3556824919", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "add_phys_atk", label: "Added Attack Physical Damage", mod_line: "Adds 15 to 25 Physical Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_3032590688", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "add_fire_atk", label: "Added Attack Fire Damage", mod_line: "Adds 15 to 25 Fire Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1573130764", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "add_cold_atk", label: "Added Attack Cold Damage", mod_line: "Adds 15 to 25 Cold Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_4067062424", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "add_light_atk", label: "Added Attack Lightning Damage", mod_line: "Adds 15 to 25 Lightning Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1754445556", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "dex", label: "Dexterity", mod_line: "+30 to Dexterity", unit: 30.0, trade_id: "pseudo.pseudo_total_dexterity", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "life", label: "Maximum Life", mod_line: "+80 to maximum Life", unit: 80.0, trade_id: "pseudo.pseudo_total_life", max_weight: 5.0 });
-        } else {
-            // AttackWeapon (Mace / Bow / Crossbow / Quarterstaff / Spear / Sword / Axe / Dagger / Claw / Flail).
-            defs.push(ProbeDef { stat_key: "phys_dmg", label: "% Increased Physical Damage", mod_line: "80% increased Physical Damage", unit: 80.0, trade_id: "explicit.stat_1509134228", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed (Local)", mod_line: "15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_210067635", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance (Local)", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_2375316951", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 6.0 });
-            defs.push(ProbeDef { stat_key: "dex", label: "Dexterity", mod_line: "+30 to Dexterity", unit: 30.0, trade_id: "pseudo.pseudo_total_dexterity", max_weight: 4.0 });
-        }
 
         // Spirit marginal value per +1 Spirit: scales down smoothly when build already has lots
         // of unreserved Spirit headroom (e.g. +232 unreserved Spirit doesn't starve for Spirit).
@@ -2012,6 +1779,298 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
         Ok(Value::Object(out_obj))
 }
 
+/// Slot-legal candidate probes, in the order they are evaluated and emitted.
+fn probe_defs(meta: &SlotMeta, traits: &BuildTraits) -> Vec<ProbeDef> {
+    match meta.archetype {
+        SlotArchetype::Armour | SlotArchetype::Jewellery => defensive_probes(meta, traits),
+        SlotArchetype::Sceptre => sceptre_probes(),
+        SlotArchetype::CasterWeapon => caster_weapon_probes(),
+        SlotArchetype::SquireWeapon => squire_weapon_probes(),
+        SlotArchetype::SquireGloves => squire_gloves_probes(),
+        SlotArchetype::SquireArmour => squire_armour_probes(meta),
+        SlotArchetype::Jewel => jewel_probes(meta, traits),
+        SlotArchetype::Quiver => quiver_probes(),
+        SlotArchetype::AttackWeapon => attack_weapon_probes(),
+    }
+}
+
+/// Player armour, off-hand armour and jewellery.
+fn defensive_probes(meta: &SlotMeta, traits: &BuildTraits) -> Vec<ProbeDef> {
+    let mut defs: Vec<ProbeDef> = Vec::new();
+    if !traits.is_ci {
+        defs.push(ProbeDef { stat_key: "life", label: "Maximum Life", mod_line: "+100 to maximum Life", unit: 100.0, trade_id: "pseudo.pseudo_total_life", max_weight: 6.0 });
+    }
+    defs.push(ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 3.0 });
+    defs.push(ProbeDef { stat_key: "fire_res", label: "Fire Resistance", mod_line: "+35% to Fire Resistance", unit: 35.0, trade_id: "pseudo.pseudo_total_fire_resistance", max_weight: 6.0 });
+    defs.push(ProbeDef { stat_key: "cold_res", label: "Cold Resistance", mod_line: "+35% to Cold Resistance", unit: 35.0, trade_id: "pseudo.pseudo_total_cold_resistance", max_weight: 6.0 });
+    defs.push(ProbeDef { stat_key: "light_res", label: "Lightning Resistance", mod_line: "+35% to Lightning Resistance", unit: 35.0, trade_id: "pseudo.pseudo_total_lightning_resistance", max_weight: 6.0 });
+    if !traits.is_ci {
+        defs.push(ProbeDef { stat_key: "chaos_res", label: "Chaos Resistance", mod_line: "+20% to Chaos Resistance", unit: 20.0, trade_id: "pseudo.pseudo_total_chaos_resistance", max_weight: 8.0 });
+    }
+    defs.push(ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 6.0 });
+    defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 });
+    defs.push(ProbeDef { stat_key: "dex", label: "Dexterity", mod_line: "+30 to Dexterity", unit: 30.0, trade_id: "pseudo.pseudo_total_dexterity", max_weight: 6.0 });
+    if meta.can_roll_flat_spirit {
+        defs.push(ProbeDef { stat_key: "spirit", label: "Spirit", mod_line: "+25 to Spirit", unit: 25.0, trade_id: "explicit.stat_3981240776", max_weight: 18.0 });
+    }
+    if meta.archetype == SlotArchetype::Armour {
+        defs.push(ProbeDef { stat_key: "local_flat_es", label: "Local Flat ES", mod_line: "+50 to maximum Energy Shield", unit: 50.0, trade_id: "explicit.stat_4052037485", max_weight: 6.0 });
+        defs.push(ProbeDef { stat_key: "local_inc_es", label: "Local % ES", mod_line: "40% increased Energy Shield", unit: 40.0, trade_id: "explicit.stat_4015621042", max_weight: 4.5 });
+        defs.push(ProbeDef { stat_key: "local_flat_armour", label: "Local Flat Armour", mod_line: "+200 to Armour", unit: 200.0, trade_id: "explicit.stat_3484657501", max_weight: 4.0 });
+        defs.push(ProbeDef { stat_key: "local_inc_armour", label: "Local % Armour", mod_line: "80% increased Armour", unit: 80.0, trade_id: "explicit.stat_1062208444", max_weight: 4.5 });
+        defs.push(ProbeDef { stat_key: "local_flat_evasion", label: "Local Flat Evasion", mod_line: "+200 to Evasion Rating", unit: 200.0, trade_id: "explicit.stat_53045048", max_weight: 4.0 });
+        defs.push(ProbeDef { stat_key: "local_inc_evasion", label: "Local % Evasion", mod_line: "80% increased Evasion Rating", unit: 80.0, trade_id: "explicit.stat_124859000", max_weight: 4.5 });
+        if meta.trade_category != "armour.focus" {
+            defs.push(ProbeDef { stat_key: "armour_to_ele", label: "% Armour Applies to Elemental", mod_line: "+30% of Armour also applies to Elemental Damage", unit: 30.0, trade_id: "explicit.stat_3362812763", max_weight: 8.0 });
+        }
+        if matches!(meta.trade_category, "armour.shield" | "armour.buckler") {
+            defs.push(ProbeDef { stat_key: "local_inc_block", label: "Increased Block Chance (Local)", mod_line: "15% increased Block chance", unit: 15.0, trade_id: "explicit.stat_2481353198", max_weight: 10.0 });
+        }
+    } else {
+        defs.push(ProbeDef { stat_key: "global_flat_es", label: "Flat Energy Shield", mod_line: "+50 to maximum Energy Shield", unit: 50.0, trade_id: "pseudo.pseudo_total_energy_shield", max_weight: 6.0 });
+    }
+    if meta.can_roll_global_inc_es {
+        defs.push(ProbeDef { stat_key: "global_inc_es", label: "% Increased Max ES", mod_line: "20% increased maximum Energy Shield", unit: 20.0, trade_id: "pseudo.pseudo_increased_energy_shield", max_weight: 10.0 });
+    }
+    if traits.uses_minions && matches!(meta.pob_slot, "Ring 1" | "Ring 2" | "Amulet") {
+        defs.push(ProbeDef { stat_key: "minion_crit", label: "Minion Crit Chance", mod_line: "Minions have 30% increased Critical Hit Chance", unit: 30.0, trade_id: "explicit.stat_491450213", max_weight: 6.0 });
+        defs.push(ProbeDef { stat_key: "minion_crit_dmg", label: "Minion Crit Damage Bonus", mod_line: "Minions have 25% increased Critical Damage Bonus", unit: 25.0, trade_id: "explicit.stat_1854213750", max_weight: 6.0 });
+        defs.push(ProbeDef { stat_key: "minion_dmg", label: "Minion % Damage", mod_line: "Minions deal 25% increased Damage", unit: 25.0, trade_id: "explicit.stat_1589917703", max_weight: 6.0 });
+        defs.push(ProbeDef { stat_key: "minion_as", label: "Minion Attack & Cast Speed", mod_line: "Minions have 10% increased Attack Speed", unit: 10.0, trade_id: "explicit.stat_3091578504", max_weight: 8.0 });
+    }
+    if !traits.uses_minions && matches!(meta.pob_slot, "Ring 1" | "Ring 2") {
+        // PoE2 1.0.1 buffed Ring % Elemental/Chaos Damage (6 tiers up to T1 35-40%, midpoint 37.5%).
+        defs.push(ProbeDef { stat_key: "fire_dmg", label: "% Increased Fire Damage", mod_line: "37.5% increased Fire Damage", unit: 37.5, trade_id: "explicit.stat_3962278098", max_weight: 6.0 });
+        defs.push(ProbeDef { stat_key: "cold_dmg", label: "% Increased Cold Damage", mod_line: "37.5% increased Cold Damage", unit: 37.5, trade_id: "explicit.stat_3291658075", max_weight: 6.0 });
+        defs.push(ProbeDef { stat_key: "light_dmg", label: "% Increased Lightning Damage", mod_line: "37.5% increased Lightning Damage", unit: 37.5, trade_id: "explicit.stat_2231156303", max_weight: 6.0 });
+        defs.push(ProbeDef { stat_key: "chaos_dmg", label: "% Increased Chaos Damage", mod_line: "37.5% increased Chaos Damage", unit: 37.5, trade_id: "explicit.stat_736967255", max_weight: 6.0 });
+    }
+    if meta.pob_slot == "Amulet" {
+        defs.push(ProbeDef { stat_key: "aura_mag", label: "Aura Magnitudes", mod_line: "Aura Skills have 10% increased Magnitudes", unit: 10.0, trade_id: "explicit.stat_315791320", max_weight: 10.0 });
+        if !traits.uses_minions {
+            // PoE2 1.0.1 buffed Amulet % Spell Damage (T1 Incanter's 42-48%, midpoint 45%).
+            defs.push(ProbeDef { stat_key: "spell_dmg", label: "% Increased Spell Damage", mod_line: "45% increased Spell Damage", unit: 45.0, trade_id: "explicit.stat_2974417149", max_weight: 6.0 });
+        }
+    }
+    if traits.uses_minions && meta.pob_slot == "Belt" {
+        defs.push(ProbeDef { stat_key: "minion_aoe", label: "Minion Area of Effect", mod_line: "Minions have 15% increased Area of Effect", unit: 15.0, trade_id: "explicit.stat_3811191316", max_weight: 6.0 });
+    }
+    if meta.can_roll_minion_levels && traits.uses_minions {
+        defs.push(ProbeDef { stat_key: "minion_lvl", label: "+Minion Skill Levels", mod_line: "+1 to Level of all Minion Skills", unit: 1.0, trade_id: "explicit.stat_2162097452", max_weight: 45.0 });
+    }
+    if meta.can_roll_spell_levels && !traits.uses_minions {
+        defs.push(ProbeDef { stat_key: "spell_lvl", label: "+Spell Skill Levels", mod_line: "+1 to Level of all Spell Skills", unit: 1.0, trade_id: "explicit.stat_124131830", max_weight: 45.0 });
+    }
+    if meta.can_roll_cast_speed && !traits.uses_minions {
+        defs.push(ProbeDef { stat_key: "cast_speed", label: "Cast Speed", mod_line: "15% increased Cast Speed", unit: 15.0, trade_id: "explicit.stat_2891184298", max_weight: 8.0 });
+    }
+    if meta.can_roll_ms {
+        defs.push(ProbeDef { stat_key: "ms", label: "Movement Speed", mod_line: "30% increased Movement Speed", unit: 30.0, trade_id: "pseudo.pseudo_increased_movement_speed", max_weight: 6.0 });
+    }
+    defs
+}
+
+/// Sceptres: minion levels, Spirit and the `Allies in your Presence` pool.
+fn sceptre_probes() -> Vec<ProbeDef> {
+    vec![
+        ProbeDef { stat_key: "minion_lvl", label: "+Minion Skill Levels", mod_line: "+1 to Level of all Minion Skills", unit: 1.0, trade_id: "explicit.stat_2162097452", max_weight: 150.0 },
+        ProbeDef { stat_key: "inc_spirit", label: "% Increased Spirit (Local)", mod_line: "30% increased Spirit", unit: 30.0, trade_id: "explicit.stat_3984865854", max_weight: 12.0 },
+        ProbeDef { stat_key: "local_flat_spirit", label: "Flat Spirit (Local)", mod_line: "+30 to Spirit", unit: 30.0, trade_id: "explicit.stat_2704225257", max_weight: 12.0 },
+        ProbeDef { stat_key: "ally_dmg", label: "Allies in Presence % Damage", mod_line: "Allies in your Presence deal 80% increased Damage", unit: 80.0, trade_id: "explicit.stat_1798257884", max_weight: 8.0 },
+        ProbeDef { stat_key: "ally_as", label: "Allies in Presence Attack Speed", mod_line: "Allies in your Presence have 15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_1998951374", max_weight: 10.0 },
+        ProbeDef { stat_key: "ally_cs", label: "Allies in Presence Cast Speed", mod_line: "Allies in your Presence have 15% increased Cast Speed", unit: 15.0, trade_id: "explicit.stat_289128254", max_weight: 10.0 },
+        ProbeDef { stat_key: "ally_add_phys", label: "Allies Added Attack Physical", mod_line: "Allies in your Presence deal 25 to 45 added Attack Physical Damage", unit: 35.0, trade_id: "explicit.stat_1574590649", max_weight: 12.0 },
+        ProbeDef { stat_key: "ally_add_fire", label: "Allies Added Attack Fire", mod_line: "Allies in your Presence deal 20 to 35 added Attack Fire Damage", unit: 27.5, trade_id: "explicit.stat_849987426", max_weight: 10.0 },
+        ProbeDef { stat_key: "ally_add_cold", label: "Allies Added Attack Cold", mod_line: "Allies in your Presence deal 25 to 45 added Attack Cold Damage", unit: 35.0, trade_id: "explicit.stat_2347036682", max_weight: 10.0 },
+        ProbeDef { stat_key: "ally_add_light", label: "Allies Added Attack Lightning", mod_line: "Allies in your Presence deal 25 to 45 added Attack Lightning Damage", unit: 35.0, trade_id: "explicit.stat_2854751904", max_weight: 10.0 },
+        ProbeDef { stat_key: "ally_add_chaos", label: "Allies Added Attack Chaos", mod_line: "Allies in your Presence deal 25 to 45 added Attack Chaos Damage", unit: 35.0, trade_id: "explicit.stat_262946222", max_weight: 12.0 },
+        ProbeDef { stat_key: "ally_extra_chaos", label: "Allies Gain % Extra Chaos", mod_line: "Allies in your Presence Gain 15% of Damage as Extra Chaos Damage", unit: 15.0, trade_id: "explicit.stat_4258251165", max_weight: 14.0 },
+        ProbeDef { stat_key: "ally_extra_fire", label: "Allies Gain % Extra Fire", mod_line: "Allies in your Presence Gain 15% of Damage as Extra Fire Damage", unit: 15.0, trade_id: "explicit.stat_2173791158", max_weight: 10.0 },
+        ProbeDef { stat_key: "ally_cdr", label: "You & Allies Cooldown Recovery", mod_line: "You and Allies in your Presence have 15% increased Cooldown Recovery Rate", unit: 15.0, trade_id: "explicit.stat_36954843", max_weight: 10.0 },
+        ProbeDef { stat_key: "ally_crit", label: "Allies Crit Chance", mod_line: "Allies in your Presence have 30% increased Critical Hit Chance", unit: 30.0, trade_id: "explicit.stat_1250712710", max_weight: 8.0 },
+        ProbeDef { stat_key: "ally_crit_dmg", label: "Allies Crit Damage Bonus", mod_line: "Allies in your Presence have 30% increased Critical Damage Bonus", unit: 30.0, trade_id: "explicit.stat_3057012405", max_weight: 8.0 },
+        ProbeDef { stat_key: "aura_mag", label: "Aura Magnitudes", mod_line: "Aura Skills have 15% increased Magnitudes", unit: 15.0, trade_id: "explicit.stat_315791320", max_weight: 10.0 },
+        ProbeDef { stat_key: "minion_aoe", label: "Minion Area of Effect", mod_line: "Minions have 15% increased Area of Effect", unit: 15.0, trade_id: "explicit.stat_3811191316", max_weight: 6.0 },
+        // PoE2 1.0.1 enabled `Puppet Master` chance in core Sceptre suffix pool (T1 of the Master 36-50%).
+        ProbeDef { stat_key: "puppet_master_chance", label: "Puppet Master Chance on Command", mod_line: "43% Surpassing Chance to gain a Puppet Master stack whenever you use a Command Skill", unit: 43.0, trade_id: "explicit.stat_2840930496", max_weight: 6.0 },
+        ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 4.0 },
+        ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 6.0 },
+        ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 2.0 },
+    ]
+}
+
+/// Wands and staves.
+fn caster_weapon_probes() -> Vec<ProbeDef> {
+    vec![
+        ProbeDef { stat_key: "spell_lvl", label: "+Spell Skill Levels", mod_line: "+1 to Level of all Spell Skills", unit: 1.0, trade_id: "explicit.stat_124131830", max_weight: 50.0 },
+        ProbeDef { stat_key: "spell_dmg", label: "% Increased Spell Damage", mod_line: "60% increased Spell Damage", unit: 60.0, trade_id: "explicit.stat_2974417149", max_weight: 5.0 },
+        ProbeDef { stat_key: "cast_speed", label: "Cast Speed", mod_line: "20% increased Cast Speed", unit: 20.0, trade_id: "explicit.stat_2891184298", max_weight: 8.0 },
+        ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "50% increased Critical Hit Chance", unit: 50.0, trade_id: "explicit.stat_587431675", max_weight: 5.0 },
+        ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 2.0 },
+        ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 4.0 },
+    ]
+}
+
+/// The Squire's martial weapon.
+fn squire_weapon_probes() -> Vec<ProbeDef> {
+    vec![
+        // Full PoE2 1.0 Martial Weapon pool (Quarterstaff / Mace / Sword / etc.):
+        // includes both +Melee (`explicit.stat_9187492`) and +Attack Skills (`crafted.stat_3035140377`
+        // from Perfect Essence of Battle + `explicit.stat_3035140377`), %Phys, all flat damage types,
+        // WED, local weapon Crit (`explicit.stat_2375316951`), Base Crit Bonus, Local AS, and STR.
+        ProbeDef { stat_key: "melee_lvl", label: "+Melee Skill Levels", mod_line: "+3 to Level of all Melee Skills", unit: 3.0, trade_id: "explicit.stat_9187492", max_weight: 60.0 },
+        ProbeDef { stat_key: "attack_lvl_crafted", label: "+Attack Skill Levels (Essence)", mod_line: "+3 to Level of all Attack Skills", unit: 3.0, trade_id: "crafted.stat_3035140377", max_weight: 60.0 },
+        ProbeDef { stat_key: "attack_lvl", label: "+Attack Skill Levels", mod_line: "+3 to Level of all Attack Skills", unit: 3.0, trade_id: "explicit.stat_3035140377", max_weight: 60.0 },
+        ProbeDef { stat_key: "phys_pct", label: "% Increased Physical Damage", mod_line: "80% increased Physical Damage", unit: 80.0, trade_id: "explicit.stat_1509134228", max_weight: 8.0 },
+        ProbeDef { stat_key: "add_phys", label: "Added Physical Damage", mod_line: "Adds 80 to 140 Physical Damage", unit: 110.0, trade_id: "explicit.stat_1940865751", max_weight: 8.0 },
+        ProbeDef { stat_key: "add_fire", label: "Added Fire Damage", mod_line: "Adds 80 to 140 Fire Damage", unit: 110.0, trade_id: "explicit.stat_709508406", max_weight: 8.0 },
+        ProbeDef { stat_key: "add_cold", label: "Added Cold Damage", mod_line: "Adds 80 to 140 Cold Damage", unit: 110.0, trade_id: "explicit.stat_1037193709", max_weight: 8.0 },
+        ProbeDef { stat_key: "add_light", label: "Added Lightning Damage", mod_line: "Adds 80 to 140 Lightning Damage", unit: 110.0, trade_id: "explicit.stat_3336890334", max_weight: 8.0 },
+        ProbeDef { stat_key: "wed", label: "% Elemental Damage with Attacks", mod_line: "80% increased Elemental Damage with Attacks", unit: 80.0, trade_id: "explicit.stat_387439868", max_weight: 8.0 },
+        ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance (Local)", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_2375316951", max_weight: 8.0 },
+        ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "+30% to Critical Damage Bonus", unit: 30.0, trade_id: "explicit.stat_2694482655", max_weight: 8.0 },
+        ProbeDef { stat_key: "attack_speed", label: "Attack Speed (Local)", mod_line: "15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_210067635", max_weight: 10.0 },
+        ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 },
+    ]
+}
+
+/// The Squire's gloves.
+fn squire_gloves_probes() -> Vec<ProbeDef> {
+    vec![
+        // Verified PoE2 1.0 Gloves pool (`poe2db_1_0.json`): Gloves roll +Melee, Attack Speed,
+        // Crit Chance, Flat Phys/Fire/Cold/Lightning to Attacks, Strength, `Ulaman's Gaze`,
+        // `Essence of Hysteria` (`(25-29)% increased Critical Damage Bonus`), and
+        // `Essence of Horror` (`60% increased effect of Socketed Augment Items`).
+        ProbeDef { stat_key: "melee_lvl", label: "+Melee Skill Levels", mod_line: "+2 to Level of all Melee Skills", unit: 2.0, trade_id: "explicit.stat_9187492", max_weight: 60.0 },
+        ProbeDef { stat_key: "attack_speed", label: "Attack Speed", mod_line: "14% increased Attack Speed", unit: 14.0, trade_id: "explicit.stat_681332047", max_weight: 10.0 },
+        ProbeDef { stat_key: "add_phys_atk", label: "Added Attack Physical Damage", mod_line: "Adds 15 to 25 Physical Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_3032590688", max_weight: 10.0 },
+        ProbeDef { stat_key: "add_fire_atk", label: "Added Attack Fire Damage", mod_line: "Adds 15 to 25 Fire Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1573130764", max_weight: 10.0 },
+        ProbeDef { stat_key: "add_cold_atk", label: "Added Attack Cold Damage", mod_line: "Adds 15 to 25 Cold Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_4067062424", max_weight: 10.0 },
+        ProbeDef { stat_key: "add_light_atk", label: "Added Attack Lightning Damage", mod_line: "Adds 5 to 35 Lightning Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1754445556", max_weight: 10.0 },
+        ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_587431675", max_weight: 8.0 },
+        ProbeDef { stat_key: "crit_dmg_crafted", label: "Critical Damage Bonus (Essence)", mod_line: "27% increased Critical Damage Bonus", unit: 27.0, trade_id: "crafted.stat_3556824919", max_weight: 8.0 },
+        ProbeDef { stat_key: "augment_effect_crafted", label: "Socketed Augment Effect (Horror)", mod_line: "60% increased effect of Socketed Augment Items", unit: 60.0, trade_id: "crafted.stat_2081918629", max_weight: 10.0 },
+        ProbeDef { stat_key: "str", label: "Strength", mod_line: "+25 to Strength", unit: 25.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 },
+        ProbeDef { stat_key: "lucky_crit_parried", label: "Lucky Crit vs Parried", mod_line: "Critical Hit Chance is Lucky against Parried enemies", unit: 1.0, trade_id: "rune.stat_935518591", max_weight: 80.0 },
+    ]
+}
+
+/// The Squire's helmet, body armour, boots and shield.
+fn squire_armour_probes(meta: &SlotMeta) -> Vec<ProbeDef> {
+    let mut defs = vec![
+        ProbeDef { stat_key: "str", label: "Strength", mod_line: "+40 to Strength", unit: 40.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 },
+        ProbeDef { stat_key: "fire_res", label: "Fire Resistance", mod_line: "+30% to Fire Resistance", unit: 30.0, trade_id: "pseudo.pseudo_total_fire_resistance", max_weight: 4.5 },
+        ProbeDef { stat_key: "cold_res", label: "Cold Resistance", mod_line: "+30% to Cold Resistance", unit: 30.0, trade_id: "pseudo.pseudo_total_cold_resistance", max_weight: 4.5 },
+        ProbeDef { stat_key: "light_res", label: "Lightning Resistance", mod_line: "+30% to Lightning Resistance", unit: 30.0, trade_id: "pseudo.pseudo_total_lightning_resistance", max_weight: 4.5 },
+        ProbeDef { stat_key: "life", label: "Maximum Life", mod_line: "+100 to maximum Life", unit: 100.0, trade_id: "pseudo.pseudo_total_life", max_weight: 4.5 },
+    ];
+    if meta.can_roll_ms {
+        defs.push(ProbeDef { stat_key: "ms", label: "Movement Speed", mod_line: "30% increased Movement Speed", unit: 30.0, trade_id: "pseudo.pseudo_increased_movement_speed", max_weight: 6.0 });
+    }
+    defs
+}
+
+/// Jewels: one colour's pool, or every pool when `trade_type` is `None`.
+fn jewel_probes(meta: &SlotMeta, traits: &BuildTraits) -> Vec<ProbeDef> {
+    let mut defs: Vec<ProbeDef> = Vec::new();
+    let color = meta.trade_type; // None = Any, Some("Sapphire"|"Ruby"|"Emerald")
+    let is_any = color.is_none();
+    let is_sapphire = is_any || color == Some("Sapphire");
+    let is_ruby = is_any || color == Some("Ruby");
+    let is_emerald = is_any || color == Some("Emerald");
+    if is_sapphire {
+        if traits.uses_minions {
+            defs.push(ProbeDef { stat_key: "minion_dmg", label: "Minion % Damage", mod_line: "Minions deal 12% increased Damage", unit: 12.0, trade_id: "explicit.stat_1589917703", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "minion_crit_dmg", label: "Minion Crit Damage Bonus", mod_line: "Minions have 20% increased Critical Damage Bonus", unit: 20.0, trade_id: "explicit.stat_1854213750", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "minion_as", label: "Minion Attack & Cast Speed", mod_line: "Minions have 4% increased Attack and Cast Speed", unit: 4.0, trade_id: "explicit.stat_3091578504", max_weight: 12.0 });
+        } else {
+            defs.push(ProbeDef { stat_key: "spell_dmg", label: "% Increased Spell Damage", mod_line: "15% increased Spell Damage", unit: 15.0, trade_id: "explicit.stat_2974417149", max_weight: 8.0 });
+        }
+        defs.push(ProbeDef { stat_key: "jewel_es", label: "% Increased Max ES", mod_line: "12% increased maximum Energy Shield", unit: 12.0, trade_id: "explicit.stat_2482852589", max_weight: 8.0 });
+        defs.push(ProbeDef { stat_key: "max_cold_res", label: "+Maximum Cold Resistance", mod_line: "+2% to Maximum Cold Resistance", unit: 2.0, trade_id: "explicit.stat_3676141501", max_weight: 15.0 });
+        defs.push(ProbeDef { stat_key: "curse_aoe", label: "Curse Area of Effect", mod_line: "12% increased Area of Effect of Curses", unit: 12.0, trade_id: "explicit.stat_153777645", max_weight: 5.0 });
+    }
+    if is_ruby {
+        if traits.uses_minions {
+            defs.push(ProbeDef { stat_key: "minion_aoe", label: "Minion Area of Effect", mod_line: "Minions have 8% increased Area of Effect", unit: 8.0, trade_id: "explicit.stat_3811191316", max_weight: 10.0 });
+        }
+        defs.push(ProbeDef { stat_key: "block", label: "% Increased Block Chance", mod_line: "6% increased Block chance", unit: 6.0, trade_id: "explicit.stat_4147897060", max_weight: 14.0 });
+        defs.push(ProbeDef { stat_key: "armour", label: "% Increased Armour", mod_line: "15% increased Armour", unit: 15.0, trade_id: "explicit.stat_2866361420", max_weight: 6.0 });
+        defs.push(ProbeDef { stat_key: "max_fire_res", label: "+Maximum Fire Resistance", mod_line: "+2% to Maximum Fire Resistance", unit: 2.0, trade_id: "explicit.stat_4095671657", max_weight: 15.0 });
+        defs.push(ProbeDef { stat_key: "banner_aoe", label: "Banner Area of Effect", mod_line: "Banner Skills have 12% increased Area of Effect", unit: 12.0, trade_id: "explicit.stat_429143663", max_weight: 6.0 });
+    }
+    if is_emerald {
+        if traits.uses_squire || traits.uses_minions {
+            defs.push(ProbeDef { stat_key: "companion_dmg", label: "Companion % Damage", mod_line: "Companions deal 18% increased Damage", unit: 18.0, trade_id: "explicit.stat_234296660", max_weight: 8.0 });
+        }
+        defs.push(ProbeDef { stat_key: "ms", label: "Movement Speed", mod_line: "2% increased Movement Speed", unit: 2.0, trade_id: "explicit.stat_2250533757", max_weight: 15.0 });
+        defs.push(ProbeDef { stat_key: "parried_dur", label: "Parried Debuff Duration", mod_line: "15% increased Parried Debuff Duration", unit: 15.0, trade_id: "explicit.stat_3401186585", max_weight: 5.0 });
+        defs.push(ProbeDef { stat_key: "evasion", label: "% Increased Evasion Rating", mod_line: "15% increased Evasion Rating", unit: 15.0, trade_id: "explicit.stat_2106365538", max_weight: 6.0 });
+        defs.push(ProbeDef { stat_key: "max_light_res", label: "+Maximum Lightning Resistance", mod_line: "+2% to Maximum Lightning Resistance", unit: 2.0, trade_id: "explicit.stat_1011760251", max_weight: 15.0 });
+        if !traits.uses_minions {
+            defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed", mod_line: "6% increased Attack Speed", unit: 6.0, trade_id: "explicit.stat_681332047", max_weight: 10.0 });
+        }
+    }
+    // Universal PoE2 1.0 Preserved Cranium Desecrated Prefix mods (rollable on Sapphire, Ruby & Emerald!):
+    // - Aura Skills have (2-4)% increased Magnitudes + Presence AoE (`desecrated.stat_315791320`)
+    // - Minions deal (4-8)% increased Damage + Armour/ES/EV (`desecrated.stat_1589917703`)
+    // - Minions have (3-6)% increased Area of Effect + Life (`desecrated.stat_3811191316`)
+    // - Companions deal (5-10)% increased Damage + Life (`desecrated.stat_234296660`)
+    defs.push(ProbeDef { stat_key: "aura_mag", label: "Aura Magnitudes (Desecrated)", mod_line: "Aura Skills have 4% increased Magnitudes", unit: 4.0, trade_id: "desecrated.stat_315791320", max_weight: 12.0 });
+    if traits.uses_minions && !is_sapphire {
+        defs.push(ProbeDef { stat_key: "desec_minion_dmg", label: "Minion % Damage (Desecrated)", mod_line: "Minions deal 8% increased Damage", unit: 8.0, trade_id: "desecrated.stat_1589917703", max_weight: 8.0 });
+    }
+    if traits.uses_minions && !is_ruby {
+        defs.push(ProbeDef { stat_key: "desec_minion_aoe", label: "Minion Area of Effect (Desecrated)", mod_line: "Minions have 6% increased Area of Effect", unit: 6.0, trade_id: "desecrated.stat_3811191316", max_weight: 10.0 });
+    }
+    if (traits.uses_squire || traits.uses_minions) && !is_emerald {
+        defs.push(ProbeDef { stat_key: "desec_companion_dmg", label: "Companion % Damage (Desecrated)", mod_line: "Companions deal 10% increased Damage", unit: 10.0, trade_id: "desecrated.stat_234296660", max_weight: 8.0 });
+    }
+    if is_sapphire || is_ruby {
+        defs.push(ProbeDef { stat_key: "presence_aoe", label: "Presence Area of Effect", mod_line: "20% increased Presence Area of Effect", unit: 20.0, trade_id: "explicit.stat_101878827", max_weight: 5.0 });
+    }
+    if !traits.uses_minions {
+        if is_sapphire || is_emerald {
+            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "15% increased Critical Hit Chance", unit: 15.0, trade_id: "explicit.stat_587431675", max_weight: 8.0 });
+        }
+        if is_sapphire || is_ruby {
+            defs.push(ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "+15% to Critical Damage Bonus", unit: 15.0, trade_id: "explicit.stat_3556824919", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "aoe", label: "Area of Effect", mod_line: "8% increased Area of Effect", unit: 8.0, trade_id: "explicit.stat_280731498", max_weight: 6.0 });
+        }
+    }
+    defs
+}
+
+/// Quivers.
+fn quiver_probes() -> Vec<ProbeDef> {
+    vec![
+        ProbeDef { stat_key: "proj_lvl", label: "+Projectile Skill Levels", mod_line: "+2 to Level of all Projectile Skills", unit: 2.0, trade_id: "explicit.stat_1202301673", max_weight: 50.0 },
+        ProbeDef { stat_key: "bow_dmg", label: "% Increased Bow Damage", mod_line: "30% increased Damage with Bow Skills", unit: 30.0, trade_id: "explicit.stat_1241625305", max_weight: 6.0 },
+        ProbeDef { stat_key: "proj_speed", label: "Projectile Speed", mod_line: "20% increased Projectile Speed", unit: 20.0, trade_id: "explicit.stat_3759663284", max_weight: 6.0 },
+        ProbeDef { stat_key: "attack_speed", label: "Attack Speed", mod_line: "10% increased Attack Speed", unit: 10.0, trade_id: "explicit.stat_681332047", max_weight: 10.0 },
+        ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_587431675", max_weight: 6.0 },
+        ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "+25% to Critical Damage Bonus", unit: 25.0, trade_id: "explicit.stat_3556824919", max_weight: 6.0 },
+        ProbeDef { stat_key: "add_phys_atk", label: "Added Attack Physical Damage", mod_line: "Adds 15 to 25 Physical Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_3032590688", max_weight: 10.0 },
+        ProbeDef { stat_key: "add_fire_atk", label: "Added Attack Fire Damage", mod_line: "Adds 15 to 25 Fire Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1573130764", max_weight: 10.0 },
+        ProbeDef { stat_key: "add_cold_atk", label: "Added Attack Cold Damage", mod_line: "Adds 15 to 25 Cold Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_4067062424", max_weight: 10.0 },
+        ProbeDef { stat_key: "add_light_atk", label: "Added Attack Lightning Damage", mod_line: "Adds 15 to 25 Lightning Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1754445556", max_weight: 10.0 },
+        ProbeDef { stat_key: "dex", label: "Dexterity", mod_line: "+30 to Dexterity", unit: 30.0, trade_id: "pseudo.pseudo_total_dexterity", max_weight: 6.0 },
+        ProbeDef { stat_key: "life", label: "Maximum Life", mod_line: "+80 to maximum Life", unit: 80.0, trade_id: "pseudo.pseudo_total_life", max_weight: 5.0 },
+    ]
+}
+
+/// Player martial weapons.
+fn attack_weapon_probes() -> Vec<ProbeDef> {
+    vec![
+        // AttackWeapon (Mace / Bow / Crossbow / Quarterstaff / Spear / Sword / Axe / Dagger / Claw / Flail).
+        ProbeDef { stat_key: "phys_dmg", label: "% Increased Physical Damage", mod_line: "80% increased Physical Damage", unit: 80.0, trade_id: "explicit.stat_1509134228", max_weight: 6.0 },
+        ProbeDef { stat_key: "attack_speed", label: "Attack Speed (Local)", mod_line: "15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_210067635", max_weight: 10.0 },
+        ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance (Local)", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_2375316951", max_weight: 6.0 },
+        ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 6.0 },
+        ProbeDef { stat_key: "dex", label: "Dexterity", mod_line: "+30 to Dexterity", unit: 30.0, trade_id: "pseudo.pseudo_total_dexterity", max_weight: 4.0 },
+    ]
+}
+
 /// Strip leading PoB `{variant:...}`, `{tags:...}`, `{range:...}` tags from a Unique mod line.
 fn strip_pob_line_prefixes(line: &str) -> (&str, bool) {
     let mut s = line.trim();
@@ -2168,7 +2227,7 @@ fn compute_unique_weights(
         let d_sp = res.delta.get("Spirit").copied().flatten().unwrap_or(0.0);
         let dps_p = if base_dps > 0.0 { (d_dps / base_dps) * 100.0 } else { 0.0 };
         let ehp_p = (d_ehp / base_ehp) * 100.0;
-        let sp_bonus = if ctx.uses_minions && d_sp > 0.0 { d_sp * 0.25 } else { 0.0 };
+        let sp_bonus = if ctx.traits.uses_minions && d_sp > 0.0 { d_sp * 0.25 } else { 0.0 };
         ((dps_p + sp_bonus) * ctx.w_dps + ehp_p * ctx.w_ehp, dps_p, ehp_p)
     };
 
