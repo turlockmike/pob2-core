@@ -783,8 +783,6 @@ impl Engine {
 
 fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToken) -> Result<Value, ErrorObject> {
         let mode = ctx.mode;
-        let w_dps = ctx.w_dps;
-        let w_ehp = ctx.w_ehp;
         let league = ctx.league;
         let flux_enabled = ctx.flux_enabled;
         let flux_prices = &ctx.flux_prices;
@@ -798,25 +796,18 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToke
         let base_cold = ctx.base_cold;
         let base_light = ctx.base_light;
         let base_chaos = ctx.base_chaos;
-        let base_minion_life = ctx.base_minion_life;
         let is_ci = ctx.traits.is_ci;
         let uses_squire = ctx.traits.uses_squire;
         let uses_minions = ctx.traits.uses_minions;
         let dps_stat = ctx.dps_stat;
-        let snap = ctx.snap;
-        let eng = &ctx.eng;
 
         let target = SlotTarget::resolve(ctx, meta)?;
         let meta = &target.meta;
-        let equipped_item = target.equipped;
-        let base_item_raw = &target.base_item_raw;
-        let w_opts = &target.w_opts;
-        let ZeroProbe { base_dps, base_ehp, after_swap: zp } = target.zero;
+        let ZeroProbe { base_dps, base_ehp, .. } = target.zero;
 
         let defs = probe_defs(meta, &ctx.traits);
 
-        let ProbeRun { probes, raw_scores, totals: mut raw_probe_totals } = run_probes(ctx, &target, &defs, token)?;
-        let spirit_dps_pct_per_pt = ctx.spirit_dps_pct_per_pt();
+        let ProbeRun { probes, raw_scores, totals } = run_probes(ctx, &target, &defs, token)?;
 
         let scale = weight_scale(meta, &raw_scores);
         let minion_min = minion_level_filter(ctx, meta);
@@ -824,212 +815,9 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToke
 
         let trade = TradeSearch::build(ctx, meta, &weights, minion_min);
 
-        // 1. `sum_to_beat`: weighted-sum score equivalent of the currently equipped item over a
-        //    zero-mod blank base in this slot (0.0 for empty slots or Jewel archetype).
-        let sum_to_beat = if meta.archetype != SlotArchetype::Jewel && equipped_item.is_some() {
-            let blank_base_name = equipped_item
-                .map(|it| it.base_name.as_str())
-                .filter(|b| !b.is_empty())
-                .unwrap_or(meta.fallback_base);
-            let blank_raw = format!("Rarity: NORMAL\n{blank_base_name}\nImplicits: 0\n");
-            overlay::whatif(
-                eng,
-                snap,
-                &[OverlayEdit::ReplaceItem {
-                    slot: meta.pob_slot.to_owned(),
-                    raw: blank_raw,
-                }],
-                w_opts,
-            )
-            .ok()
-            .map(|r| {
-                // Removing equipped item's mods gives negative delta; negate to get item's value.
-                let d_dps = -(r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp.dps);
-                let d_ehp = -(r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp.ehp);
-                let d_sp = -(r.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp.spirit);
-                let d_mana = -(r.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp.mana);
-                let dps_p = if base_dps > 0.0 { (d_dps / base_dps) * 100.0 } else { 0.0 };
-                let ehp_p = (d_ehp / base_ehp) * 100.0;
-                let eff_dps = dps_p + d_sp.max(0.0) * spirit_dps_pct_per_pt;
-                let mana_b = if d_mana > 0.5 && base_mana > 0.0 {
-                    (d_mana / base_mana.max(400.0)) * 100.0 * 0.14
-                } else {
-                    0.0
-                };
-                let sc = (eff_dps * w_dps + ehp_p * w_ehp + mana_b).max(0.0);
-                round_clean(sc * scale)
-            })
-            .unwrap_or(0.0)
-        } else {
-            0.0
-        };
-
-        // 2. `linearity_check`: test top positive single-mod probes in synthetic pairs to measure
-        //    the largest nonlinearity gap (%) between additive weighted sum and exact engine eval.
-        raw_probe_totals.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(b.0)));
-        let top_lin: Vec<(&'static str, &'static str, f64)> = raw_probe_totals.into_iter().take(3).collect();
-        let mut lin_pairs: Vec<Value> = Vec::new();
-        let mut largest_gap_pct = 0.0_f64;
-        for i in 0..top_lin.len() {
-            for j in (i + 1)..top_lin.len() {
-                token.check("weights")?;
-                let (ka, la, sa) = top_lin[i];
-                let (kb, lb, sb) = top_lin[j];
-                let edits: Vec<OverlayEdit> = if meta.archetype == SlotArchetype::Jewel {
-                    vec![
-                        OverlayEdit::AddCustomMod { line: la.to_owned() },
-                        OverlayEdit::AddCustomMod { line: lb.to_owned() },
-                    ]
-                } else {
-                    let combined = format!("{}\n{}\n{}\n", base_item_raw.trim_end(), la, lb);
-                    vec![OverlayEdit::ReplaceItem {
-                        slot: meta.pob_slot.to_owned(),
-                        raw: combined,
-                    }]
-                };
-                if let Ok(r) = overlay::whatif(eng, snap, &edits, w_opts) {
-                    let d_dps = r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp.dps;
-                    let d_ehp = r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp.ehp;
-                    let d_sp = r.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp.spirit;
-                    let d_mana = r.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp.mana;
-                    let d_ml = if meta.is_squire {
-                        r.delta.get("Minion.Life").copied().flatten().unwrap_or(0.0) - zp.minion_life
-                    } else {
-                        0.0
-                    };
-                    let dps_p = if base_dps > 0.0 { (d_dps / base_dps) * 100.0 } else { 0.0 };
-                    let ehp_p = (d_ehp / base_ehp) * 100.0;
-                    let eff_dps = dps_p + d_sp.max(0.0) * spirit_dps_pct_per_pt;
-                    let mana_b = if d_mana > 0.5 && base_mana > 0.0 {
-                        (d_mana / base_mana.max(400.0)) * 100.0 * 0.14
-                    } else {
-                        0.0
-                    };
-                    let sq_b = if meta.is_squire && d_ml > 0.5 && base_minion_life > 0.0 {
-                        (d_ml / base_minion_life.max(1000.0)) * 100.0 * 0.65 * w_ehp
-                    } else {
-                        0.0
-                    };
-                    let actual = eff_dps * w_dps + ehp_p * w_ehp + mana_b + sq_b;
-                    let predicted = sa + sb;
-                    let denom = actual.abs().max(predicted.abs()).max(1e-6);
-                    let gap_pct = (((actual - predicted).abs() / denom) * 100.0 * 100.0).round() / 100.0;
-                    if gap_pct > largest_gap_pct {
-                        largest_gap_pct = gap_pct;
-                    }
-                    lin_pairs.push(json!({
-                        "a": ka,
-                        "b": kb,
-                        "predicted": (predicted * 100.0).round() / 100.0,
-                        "actual": (actual * 100.0).round() / 100.0,
-                        "gap_pct": gap_pct,
-                    }));
-                }
-            }
-        }
-        let linearity_check = json!({
-            "largest_gap_pct": largest_gap_pct,
-            "probes_tested": lin_pairs.len(),
-            "linear": largest_gap_pct <= 15.0,
-            "pairs": lin_pairs,
-        });
-
-        // 3. `other_bases`: for martial weapon slots (`AttackWeapon` / `SquireWeapon`), compute
-        //    additive weighted-sum base offsets so one category-wide Trade2 query compares all
-        //    weapon bases accurately.
-        let other_bases: Option<Vec<Value>> = if matches!(meta.archetype, SlotArchetype::AttackWeapon | SlotArchetype::SquireWeapon) {
-            let ref_base_name = equipped_item
-                .map(|it| it.base_name.as_str())
-                .filter(|b| !b.is_empty() && ctx.game.base(b).is_some())
-                .unwrap_or(meta.fallback_base);
-            let ref_item_type = ctx.game.base(ref_base_name).map(|b| b.item_type.as_str());
-            if let Some(target_type) = ref_item_type {
-                let hidden_bases: std::collections::BTreeSet<&str> = ctx
-                    .pack
-                    .items()
-                    .bases
-                    .iter()
-                    .filter(|b| b.hidden)
-                    .map(|b| ctx.pack.str(b.name))
-                    .collect();
-                let mut candidates: Vec<&pob2_calc::constants::BaseInfo> = ctx
-                    .game
-                    .bases
-                    .values()
-                    .map(|b| b.as_ref())
-                    .filter(|b| {
-                        !hidden_bases.contains(b.name.as_str())
-                            && b.item_type == target_type
-                            && b.name != ref_base_name
-                            && b.weapon.is_some()
-                    })
-                    .collect();
-                let base_dps_est = |b: &pob2_calc::constants::BaseInfo| -> f64 {
-                    b.weapon
-                        .as_ref()
-                        .map(|w| {
-                            let lo = w.damage.get("PhysicalMin").copied().unwrap_or(0.0);
-                            let hi = w.damage.get("PhysicalMax").copied().unwrap_or(0.0);
-                            (lo + hi) * 0.5 * w.attack_rate_base
-                        })
-                        .unwrap_or(0.0)
-                };
-                candidates.sort_by(|a, b| {
-                    let la = a.req_level.unwrap_or(0.0);
-                    let lb = b.req_level.unwrap_or(0.0);
-                    lb.total_cmp(&la)
-                        .then(base_dps_est(b).total_cmp(&base_dps_est(a)))
-                        .then(a.name.cmp(&b.name))
-                });
-                candidates.truncate(16);
-                let mut rows: Vec<(f64, Value)> = Vec::new();
-                for alt in candidates {
-                    token.check("weights")?;
-                    let alt_raw = if let Some(it) = equipped_item {
-                        let mut swapped = it.clone();
-                        swapped.raw = None;
-                        swapped.base_name = alt.name.clone();
-                        pob2_model::itemtext::build(&swapped)
-                    } else {
-                        format!("Rarity: RARE\nWeight Probe\n{}\nImplicits: 0\n", alt.name)
-                    };
-                    if let Ok(r) = overlay::whatif(
-                        eng,
-                        snap,
-                        &[OverlayEdit::ReplaceItem {
-                            slot: meta.pob_slot.to_owned(),
-                            raw: alt_raw,
-                        }],
-                        w_opts,
-                    ) {
-                        let d_dps = r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp.dps;
-                        let d_ehp = r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp.ehp;
-                        let dps_p = if base_dps > 0.0 { (d_dps / base_dps) * 100.0 } else { 0.0 };
-                        let ehp_p = (d_ehp / base_ehp) * 100.0;
-                        let sc_delta = dps_p * w_dps + ehp_p * w_ehp;
-                        let add_to_sum = (sc_delta * scale * 10.0).round() / 10.0;
-                        let w_info = alt.weapon.as_ref();
-                        rows.push((
-                            add_to_sum,
-                            json!({
-                                "base": alt.name,
-                                "add_to_sum": add_to_sum,
-                                "dps_pct": (dps_p * 100.0).round() / 100.0,
-                                "ehp_pct": (ehp_p * 100.0).round() / 100.0,
-                                "crit_chance": w_info.map(|w| w.crit_chance_base),
-                                "attack_rate": w_info.map(|w| w.attack_rate_base),
-                            }),
-                        ));
-                    }
-                }
-                rows.sort_by(|a, b| b.0.total_cmp(&a.0));
-                Some(rows.into_iter().map(|(_, v)| v).collect())
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let sum_to_beat = sum_to_beat(ctx, &target, scale);
+        let linearity_check = linearity_check(ctx, &target, totals, token)?;
+        let other_bases = other_bases(ctx, &target, scale, token)?;
 
         let mut out_obj = serde_json::Map::new();
         out_obj.insert("schema".into(), json!(SCHEMA));
@@ -1399,6 +1187,20 @@ struct StatDeltas {
     mana: f64,
     spirit: f64,
     minion_life: f64,
+}
+
+impl StatDeltas {
+    fn negated(self) -> Self {
+        StatDeltas {
+            dps: -self.dps,
+            ehp: -self.ehp,
+            life: -self.life,
+            es: -self.es,
+            mana: -self.mana,
+            spirit: -self.spirit,
+            minion_life: -self.minion_life,
+        }
+    }
 }
 
 impl<'a> SlotTarget<'a> {
@@ -2304,6 +2106,170 @@ fn trade_search_url(league: &str, query: &Value) -> String {
         url_encode(league),
         url_encode(&q_str)
     )
+}
+
+/// `sum_to_beat`: weighted-sum score equivalent of the currently equipped item over a
+/// zero-mod blank base in this slot (0.0 for empty slots or Jewel archetype).
+/// Squire Life is not part of it, unlike [`SlotScore::total`].
+fn sum_to_beat(ctx: &WeightsCtx<'_>, target: &SlotTarget<'_>, scale: f64) -> f64 {
+    let Some(item) = target.equipped.filter(|_| target.meta.archetype != SlotArchetype::Jewel) else {
+        return 0.0;
+    };
+    let blank_base_name = if item.base_name.is_empty() { target.meta.fallback_base } else { &item.base_name };
+    let blank_raw = format!("Rarity: NORMAL\n{blank_base_name}\nImplicits: 0\n");
+    let edit = OverlayEdit::ReplaceItem { slot: target.meta.pob_slot.to_owned(), raw: blank_raw };
+    let Ok(r) = overlay::whatif(&ctx.eng, ctx.snap, &[edit], &target.w_opts) else {
+        return 0.0;
+    };
+    // Removing equipped item's mods gives negative delta; negate to get item's value.
+    let item_value = target.deltas(ctx, &r).negated();
+    round_clean(target.score(ctx, &item_value).player.max(0.0) * scale)
+}
+
+/// `linearity_check`: test top positive single-mod probes in synthetic pairs to measure
+/// the largest nonlinearity gap (%) between additive weighted sum and exact engine eval.
+fn linearity_check(
+    ctx: &WeightsCtx<'_>,
+    target: &SlotTarget<'_>,
+    mut totals: Vec<(&'static str, &'static str, f64)>,
+    token: &CancelToken,
+) -> Result<Value, ErrorObject> {
+    totals.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(b.0)));
+    totals.truncate(3);
+    let mut lin_pairs: Vec<Value> = Vec::new();
+    let mut largest_gap_pct = 0.0_f64;
+    for (i, &(ka, la, sa)) in totals.iter().enumerate() {
+        for &(kb, lb, sb) in &totals[i + 1..] {
+            token.check("weights")?;
+            let Ok(r) = overlay::whatif(&ctx.eng, ctx.snap, &target.edits_with(&[la, lb]), &target.w_opts) else {
+                continue;
+            };
+            let actual = target.score(ctx, &target.deltas(ctx, &r)).total();
+            let predicted = sa + sb;
+            let denom = actual.abs().max(predicted.abs()).max(1e-6);
+            let gap_pct = (((actual - predicted).abs() / denom) * 100.0 * 100.0).round() / 100.0;
+            if gap_pct > largest_gap_pct {
+                largest_gap_pct = gap_pct;
+            }
+            lin_pairs.push(json!({
+                "a": ka,
+                "b": kb,
+                "predicted": (predicted * 100.0).round() / 100.0,
+                "actual": (actual * 100.0).round() / 100.0,
+                "gap_pct": gap_pct,
+            }));
+        }
+    }
+    Ok(json!({
+        "largest_gap_pct": largest_gap_pct,
+        "probes_tested": lin_pairs.len(),
+        "linear": largest_gap_pct <= 15.0,
+        "pairs": lin_pairs,
+    }))
+}
+
+/// `other_bases`: for martial weapon slots (`AttackWeapon` / `SquireWeapon`), compute
+/// additive weighted-sum base offsets so one category-wide Trade2 query compares all
+/// weapon bases accurately.
+fn other_bases(
+    ctx: &WeightsCtx<'_>,
+    target: &SlotTarget<'_>,
+    scale: f64,
+    token: &CancelToken,
+) -> Result<Option<Vec<Value>>, ErrorObject> {
+    if !matches!(target.meta.archetype, SlotArchetype::AttackWeapon | SlotArchetype::SquireWeapon) {
+        return Ok(None);
+    }
+    let ref_base_name = target
+        .equipped
+        .map(|it| it.base_name.as_str())
+        .filter(|b| !b.is_empty() && ctx.game.base(b).is_some())
+        .unwrap_or(target.meta.fallback_base);
+    let Some(ref_base) = ctx.game.base(ref_base_name) else {
+        return Ok(None);
+    };
+    let mut rows: Vec<(f64, Value)> = Vec::new();
+    for alt in alternative_weapon_bases(ctx, ref_base_name, &ref_base.item_type) {
+        token.check("weights")?;
+        let alt_raw = if let Some(it) = target.equipped {
+            let mut swapped = it.clone();
+            swapped.raw = None;
+            swapped.base_name = alt.name.clone();
+            pob2_model::itemtext::build(&swapped)
+        } else {
+            format!("Rarity: RARE\nWeight Probe\n{}\nImplicits: 0\n", alt.name)
+        };
+        let edit = OverlayEdit::ReplaceItem { slot: target.meta.pob_slot.to_owned(), raw: alt_raw };
+        let Ok(r) = overlay::whatif(&ctx.eng, ctx.snap, &[edit], &target.w_opts) else {
+            continue;
+        };
+        let delta = target.deltas(ctx, &r);
+        let dps_p = target.dps_pct(&delta);
+        let ehp_p = target.ehp_pct(&delta);
+        let sc_delta = dps_p * ctx.w_dps + ehp_p * ctx.w_ehp;
+        let add_to_sum = (sc_delta * scale * 10.0).round() / 10.0;
+        let w_info = alt.weapon.as_ref();
+        rows.push((
+            add_to_sum,
+            json!({
+                "base": alt.name,
+                "add_to_sum": add_to_sum,
+                "dps_pct": (dps_p * 100.0).round() / 100.0,
+                "ehp_pct": (ehp_p * 100.0).round() / 100.0,
+                "crit_chance": w_info.map(|w| w.crit_chance_base),
+                "attack_rate": w_info.map(|w| w.attack_rate_base),
+            }),
+        ));
+    }
+    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+    Ok(Some(rows.into_iter().map(|(_, v)| v).collect()))
+}
+
+/// Up to 16 other visible weapon bases of `item_type`: highest level first, then physical DPS.
+fn alternative_weapon_bases<'a>(
+    ctx: &WeightsCtx<'a>,
+    ref_base_name: &str,
+    item_type: &str,
+) -> Vec<&'a pob2_calc::constants::BaseInfo> {
+    let hidden_bases: std::collections::BTreeSet<&str> = ctx
+        .pack
+        .items()
+        .bases
+        .iter()
+        .filter(|b| b.hidden)
+        .map(|b| ctx.pack.str(b.name))
+        .collect();
+    let mut candidates: Vec<&pob2_calc::constants::BaseInfo> = ctx
+        .game
+        .bases
+        .values()
+        .map(|b| b.as_ref())
+        .filter(|b| {
+            !hidden_bases.contains(b.name.as_str())
+                && b.item_type == item_type
+                && b.name != ref_base_name
+                && b.weapon.is_some()
+        })
+        .collect();
+    let base_dps_est = |b: &pob2_calc::constants::BaseInfo| -> f64 {
+        b.weapon
+            .as_ref()
+            .map(|w| {
+                let lo = w.damage.get("PhysicalMin").copied().unwrap_or(0.0);
+                let hi = w.damage.get("PhysicalMax").copied().unwrap_or(0.0);
+                (lo + hi) * 0.5 * w.attack_rate_base
+            })
+            .unwrap_or(0.0)
+    };
+    candidates.sort_by(|a, b| {
+        let la = a.req_level.unwrap_or(0.0);
+        let lb = b.req_level.unwrap_or(0.0);
+        lb.total_cmp(&la)
+            .then(base_dps_est(b).total_cmp(&base_dps_est(a)))
+            .then(a.name.cmp(&b.name))
+    });
+    candidates.truncate(16);
+    candidates
 }
 
 /// Strip leading PoB `{variant:...}`, `{tags:...}`, `{range:...}` tags from a Unique mod line.
