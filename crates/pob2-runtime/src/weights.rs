@@ -518,23 +518,7 @@ struct WeightsCtx<'a> {
     flux_prices: FluxPrices,
     use_fulldps: bool,
     dps_stat: &'static str,
-    base_life: f64,
-    base_es: f64,
-    base_mana: f64,
-    base_spirit: f64,
-    base_spirit_res: f64,
-    base_spirit_unres: f64,
-    base_fire: f64,
-    base_cold: f64,
-    base_light: f64,
-    base_chaos: f64,
-    base_fire_over: f64,
-    base_cold_over: f64,
-    base_light_over: f64,
-    base_minion_life: f64,
-    base_minion_fire: f64,
-    base_minion_cold: f64,
-    base_minion_light: f64,
+    base: Baseline,
     traits: BuildTraits,
 }
 
@@ -545,6 +529,93 @@ struct BuildTraits {
     uses_minions: bool,
     has_banner_gem: bool,
     has_blasphemy_gem: bool,
+}
+
+/// Stats of the build before any probe, shared by every slot of a request.
+struct Baseline {
+    life: f64,
+    es: f64,
+    mana: f64,
+    spirit: f64,
+    spirit_res: f64,
+    spirit_unres: f64,
+    fire: f64,
+    cold: f64,
+    light: f64,
+    chaos: f64,
+    fire_over: f64,
+    cold_over: f64,
+    light_over: f64,
+    minion_life: f64,
+    minion_fire: f64,
+    minion_cold: f64,
+    minion_light: f64,
+}
+
+impl Baseline {
+    fn read(snap: &pob2_calc::snapshot::BaseSnapshot) -> Self {
+        let player = |k: &str| snap.base_eval.output(k).unwrap_or(0.0);
+        let minion_out = snap.base_eval.minion.as_ref();
+        let minion = |k: &str| minion_out.and_then(|m| m.output.get(k)).unwrap_or(0.0);
+        Baseline {
+            life: player("Life"),
+            es: player("EnergyShield"),
+            mana: player("Mana"),
+            spirit: player("Spirit"),
+            spirit_res: player("SpiritReserved"),
+            spirit_unres: player("SpiritUnreserved"),
+            fire: player("FireResist"),
+            cold: player("ColdResist"),
+            light: player("LightningResist"),
+            chaos: player("ChaosResist"),
+            fire_over: player("FireResistOverCap"),
+            cold_over: player("ColdResistOverCap"),
+            light_over: player("LightningResistOverCap"),
+            minion_life: minion("Life"),
+            minion_fire: minion("FireResist"),
+            minion_cold: minion("ColdResist"),
+            minion_light: minion("LightningResist"),
+        }
+    }
+}
+
+impl BuildTraits {
+    fn read(doc: &pob2_model::BuildDoc, snap: &pob2_calc::snapshot::BaseSnapshot) -> Self {
+        let player = |k: &str| snap.base_eval.output(k).unwrap_or(0.0);
+        let minion_dps = snap
+            .base_eval
+            .minion
+            .as_ref()
+            .and_then(|m| m.output.get("CombinedDPS").or_else(|| m.output.get("TotalDPS")))
+            .unwrap_or(0.0);
+        let uses_squire = has_squire_gem(doc);
+        BuildTraits {
+            is_ci: player("Life") <= 1.5 || player("ChaosResist") >= 100.0,
+            uses_squire,
+            uses_minions: uses_squire
+                || minion_dps > 0.0
+                || has_gem_named(
+                    doc,
+                    &["spectre", "skeletal", "minion", "zombie", "raging spirits", "squire", "companion"],
+                ),
+            has_banner_gem: has_gem_named(doc, &["banner", "standard"]),
+            has_blasphemy_gem: has_gem_named(doc, &["blasphemy"]),
+        }
+    }
+}
+
+/// Whether an enabled gem's name contains one of `parts` (lowercase).
+fn has_gem_named(doc: &pob2_model::BuildDoc, parts: &[&str]) -> bool {
+    doc.skill_sets
+        .iter()
+        .flat_map(|s| s.groups.iter())
+        .filter(|g| g.enabled)
+        .flat_map(|g| g.gems.iter())
+        .filter(|gm| gm.enabled)
+        .any(|gm| {
+            let n = gm.name_spec.to_ascii_lowercase();
+            parts.iter().any(|p| n.contains(p))
+        })
 }
 
 impl Engine {
@@ -567,17 +638,7 @@ impl Engine {
         } else {
             Some(resolve_slot(slot_in)?)
         };
-        let mode_raw = params.mode.as_deref().unwrap_or("balanced").trim().to_ascii_lowercase();
-        let (mode, w_dps, w_ehp) = match mode_raw.as_str() {
-            "balanced" => ("balanced", 1.00, 0.85),
-            "damage" | "dps" => ("damage", 1.45, 0.25),
-            "survival" | "defence" | "defense" | "ehp" => ("survival", 0.30, 1.45),
-            _ => {
-                return Err(ErrorObject::bad_args(format!(
-                    "invalid --mode {mode_raw:?}; expected balanced, damage, or survival"
-                )));
-            }
-        };
+        let (mode, w_dps, w_ehp) = parse_mode(params.mode.as_deref())?;
         let league = params.league.as_deref().unwrap_or("Conquerors of Wraeclast");
         let currency = params.currency.as_deref().unwrap_or("divine");
         let flux_enabled = params.flux.unwrap_or(true);
@@ -618,73 +679,6 @@ impl Engine {
         );
         let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser, tree: &td, cat: &cat };
 
-        // Baseline readout from snapshot (shared across all slots in batch mode).
-        let p_out = &snap.base_eval;
-        let m_out = snap.base_eval.minion.as_ref();
-        let base_life = p_out.output("Life").unwrap_or(0.0);
-        let base_es = p_out.output("EnergyShield").unwrap_or(0.0);
-        let base_mana = p_out.output("Mana").unwrap_or(0.0);
-        let base_spirit = p_out.output("Spirit").unwrap_or(0.0);
-        let base_spirit_res = p_out.output("SpiritReserved").unwrap_or(0.0);
-        let base_spirit_unres = p_out.output("SpiritUnreserved").unwrap_or(0.0);
-        let base_fire = p_out.output("FireResist").unwrap_or(0.0);
-        let base_cold = p_out.output("ColdResist").unwrap_or(0.0);
-        let base_light = p_out.output("LightningResist").unwrap_or(0.0);
-        let base_chaos = p_out.output("ChaosResist").unwrap_or(0.0);
-        let base_fire_over = p_out.output("FireResistOverCap").unwrap_or(0.0);
-        let base_cold_over = p_out.output("ColdResistOverCap").unwrap_or(0.0);
-        let base_light_over = p_out.output("LightningResistOverCap").unwrap_or(0.0);
-        let base_minion_life = m_out.and_then(|m| m.output.get("Life")).unwrap_or(0.0);
-        let base_minion_fire = m_out.and_then(|m| m.output.get("FireResist")).unwrap_or(0.0);
-        let base_minion_cold = m_out.and_then(|m| m.output.get("ColdResist")).unwrap_or(0.0);
-        let base_minion_light = m_out.and_then(|m| m.output.get("LightningResist")).unwrap_or(0.0);
-        let is_ci = base_life <= 1.5 || base_chaos >= 100.0;
-
-        let uses_squire = has_squire_gem(&b.doc);
-        let uses_minions = uses_squire
-            || m_out
-                .and_then(|m| m.output.get("CombinedDPS").or_else(|| m.output.get("TotalDPS")))
-                .unwrap_or(0.0)
-                > 0.0
-            || b.doc
-                .skill_sets
-                .iter()
-                .flat_map(|s| s.groups.iter())
-                .filter(|g| g.enabled)
-                .flat_map(|g| g.gems.iter())
-                .filter(|gm| gm.enabled)
-                .any(|gm| {
-                    let n = gm.name_spec.to_ascii_lowercase();
-                    n.contains("spectre")
-                        || n.contains("skeletal")
-                        || n.contains("minion")
-                        || n.contains("zombie")
-                        || n.contains("raging spirits")
-                        || n.contains("squire")
-                        || n.contains("companion")
-                });
-        let has_banner_gem = b
-            .doc
-            .skill_sets
-            .iter()
-            .flat_map(|s| s.groups.iter())
-            .filter(|g| g.enabled)
-            .flat_map(|g| g.gems.iter())
-            .filter(|gm| gm.enabled)
-            .any(|gm| {
-                let n = gm.name_spec.to_ascii_lowercase();
-                n.contains("banner") || n.contains("standard")
-            });
-        let has_blasphemy_gem = b
-            .doc
-            .skill_sets
-            .iter()
-            .flat_map(|s| s.groups.iter())
-            .filter(|g| g.enabled)
-            .flat_map(|g| g.gems.iter())
-            .filter(|gm| gm.enabled)
-            .any(|gm| gm.name_spec.to_ascii_lowercase().contains("blasphemy"));
-
         let use_fulldps = snap
             .fulldps
             .as_ref()
@@ -708,24 +702,8 @@ impl Engine {
             flux_prices,
             use_fulldps,
             dps_stat,
-            base_life,
-            base_es,
-            base_mana,
-            base_spirit,
-            base_spirit_res,
-            base_spirit_unres,
-            base_fire,
-            base_cold,
-            base_light,
-            base_chaos,
-            base_fire_over,
-            base_cold_over,
-            base_light_over,
-            base_minion_life,
-            base_minion_fire,
-            base_minion_cold,
-            base_minion_light,
-            traits: BuildTraits { is_ci, uses_squire, uses_minions, has_banner_gem, has_blasphemy_gem },
+            base: Baseline::read(&snap),
+            traits: BuildTraits::read(&b.doc, &snap),
         };
 
         if let Some(uniq_name) = unique_req {
@@ -736,133 +714,119 @@ impl Engine {
             return compute_slot_weights(&ctx, meta, token);
         }
 
-        let (scope, slot_list) = resolve_batch_slots(slot_in, uses_squire)?
-            .ok_or_else(|| ErrorObject::bad_args(format!("invalid batch slot {slot_in:?}")))?;
-        let mut slots_map = serde_json::Map::new();
-        for sl_alias in &slot_list {
-            token.check("weights")?;
-            let meta = resolve_slot(sl_alias)?;
-            let slot_val = compute_slot_weights(&ctx, meta, token)?;
-            let key = slot_val
-                .get("slot")
-                .and_then(Value::as_str)
-                .unwrap_or(meta.pob_slot)
-                .to_owned();
-            slots_map.insert(key, slot_val);
-        }
-
-        Ok(json!({
-            "schema": SCHEMA,
-            "pack_hash": ctx.pack_hash,
-            "scope": scope,
-            "league": ctx.league,
-            "mode": ctx.mode,
-            "dps_metric": ctx.dps_stat,
-            "baseline": {
-                "dps": snap_pick_dps(ctx.snap).max(0.0),
-                "ehp": ctx.snap.base_eval.output("TotalEHP").unwrap_or(1.0).max(1.0),
-                "life": ctx.base_life,
-                "es": ctx.base_es,
-                "mana": ctx.base_mana,
-                "spirit": ctx.base_spirit,
-                "spirit_reserved": ctx.base_spirit_res,
-                "spirit_unreserved": ctx.base_spirit_unres,
-                "fire_res": ctx.base_fire,
-                "cold_res": ctx.base_cold,
-                "lightning_res": ctx.base_light,
-                "chaos_res": ctx.base_chaos,
-                "is_ci": ctx.traits.is_ci,
-                "uses_minions": ctx.traits.uses_minions,
-                "uses_squire": ctx.traits.uses_squire,
-            },
-            "slot_count": slots_map.len(),
-            "slots": Value::Object(slots_map),
-        }))
+        compute_batch_weights(&ctx, slot_in, token)
     }
 }
 
+/// `--mode`: its canonical name with the weights of DPS and EHP.
+fn parse_mode(mode: Option<&str>) -> Result<(&'static str, f64, f64), ErrorObject> {
+    let mode_raw = mode.unwrap_or("balanced").trim().to_ascii_lowercase();
+    match mode_raw.as_str() {
+        "balanced" => Ok(("balanced", 1.00, 0.85)),
+        "damage" | "dps" => Ok(("damage", 1.45, 0.25)),
+        "survival" | "defence" | "defense" | "ehp" => Ok(("survival", 0.30, 1.45)),
+        _ => Err(ErrorObject::bad_args(format!(
+            "invalid --mode {mode_raw:?}; expected balanced, damage, or survival"
+        ))),
+    }
+}
+
+/// Every slot of a batch scope, evaluated against the one shared snapshot.
+fn compute_batch_weights(ctx: &WeightsCtx<'_>, slot_in: &str, token: &CancelToken) -> Result<Value, ErrorObject> {
+    let (scope, slot_list) = resolve_batch_slots(slot_in, ctx.traits.uses_squire)?
+        .ok_or_else(|| ErrorObject::bad_args(format!("invalid batch slot {slot_in:?}")))?;
+    let mut slots_map = serde_json::Map::new();
+    for sl_alias in &slot_list {
+        token.check("weights")?;
+        let meta = resolve_slot(sl_alias)?;
+        let slot_val = compute_slot_weights(ctx, meta, token)?;
+        let key = slot_val
+            .get("slot")
+            .and_then(Value::as_str)
+            .unwrap_or(meta.pob_slot)
+            .to_owned();
+        slots_map.insert(key, slot_val);
+    }
+    Ok(json!({
+        "schema": SCHEMA,
+        "pack_hash": ctx.pack_hash,
+        "scope": scope,
+        "league": ctx.league,
+        "mode": ctx.mode,
+        "dps_metric": ctx.dps_stat,
+        "baseline": baseline_json(ctx, ctx.snapshot_dps(), ctx.snapshot_ehp()),
+        "slot_count": slots_map.len(),
+        "slots": Value::Object(slots_map),
+    }))
+}
+
+/// One slot's marginal stat weights, Trade2 search and checks.
 fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToken) -> Result<Value, ErrorObject> {
-        let mode = ctx.mode;
-        let league = ctx.league;
-        let flux_enabled = ctx.flux_enabled;
-        let flux_prices = &ctx.flux_prices;
-        let base_life = ctx.base_life;
-        let base_es = ctx.base_es;
-        let base_mana = ctx.base_mana;
-        let base_spirit = ctx.base_spirit;
-        let base_spirit_res = ctx.base_spirit_res;
-        let base_spirit_unres = ctx.base_spirit_unres;
-        let base_fire = ctx.base_fire;
-        let base_cold = ctx.base_cold;
-        let base_light = ctx.base_light;
-        let base_chaos = ctx.base_chaos;
-        let is_ci = ctx.traits.is_ci;
-        let uses_squire = ctx.traits.uses_squire;
-        let uses_minions = ctx.traits.uses_minions;
-        let dps_stat = ctx.dps_stat;
+    let target = SlotTarget::resolve(ctx, meta)?;
+    let meta = &target.meta;
+    let defs = probe_defs(meta, &ctx.traits);
+    let run = run_probes(ctx, &target, &defs, token)?;
+    let scale = weight_scale(meta, &run.raw_scores);
+    let minion_min = minion_level_filter(ctx, meta);
+    let scores = SlotScores { raw: &run.raw_scores, scale };
+    let weights = weight_entries(ctx, meta, &defs, &scores, minion_min.is_some());
+    let trade = TradeSearch::build(ctx, meta, &weights, minion_min);
+    let sum_to_beat = sum_to_beat(ctx, &target, scale);
+    let linearity_check = linearity_check(ctx, &target, run.totals, token)?;
+    let other_bases = other_bases(ctx, &target, scale, token)?;
 
-        let target = SlotTarget::resolve(ctx, meta)?;
-        let meta = &target.meta;
-        let ZeroProbe { base_dps, base_ehp, .. } = target.zero;
+    let mut out = json!({
+        "schema": SCHEMA,
+        "pack_hash": ctx.pack_hash,
+        "slot": meta.pob_slot,
+        "category": meta.trade_category,
+        "league": ctx.league,
+        "mode": ctx.mode,
+        "dps_metric": ctx.dps_stat,
+        "flux_enabled": ctx.flux_enabled && meta.has_resist_probes(),
+        "flux_prices_c": {
+            "blazing": ctx.flux_prices.blazing,
+            "crackling": ctx.flux_prices.crackling,
+            "chilling": ctx.flux_prices.chilling,
+            "void": ctx.flux_prices.void,
+        },
+        "baseline": baseline_json(ctx, target.zero.base_dps, target.zero.base_ehp),
+        "hard_filters": trade.hard_filter_desc,
+        "min_weight": trade.min_weight,
+        "sum_to_beat": sum_to_beat,
+        "linearity_check": linearity_check,
+        "weights": weights,
+        "probes": run.probes,
+        "trade_query": trade.query,
+        "trade_url": trade.url,
+    });
+    if let Some(ob) = other_bases {
+        out["other_bases"] = Value::Array(ob);
+    }
+    Ok(out)
+}
 
-        let defs = probe_defs(meta, &ctx.traits);
-
-        let ProbeRun { probes, raw_scores, totals } = run_probes(ctx, &target, &defs, token)?;
-
-        let scale = weight_scale(meta, &raw_scores);
-        let minion_min = minion_level_filter(ctx, meta);
-        let weights = weight_entries(ctx, meta, &defs, &SlotScores { raw: &raw_scores, scale }, minion_min.is_some());
-
-        let trade = TradeSearch::build(ctx, meta, &weights, minion_min);
-
-        let sum_to_beat = sum_to_beat(ctx, &target, scale);
-        let linearity_check = linearity_check(ctx, &target, totals, token)?;
-        let other_bases = other_bases(ctx, &target, scale, token)?;
-
-        let mut out_obj = serde_json::Map::new();
-        out_obj.insert("schema".into(), json!(SCHEMA));
-        out_obj.insert("pack_hash".into(), json!(ctx.pack_hash));
-        out_obj.insert("slot".into(), json!(meta.pob_slot));
-        out_obj.insert("category".into(), json!(meta.trade_category));
-        out_obj.insert("league".into(), json!(league));
-        out_obj.insert("mode".into(), json!(mode));
-        out_obj.insert("dps_metric".into(), json!(dps_stat));
-        out_obj.insert("flux_enabled".into(), json!(flux_enabled && meta.has_resist_probes()));
-        out_obj.insert("flux_prices_c".into(), json!({
-            "blazing": flux_prices.blazing,
-            "crackling": flux_prices.crackling,
-            "chilling": flux_prices.chilling,
-            "void": flux_prices.void,
-        }));
-        out_obj.insert("baseline".into(), json!({
-            "dps": base_dps,
-            "ehp": base_ehp,
-            "life": base_life,
-            "es": base_es,
-            "mana": base_mana,
-            "spirit": base_spirit,
-            "spirit_reserved": base_spirit_res,
-            "spirit_unreserved": base_spirit_unres,
-            "fire_res": base_fire,
-            "cold_res": base_cold,
-            "lightning_res": base_light,
-            "chaos_res": base_chaos,
-            "is_ci": is_ci,
-            "uses_minions": uses_minions,
-            "uses_squire": uses_squire,
-        }));
-        out_obj.insert("hard_filters".into(), json!(trade.hard_filter_desc));
-        out_obj.insert("min_weight".into(), json!(trade.min_weight));
-        out_obj.insert("sum_to_beat".into(), json!(sum_to_beat));
-        out_obj.insert("linearity_check".into(), linearity_check);
-        if let Some(ob) = other_bases {
-            out_obj.insert("other_bases".into(), Value::Array(ob));
-        }
-        out_obj.insert("weights".into(), json!(weights));
-        out_obj.insert("probes".into(), json!(probes));
-        out_obj.insert("trade_query".into(), trade.query);
-        out_obj.insert("trade_url".into(), json!(trade.url));
-        Ok(Value::Object(out_obj))
+/// The `baseline` block. A slot reports the DPS and EHP of its zero-mod probe, a batch those of
+/// the build as it is.
+fn baseline_json(ctx: &WeightsCtx<'_>, dps: f64, ehp: f64) -> Value {
+    let base = &ctx.base;
+    json!({
+        "dps": dps,
+        "ehp": ehp,
+        "life": base.life,
+        "es": base.es,
+        "mana": base.mana,
+        "spirit": base.spirit,
+        "spirit_reserved": base.spirit_res,
+        "spirit_unreserved": base.spirit_unres,
+        "fire_res": base.fire,
+        "cold_res": base.cold,
+        "lightning_res": base.light,
+        "chaos_res": base.chaos,
+        "is_ci": ctx.traits.is_ci,
+        "uses_minions": ctx.traits.uses_minions,
+        "uses_squire": ctx.traits.uses_squire,
+    })
 }
 
 /// Slot-legal candidate probes, in the order they are evaluated and emitted.
@@ -1253,8 +1217,8 @@ impl ZeroProbe {
     ) -> Result<Self, ErrorObject> {
         if meta.archetype == SlotArchetype::Jewel {
             return Ok(ZeroProbe {
-                base_dps: snap_pick_dps(ctx.snap).max(0.0),
-                base_ehp: ctx.snap.base_eval.output("TotalEHP").unwrap_or(1.0).max(1.0),
+                base_dps: ctx.snapshot_dps(),
+                base_ehp: ctx.snapshot_ehp(),
                 after_swap: StatDeltas::default(),
             });
         }
@@ -1323,18 +1287,26 @@ fn meta_for_equipped_weapon(mut meta: SlotMeta, game: &pob2_calc::GameData, item
 }
 
 impl WeightsCtx<'_> {
+    fn snapshot_dps(&self) -> f64 {
+        snap_pick_dps(self.snap).max(0.0)
+    }
+
+    fn snapshot_ehp(&self) -> f64 {
+        self.snap.base_eval.output("TotalEHP").unwrap_or(1.0).max(1.0)
+    }
+
     /// Spirit marginal value per +1 Spirit: scales down smoothly when build already has lots
     /// of unreserved Spirit headroom (e.g. +232 unreserved Spirit doesn't starve for Spirit).
     fn spirit_dps_pct_per_pt(&self) -> f64 {
-        if self.traits.uses_minions && self.base_spirit_res > 0.0 {
-            if self.base_spirit_unres <= 40.0 {
+        if self.traits.uses_minions && self.base.spirit_res > 0.0 {
+            if self.base.spirit_unres <= 40.0 {
                 0.35
-            } else if self.base_spirit_unres <= 100.0 {
+            } else if self.base.spirit_unres <= 100.0 {
                 0.20
             } else {
                 0.08
             }
-        } else if self.base_spirit_res > 0.0 && self.base_spirit_unres <= 40.0 {
+        } else if self.base.spirit_res > 0.0 && self.base.spirit_unres <= 40.0 {
             0.12
         } else {
             0.0
@@ -1385,13 +1357,13 @@ impl SlotTarget<'_> {
         let dps_pct = self.dps_pct(delta);
         let ehp_pct = self.ehp_pct(delta);
         let effective_dps_pct = dps_pct + delta.spirit.max(0.0) * ctx.spirit_dps_pct_per_pt();
-        let mana_sustain_bonus = if delta.mana > 0.5 && ctx.base_mana > 0.0 {
-            (delta.mana / ctx.base_mana.max(400.0)) * 100.0 * 0.14
+        let mana_sustain_bonus = if delta.mana > 0.5 && ctx.base.mana > 0.0 {
+            (delta.mana / ctx.base.mana.max(400.0)) * 100.0 * 0.14
         } else {
             0.0
         };
-        let squire_surv_bonus = if self.meta.is_squire && delta.minion_life > 0.5 && ctx.base_minion_life > 0.0 {
-            (delta.minion_life / ctx.base_minion_life.max(1000.0)) * 100.0 * 0.65 * ctx.w_ehp
+        let squire_surv_bonus = if self.meta.is_squire && delta.minion_life > 0.5 && ctx.base.minion_life > 0.0 {
+            (delta.minion_life / ctx.base.minion_life.max(1000.0)) * 100.0 * 0.65 * ctx.w_ehp
         } else {
             0.0
         };
@@ -1508,7 +1480,7 @@ fn with_score_floors(ctx: &WeightsCtx<'_>, meta: &SlotMeta, d: &ProbeDef, mut sc
     if matches!(d.stat_key, "fire_res" | "cold_res" | "light_res") {
         score_total = score_total.max(resist_score_floor(ctx, meta, d.stat_key));
     }
-    if d.stat_key == "chaos_res" && !ctx.traits.is_ci && !meta.is_squire && ctx.base_chaos < 75.0 {
+    if d.stat_key == "chaos_res" && !ctx.traits.is_ci && !meta.is_squire && ctx.base.chaos < 75.0 {
         score_total = score_total.max(5.5 * ctx.w_ehp);
     }
     score_total
@@ -1518,9 +1490,9 @@ fn with_score_floors(ctx: &WeightsCtx<'_>, meta: &SlotMeta, d: &ProbeDef, mut sc
 fn resist_score_floor(ctx: &WeightsCtx<'_>, meta: &SlotMeta, stat_key: &str) -> f64 {
     if meta.is_squire {
         let cur = match stat_key {
-            "fire_res" => ctx.base_minion_fire,
-            "cold_res" => ctx.base_minion_cold,
-            _ => ctx.base_minion_light,
+            "fire_res" => ctx.base.minion_fire,
+            "cold_res" => ctx.base.minion_cold,
+            _ => ctx.base.minion_light,
         };
         if cur < 75.0 {
             (75.0 - cur).min(30.0) * 0.20 * ctx.w_ehp
@@ -1529,9 +1501,9 @@ fn resist_score_floor(ctx: &WeightsCtx<'_>, meta: &SlotMeta, stat_key: &str) -> 
         }
     } else {
         let (cur, over) = match stat_key {
-            "fire_res" => (ctx.base_fire, ctx.base_fire_over),
-            "cold_res" => (ctx.base_cold, ctx.base_cold_over),
-            _ => (ctx.base_light, ctx.base_light_over),
+            "fire_res" => (ctx.base.fire, ctx.base.fire_over),
+            "cold_res" => (ctx.base.cold, ctx.base.cold_over),
+            _ => (ctx.base.light, ctx.base.light_over),
         };
         if cur < 75.0 {
             (75.0 - cur).min(35.0) * 0.28 * ctx.w_ehp
@@ -1729,7 +1701,7 @@ fn push_fluxable_resist_weights(
     scores: &SlotScores<'_>,
 ) {
     let ele_w = round_clean((max_elemental_res_score(scores.raw) * scores.scale).clamp(1.5, 4.5));
-    let base_chaos = ctx.base_chaos;
+    let base_chaos = ctx.base.chaos;
     if !ctx.traits.is_ci && !meta.is_squire {
         let chaos_raw = scores.per_unit("chaos_res");
         let chaos_w = if base_chaos < 75.0 {
@@ -2053,7 +2025,7 @@ fn item_filters(
 /// Minimum base Energy Shield: the request's, or a per-slot default on ES builds.
 fn min_es_filter(ctx: &WeightsCtx<'_>, meta: &SlotMeta) -> Option<u32> {
     ctx.params.min_es.or_else(|| {
-        if ctx.base_es > ctx.base_life * 0.8 && meta.archetype == SlotArchetype::Armour {
+        if ctx.base.es > ctx.base.life * 0.8 && meta.archetype == SlotArchetype::Armour {
             match meta.pob_slot {
                 "Helmet" => Some(300),
                 "Gloves" => Some(160),
