@@ -51,7 +51,7 @@ impl Discovery {
     /// The `pack` error for "no pack anywhere" (`pack.not_found` listing every searched path).
     pub fn not_found_error(&self) -> ErrorObject {
         let paths: Vec<String> = self.searched.iter().map(|s| s.path.display().to_string()).collect();
-        let msg = "no Data Pack found; download packs/poe2-1_0.pack with `python3 tools/get-pack.py` (or from https://github.com/turlockmike/pob2-core/releases/tag/pack-0.5.5h), build from a local PoE2 install with `cargo run --release -p pob2-ggpk -- build-pack`, or pass --pack PATH / set POB2_PACK";
+        let msg = "no Data Pack found; download packs/poe2-1_0.pack with `python3 tools/get-pack.py` (or from https://github.com/turlockmike/pob2-core/releases/tag/pack-1.0.1), build from a local PoE2 install with `cargo run --release -p pob2-ggpk -- build-pack`, or pass --pack PATH / set POB2_PACK";
         ErrorObject::new(ErrorCode::Pack, msg).with_data(json!({
             "diagnostic": Diagnostic::error("pack.not_found", "CAP-11", "pack", msg).with_data(json!({ "searched": paths })),
             "searched": self.searched_json(),
@@ -110,7 +110,7 @@ fn system_data_dirs() -> Vec<PathBuf> {
     }
 }
 
-/// Numeric sort key of a tree version label (`0_5` ⇒ `[0, 5]`).
+/// Numeric sort key of a tree version label (`1_0` ⇒ `[1, 0]`).
 fn version_key(v: &str) -> Vec<u64> {
     v.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse().unwrap_or(0)).collect()
 }
@@ -242,9 +242,9 @@ mod tests {
 
     #[test]
     fn version_keys_order_numerically() {
-        assert!(version_key("0_10") > version_key("0_5"));
+        assert!(version_key("1_10") > version_key("1_5"));
         assert!(version_key("1_0") > version_key("0_10"));
-        assert_eq!(version_key("0_5"), vec![0, 5]);
+        assert_eq!(version_key("1_0"), vec![1, 0]);
     }
 
     #[test]

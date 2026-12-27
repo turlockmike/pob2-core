@@ -70,9 +70,9 @@ pub type XmlAttrs = BTreeMap<String, String>;
 pub struct BuildDoc {
     pub schema: u32,
     pub source: SourceFormat,
-    /// Game version (`0.5.5g`) when the input states it.
+    /// Game version (`1.0.1`) when the input states it.
     pub game_version: Option<String>,
-    /// Passive tree version (`0_5`).
+    /// Passive tree version (`1_0`).
     pub tree_version: String,
     pub character: Character,
     pub passives: Passives,

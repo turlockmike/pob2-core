@@ -71,7 +71,7 @@ pub struct SectionEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackHeader {
-    /// Game version label derived from the latest tree version (`0_5` ⇒ `0.5`).
+    /// Game version label derived from the latest tree version (`1_0` ⇒ `1.0`).
     pub game_version: String,
     pub fork_commit: String,
     pub exporter_version: String,

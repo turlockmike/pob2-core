@@ -143,8 +143,8 @@ struct Ctx<'p> {
     diags: Vec<Diagnostic>,
 }
 
-/// Map a GGG character `metadata.version` string (e.g. `"0.5.5g"`, `"1.0.0"`) to its pack
-/// tree version label (`"0_5"`, `"1_0"`).
+/// Map a GGG character `metadata.version` string (e.g. `"1.0.1"`) to its pack
+/// tree version label (`"1_0"`; an 0.x character gives `"0_5"`, which import refuses).
 fn tree_version_from_game_version(version: &str) -> Option<String> {
     let mut parts = version.trim().split('.');
     let major: u32 = parts.next()?.parse().ok()?;
