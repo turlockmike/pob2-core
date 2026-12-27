@@ -50,7 +50,7 @@ fn moonlaif_auto_combo_detects_frost_bomb_exposure_and_minion_uptime() {
     assert_eq!(exp.kind, "exposure");
     assert_eq!(exp.group, 5);
     assert!(!exp.persistent);
-    assert!((exp.enabled_dps_static - 84_064.32).abs() < 1.0, "exposure enabled {}", exp.enabled_dps_static);
+    assert!((exp.enabled_dps_static - 780.6435).abs() < 1e-6, "exposure enabled {}", exp.enabled_dps_static);
     assert!((exp.enabled_il_static - exp.enabled_dps_static).abs() < 1e-6);
     assert!(exp.uptime > 0.9 && exp.uptime < 1.0, "exposure uptime {}", exp.uptime);
     // Joint-mask weighting (with Pain Offering), so close to but not exactly static × uptime.
@@ -71,7 +71,7 @@ fn moonlaif_auto_combo_detects_frost_bomb_exposure_and_minion_uptime() {
     assert!(minions.len() >= 6);
     assert!(minions.iter().all(|s| s.persistent && s.uptime == 1.0));
     let wasp = minions.iter().find(|s| s.name == "Spectre: Gargantuan Wasp").unwrap();
-    assert!(wasp.actor_dps > 200_000.0);
+    assert!((wasp.actor_dps - 58_789.596).abs() < 0.001, "{}", wasp.actor_dps);
     // Curse-slot contention is reported, and the default APL only casts producers that pay off.
     assert!(r.diagnostics.iter().any(|d| d.code == "combo.curse_slot_contention"));
     assert!(r.apl_text.contains("cast \"Frost Bomb\" if exposure.remaining <="));
@@ -112,10 +112,14 @@ fn combo_whatif_reports_rotation_deltas() {
     let cat = SkillCatalog::from_pack(pack()).unwrap();
     let eng = engine(&cat);
     let snap = moonlaif(&cat);
-    // Removing Frost Bomb loses its enabled DPS (and its direct DPS) in the rotation.
+    // Removing Frost Bomb loses the exposure it enables. The casts it frees keep Pain Offering up
+    // for longer, which wins most of that back.
     let edits = [OverlayEdit::SetGem { group: 5, index: 1, gem: None, level: None, quality: None, enabled: Some(false) }];
     let w = combo_whatif(&eng, &snap, &edits, &ComboOptions { threads: 4, ..Default::default() }).unwrap();
-    assert!(w.delta_sustained < -50_000.0, "delta {}", w.delta_sustained);
+    assert!((w.before.static_full_dps - w.after.static_full_dps - 780.6435).abs() < 1e-6, "static {} -> {}", w.before.static_full_dps, w.after.static_full_dps);
+    let pain = |r: &ComboResult| r.states.iter().find(|s| s.id == "pain_offering").unwrap().uptime;
+    assert!(pain(&w.after) > pain(&w.before));
+    assert!(w.delta_sustained < 0.0 && w.delta_sustained > -780.6435, "delta {}", w.delta_sustained);
     assert!(w.after.states.iter().all(|s| s.id != "exposure"));
     assert!((w.delta_sustained - (w.after.sustained_dps - w.before.sustained_dps)).abs() < 1e-9);
 }

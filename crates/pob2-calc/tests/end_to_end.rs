@@ -86,10 +86,10 @@ fn moonlaif_end_to_end_is_exact_with_the_real_effective_tree() {
     for el in ["Fire", "Cold", "Lightning", "Chaos"] {
         assert_eq!(o(&format!("{el}Resist")), 75.0, "{el}");
     }
-    assert!((o("EffectiveMovementSpeedMod") - 1.484).abs() <= 1e-9);
-    assert_eq!(e.tree.allocated().len(), 128);
-    assert_eq!(e.tree.granted().len(), 3);
-    assert_eq!(e.tree_input.nodes.iter().filter(|n| n.granted).count(), 3);
+    assert!((o("EffectiveMovementSpeedMod") - 1.397).abs() <= 1e-9);
+    assert_eq!(e.tree.allocated().len(), 148);
+    assert_eq!(e.tree.granted().len(), 1);
+    assert_eq!(e.tree_input.nodes.iter().filter(|n| n.granted).count(), 1);
     assert!(e.diagnostics().iter().all(|d| !d.is_error()), "{:?}", e.diagnostics().iter().filter(|d| d.is_error()).collect::<Vec<_>>());
 }
 

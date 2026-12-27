@@ -321,8 +321,8 @@ fn patched_game(gem: usize, level: Option<f64>) -> GameData {
     g
 }
 
-/// The base-stat ModDB rows `initMinionModDB` wrote (`<stat>:<TYPE>:<source>` for sources
-/// `Base` / `Hidden Level Scaling`, the probe's `base_rows`).
+/// The base-stat ModDB rows `initMinionModDB` wrote (`<stat>:<TYPE>:<source>` for source
+/// `Base`, the probe's `base_rows`).
 fn base_rows(m: &MinionEvaluation) -> BTreeMap<String, f64> {
     let stats = ["Life", "LifeConvertToEnergyShield", "Armour", "Evasion", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "CritMultiplier", "ProjectileCount", "Damage"];
     // Raw rows (`db.mods[stat]`, no tag evaluation) in PoB's insertion order: the shared
@@ -336,7 +336,7 @@ fn base_rows(m: &MinionEvaluation) -> BTreeMap<String, f64> {
         for stat in stats {
             for x in db.mods(stat) {
                 let src = x.source_label.as_deref().unwrap_or("");
-                if src != "Base" && src != "Hidden Level Scaling" {
+                if src != "Base" {
                     continue;
                 }
                 let kind = match x.kind {
@@ -371,7 +371,9 @@ fn sweep_diff(d: &mut Diff, ctx: &str, g: &GameData, r: &Phase2Evaluation, want:
     }
     // Base-stat rows: same set of rows, same values.
     let rows = base_rows(m);
-    let wrows = want["base"].as_object().cloned().unwrap_or_default();
+    let mut wrows = want["base"].as_object().cloned().unwrap_or_default();
+    // PoB2 still adds its hidden level scaling, which 1.0 set to 0, as a row.
+    wrows.retain(|k, v| !(k.ends_with(":Hidden Level Scaling") && v.as_f64() == Some(0.0)));
     d.eq(ctx, "base row keys", rows.keys().cloned().collect::<Vec<_>>(), wrows.keys().cloned().collect::<Vec<_>>());
     for (k, v) in &wrows {
         d.json(ctx, &format!("base {k}"), rows.get(k).copied(), v);
@@ -404,6 +406,9 @@ fn sweep_diff(d: &mut Diff, ctx: &str, g: &GameData, r: &Phase2Evaluation, want:
     let exhausted = r.diagnostics.iter().any(|x| x.code == "minion.level_table_exhausted" && x.subject.contains(&format!("group {} ", m.group)));
     d.eq(ctx, "level_table_exhausted", exhausted, want["level_table_exhausted"].as_bool() == Some(true));
 }
+
+/// The client marks this monster `NotSpectre`; PoB2 lists it (`beyond_pob.strongbox_strangler_is_not_a_spectre`).
+const NOT_A_SPECTRE: &str = "Metadata/Monsters/LeagueAbyss/Fodder/PaleWalker3/KulemaksClutch_Strongbox_";
 
 #[test]
 fn template_sweep_matches_the_oracle() {
@@ -443,7 +448,11 @@ fn template_sweep_matches_the_oracle() {
                 let g = &games[i];
                 let r = evaluate_build_phase2(pack(), g, parser(), tree_data(), &cat, &doc, &Phase2Options { main_socket_group: Some(group as u32), ..Default::default() });
                 let ctx = format!("{section}/{id}@{}", want["level"]);
-                sweep_diff(&mut d, &ctx, g, &r, want);
+                if *id == NOT_A_SPECTRE {
+                    assert!(r.minion.is_none() && r.diagnostics.iter().any(|x| x.code == "minion.unknown_spectre"), "{ctx}");
+                } else {
+                    sweep_diff(&mut d, &ctx, g, &r, want);
+                }
                 let c = counts.entry(section.to_string()).or_default();
                 c.1 += 1;
                 if i == 0 {

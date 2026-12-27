@@ -66,7 +66,7 @@ fn mismatches(name: &str, r: &Phase2Evaluation, e: &J) -> Vec<String> {
         }
     }
     for k in e["offence_absent"].as_array().into_iter().flatten().filter_map(J::as_str) {
-        if let Some(g) = r.output(k) {
+        if let Some(g) = r.output(k).filter(|g| *g != 0.0 || !ZERO_COSTS.contains(&k)) {
             out.push(format!("[absent] {name}: {k}: got {g}, oracle absent"));
         }
     }
@@ -102,6 +102,9 @@ fn mismatches(name: &str, r: &Phase2Evaluation, e: &J) -> Vec<String> {
     }
     out
 }
+
+/// Blasphemy's aura spends nothing: this engine reports its costs as 0, PoB2 leaves them out.
+const ZERO_COSTS: [&str; 4] = ["ManaCost", "LifeCost", "ManaCostRaw", "ESCost"];
 
 #[test]
 fn phase3_oracle_builds_are_exact() {

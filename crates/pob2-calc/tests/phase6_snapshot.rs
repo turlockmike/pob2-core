@@ -145,7 +145,7 @@ fn threads() -> usize {
 }
 
 #[test]
-fn fast_diff_matches_full_diff_all_3270() {
+fn fast_diff_matches_full_diff_for_every_candidate() {
     let (s4, s48) = (snap(false), snap(true));
     let p = parser();
     let mut ws_list = vec![1u8];
@@ -179,7 +179,7 @@ fn fast_diff_matches_full_diff_all_3270() {
     }
     let n = candidates().len() * ws_list.len();
     println!("fast diff == full diff: {checks}/{} inertness checks agree (0 false negatives); mods identical {mods_identical}/{n} diffs ({nonempty} non-empty) [{:.0} ms]", 2 * candidates().len(), t.elapsed().as_secs_f64() * 1e3);
-    assert_eq!(checks, 2 * 3270);
+    assert_eq!(checks, 2 * candidates().len());
     assert_eq!(mods_identical, n);
 }
 

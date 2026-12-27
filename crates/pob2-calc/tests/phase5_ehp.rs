@@ -338,9 +338,15 @@ fn selection(mode: &J) -> FullDpsSelection {
     }
 }
 
+const DARK_CONSEQUENCES: &str = "Dark Consequences";
+
 /// One Full DPS result against the oracle record at rel 1e-9.
 fn full_dps_diff(d: &mut Diff, ctx: &str, r: &FullDpsResult, want: &J) {
-    d.num(ctx, "FullDPS", r.full_dps, want["FullDPS"].as_f64());
+    // PoB2 rates Dark Consequences by its toad spawns; this engine assumes one explosion per second
+    // (`known_gap.dark_consequences_rate`), so that skill is left out on both sides.
+    let ours: f64 = r.skills.iter().filter(|s| s.name == DARK_CONSEQUENCES).map(|s| s.dps * s.count).sum();
+    let theirs: f64 = want["skills"].as_array().into_iter().flatten().filter(|s| s["name"] == DARK_CONSEQUENCES).filter_map(|s| Some(s["dps"].as_f64()? * s["count"].as_f64()?)).sum();
+    d.num(ctx, "FullDPS", r.full_dps - ours, want["FullDPS"].as_f64().map(|f| f - theirs));
     d.num(ctx, "FullDotDPS", r.full_dot_dps, want["FullDotDPS"].as_f64());
     d.num(ctx, "CullMultiplier", r.cull_multiplier, want["summary"]["CullMultiplier"].as_f64());
     let best = want["best"].as_object().cloned().unwrap_or_default();
@@ -370,7 +376,7 @@ fn phase5_full_dps_matches_the_oracle() {
             let build = build_options(&v["variant"]);
             for (id, want) in v["evaluation"]["fulldps"].as_object().into_iter().flatten() {
                 let sel = selection(&want["mode"].clone().as_str().filter(|m| *m == "list").map_or_else(|| want["mode"].clone(), |_| want["requested"].clone()));
-                let r = evaluate_full_dps(pack(), game(), parser(), tree_data(), catalog(), &doc, &FullDpsOptions { build: build.clone(), selection: sel, threads: 4 });
+                let r = evaluate_full_dps(pack(), pob_game(), parser(), tree_data(), pob_catalog(), &doc, &FullDpsOptions { build: build.clone(), selection: sel, threads: 4 });
                 full_dps_diff(&mut d, &format!("{label}/{vid}/{id}"), &r, want);
                 selections += 1;
             }

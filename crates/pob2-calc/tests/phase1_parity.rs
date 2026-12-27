@@ -45,8 +45,8 @@ fn moonlaif_phase1_pools_and_defences_are_exact() {
         assert_eq!(o(&format!("{e}Resist")), 75.0, "{e}");
     }
     assert_eq!((o("FireResistTotal"), o("ColdResistTotal"), o("LightningResistTotal"), o("ChaosResistTotal")), (89.0, 104.0, 101.0, 88.0));
-    assert!((o("EffectiveMovementSpeedMod") - 1.484).abs() < 1e-12);
-    assert_eq!((o("CharmLimit"), o("EmptyCharms")), (3.0, 3.0));
+    assert!((o("EffectiveMovementSpeedMod") - 1.397).abs() < 1e-12);
+    assert_eq!((o("CharmLimit"), o("EmptyCharms")), (3.0, 0.0));
 }
 
 #[test]

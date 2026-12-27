@@ -4,8 +4,7 @@
 //! spectres TwilightOrderPlagueBringer / BogCorpseOneHandAxe) run through the pure-Rust
 //! pipeline [`evaluate_build_phase2`] with each summoning group as the main skill; their
 //! `output.Minion` pools, defences, resistances and Life regeneration must equal
-//! `fixtures/moonlaif.baseline.json`. The unit tests pin the level rule, the hidden damage
-//! fixup, unknown-template diagnostics, the inheritance steps (Necromantic Talisman, The Iron
+//! those of the Phase 4 oracle. The unit tests pin the level rule, unknown-template diagnostics, the inheritance steps (Necromantic Talisman, The Iron
 //! Mass, `MinionModifier` type filter), companion resist columns and the actor build budget.
 //! Only expected values come from the fixtures; every compared number is computed by the engine.
 
@@ -23,7 +22,7 @@ use pob2_data::Severity;
 use pob2_mods::{Lit, ListPayload, Mod, ModDB, ModKind, ModValue, QueryConfig};
 use serde_json::Value as J;
 
-/// The moonlaif minion groups: socket group, minion type (baseline key), actor kind.
+/// The moonlaif minion groups: socket group, minion type, actor kind.
 const GROUPS: [(u32, &str, MinionKind); 6] = [
     (1, "RaisedSkeletonWarriors", MinionKind::Minion),
     (3, "RaisedSkeletonCleric", MinionKind::Minion),
@@ -33,11 +32,11 @@ const GROUPS: [(u32, &str, MinionKind); 6] = [
     (10, "RaisedSkeletonReaver", MinionKind::Minion),
 ];
 
-/// Baseline keys compared exactly (integral pools, defences, resistances, Life regeneration —
+/// Keys compared exactly (integral pools, defences, resistances, Life regeneration —
 /// `LifeRegenRecovery` is computed by the same expression and rounding as CalcDefence.lua).
-const EXACT_KEYS: [&str; 11] = ["Life", "EnergyShield", "Armour", "Evasion", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "PhysicalResist", "LifeInc", "LifeRegenRecovery"];
-/// Baseline keys compared at rel 1e-9 (Life MORE product and the net scaling).
-const FLOAT_KEYS: [&str; 2] = ["LifeMore", "LifeNetScaling"];
+const EXACT_KEYS: [&str; 10] = ["Life", "EnergyShield", "Armour", "Evasion", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "PhysicalResist", "LifeRegenRecovery"];
+/// Keys compared at rel 1e-9 (damage).
+const FLOAT_KEYS: [&str; 2] = ["AverageDamage", "CombinedDPS"];
 
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
@@ -48,12 +47,6 @@ fn catalog() -> &'static SkillCatalog {
 fn case() -> &'static Case {
     static C: OnceLock<Case> = OnceLock::new();
     C.get_or_init(moonlaif)
-}
-
-/// `fixtures/moonlaif.baseline.json` (`minions.<type>.<key>`).
-fn baseline() -> &'static J {
-    static B: OnceLock<J> = OnceLock::new();
-    B.get_or_init(|| json("fixtures/moonlaif.baseline.json"))
 }
 
 /// End-to-end evaluation with `group` as the main socket group.
@@ -103,8 +96,9 @@ fn minion_modifier(inner: Mod, ty: Option<&str>) -> Mod {
 }
 
 #[test]
-fn moonlaif_minions_match_the_baseline_exactly() {
+fn moonlaif_minions_match_the_oracle_exactly() {
     let snap = json("fixtures/snapshots/moonlaif.phase2.oracle.json");
+    let minions = json("fixtures/snapshots/moonlaif.phase4.oracle.json");
     let mut mismatches = Vec::new();
     let mut compared = 0;
     for (group, ty, kind) in GROUPS {
@@ -118,11 +112,12 @@ fn moonlaif_minions_match_the_baseline_exactly() {
         let main = r.main_skill.as_ref().expect("main skill");
         assert_eq!(main.level as u64, want_level, "group {group} skill level");
         assert_eq!(m.actor.level, totem_level(&game().minion, main.level), "group {group} minion level");
-        let want = &baseline()["minions"][ty];
-        assert_eq!(want["MinionType"].as_str(), Some(ty));
+        let oracle = &minions["variants"]["saved"]["evaluations"][group.to_string()]["minion"];
+        assert_eq!(oracle["type"].as_str(), Some(ty));
+        let want = &oracle["output"];
         let mut row = Vec::new();
         for k in EXACT_KEYS.iter().chain(FLOAT_KEYS.iter()) {
-            let w = want[*k].as_f64().unwrap_or_else(|| panic!("baseline {ty}.{k}"));
+            let w = want[*k].as_f64().unwrap_or_else(|| panic!("oracle {ty}.{k}"));
             compared += 1;
             let g = m.get(k);
             let ok = match g {
@@ -131,7 +126,7 @@ fn moonlaif_minions_match_the_baseline_exactly() {
                 None => false,
             };
             if !ok {
-                mismatches.push(format!("group {group} {ty}: {k}: got {g:?}, baseline {w}"));
+                mismatches.push(format!("group {group} {ty}: {k}: got {g:?}, oracle {w}"));
             }
             row.push(format!("{k}={}", g.map_or("-".into(), |g| g.to_string())));
         }
@@ -233,8 +228,8 @@ fn level_rule_clamps_and_reports_an_exhausted_table() {
     });
 }
 
-/// Since 1.0.0 the monster-to-ally damage scaling only sets a Spectre's base Physical Attack Damage;
-/// it is not a global multiplier any more.
+/// The monster-to-ally damage scaling only sets a Spectre's base Physical Attack Damage; it is not a
+/// global multiplier.
 #[test]
 fn spectres_and_skeletons_take_base_damage_from_the_ally_table() {
     let t = &game().minion;
@@ -243,7 +238,7 @@ fn spectres_and_skeletons_take_base_damage_from_the_ally_table() {
         let b = base_stats(game(), &m, level, 85.0);
         let speed = if m.base_damage_ignores_attack_speed { 1.0 } else { m.attack_time };
         let ally = t.ally_damage[level as usize - 1];
-        assert!(ally < t.monster_damage[level as usize - 1]);
+        assert_ne!(ally, t.monster_damage[level as usize - 1], "the two tables differ at level {level}");
         assert_eq!(b.base_damage, libm::floor(ally) * m.damage * speed, "{id}");
     }
 }
@@ -396,9 +391,8 @@ fn moonlaif_minion_offence_and_infernal_legion_match_the_oracle() {
                 let got = d.outputs.get("IgniteDPS");
                 if !got.is_some_and(|g| close(g, want)) { mismatches.push(format!("{variant} group {group}: IL IgniteDPS got {got:?}, oracle {want}")); }
                 assert_eq!(d.outputs.get("TotalDPS"), Some(0.0));
-                if variant == "saved" { assert!(snap["anchor"]["il_groups"][group.to_string()].as_f64().is_some_and(|a| close(a, want))); }
+                if variant == "saved" { assert!(snap["anchor"]["il_groups"].as_array().is_some_and(|g| g.contains(&J::from(group)))); }
             }
-            if variant == "saved" { assert_eq!(baseline()["minions"][ty]["MinionType"].as_str(), Some(ty)); }
         }
     }
     assert!(mismatches.is_empty(), "{} mismatches:\n{}", mismatches.len(), mismatches.join("\n"));

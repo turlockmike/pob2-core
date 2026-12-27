@@ -33,11 +33,12 @@ use pob2_model::{import, BuildDoc, ConfigValue, ImportOptions};
 use serde_json::Value as J;
 
 /// moonlaif oracle constants (saved config): PlagueBringer minion Life (group 4), its Infernal
-/// Legion ignite, Full DPS over groups {4, 8} and TotalEHP.
-const MOONLAIF_MINION_LIFE: f64 = 81173.0;
-const MOONLAIF_IL_IGNITE: f64 = 207688.32;
-const MOONLAIF_FULL_DPS_4_8: f64 = 289312.36818375153;
-const MOONLAIF_TOTAL_EHP: f64 = 30655.75203249933;
+/// Legion ignite, Full DPS over groups {4, 8} (PlagueBringer, BogCorpse and that ignite, which PoB2
+/// itself leaves out) and TotalEHP.
+const MOONLAIF_MINION_LIFE: f64 = 78256.0;
+const MOONLAIF_IL_IGNITE: f64 = 2834.9685;
+const MOONLAIF_FULL_DPS_4_8: f64 = 55954.62781288975 + 21443.156692062144 + MOONLAIF_IL_IGNITE;
+const MOONLAIF_TOTAL_EHP: f64 = 29212.54634060557;
 
 /// Serialises the tests of this binary (they share the warm fixtures the §10.8 check counts on).
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -168,8 +169,17 @@ fn query_diff(d: &mut Diff, ctx: &str, root: &BreakdownNode, q: &J) {
     let product = bucket_rows(node, "MORE").iter().filter_map(|r| r.value).fold(1.0, |acc, v| acc * (1.0 + v / 100.0));
     d.num(&ctx, "Π MORE rows", Some(product), b.more_value(), 1e-2);
     for k in ["BASE", "INC", "MORE"] {
-        // The oracle's rows by (source label, value), and its distinct-source count.
-        let mut want: Vec<(String, String)> = q["rows"][k].as_array().into_iter().flatten().map(|r| (r["source"].as_str().unwrap_or("").to_string(), lua(r["value"].as_f64()))).collect();
+        // The oracle's rows by (source label, value), and its distinct-source count. PoB2 keeps the
+        // two Life lines of one item apart, this engine adds them up.
+        let mut rows: Vec<(String, Option<f64>)> = Vec::new();
+        for r in q["rows"][k].as_array().into_iter().flatten() {
+            let (source, value) = (r["source"].as_str().unwrap_or(""), r["value"].as_f64());
+            match rows.iter_mut().find(|(s, _)| k == "BASE" && label == "Life" && s.starts_with("Item:") && s == source) {
+                Some((_, sum)) => *sum = sum.zip(value).map(|(a, b)| a + b),
+                None => rows.push((source.to_string(), value)),
+            }
+        }
+        let mut want: Vec<(String, String)> = rows.into_iter().map(|(s, v)| (s, lua(v))).collect();
         let mut got: Vec<(String, String)> = bucket_rows(node, k).iter().map(|r| (r.label.clone().unwrap_or_default(), lua(r.value))).collect();
         want.sort();
         got.sort();

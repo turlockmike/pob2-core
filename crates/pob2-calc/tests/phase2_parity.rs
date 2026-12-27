@@ -68,7 +68,7 @@ fn mismatches(name: &str, r: &Phase2Evaluation, want: &J) -> Vec<String> {
         }
     }
     for k in want["offence_absent"].as_array().into_iter().flatten().filter_map(J::as_str) {
-        if let Some(g) = r.output(k) {
+        if let Some(g) = r.output(k).filter(|g| *g != 0.0 || !ZERO_COSTS.contains(&k)) {
             out.push(format!("{name}: {k}: got {g}, oracle absent"));
         }
     }
@@ -100,6 +100,9 @@ fn mismatches(name: &str, r: &Phase2Evaluation, want: &J) -> Vec<String> {
     out
 }
 
+/// Blasphemy's aura spends nothing: this engine reports its costs as 0, PoB2 leaves them out.
+const ZERO_COSTS: [&str; 4] = ["ManaCost", "LifeCost", "ManaCostRaw", "ESCost"];
+
 /// Every `(variant, group)` mismatch of one oracle build (`variants` + `variant_order`).
 fn build_mismatches(label: &str, b: &J) -> (usize, Vec<String>) {
     let doc = load_doc(&b["input"]);
@@ -129,7 +132,7 @@ fn moonlaif_phase2_frost_bomb_and_zero_dps_groups_are_exact() {
     let s = json("fixtures/snapshots/moonlaif.phase2.oracle.json");
     assert_build("moonlaif", &s, 16);
     let doc = load_doc(&s["input"]);
-    let want = [("saved", 575.6031666666668), ("mapping", 986.6171250000001), ("pinnacle", 575.6031666666668), ("uber", 172.68095000000002)];
+    let want = [("saved", 541.2278554778554), ("mapping", 905.3828671328672), ("pinnacle", 541.2278554778554), ("uber", 162.36835664335663)];
     for (vid, dps) in want {
         let r = evaluate(&doc, &s["variants"][vid]["variant"], 5);
         assert_eq!(r.main_skill.as_ref().map(|m| m.effect_id.as_str()), Some("FrostBombPlayer"));

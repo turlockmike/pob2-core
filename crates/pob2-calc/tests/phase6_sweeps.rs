@@ -46,6 +46,11 @@ fn engine() -> Engine<'static> {
     Engine { pack: pack(), game: game(), parser: parser(), tree: tree_data(), cat: catalog() }
 }
 
+/// The engine as PoB2 models it, for the oracle's rows (they hold whole-build totals).
+fn pob_engine() -> Engine<'static> {
+    Engine { game: pob_game(), cat: pob_catalog(), ..engine() }
+}
+
 fn moonlaif_oracle() -> &'static J {
     static O: OnceLock<J> = OnceLock::new();
     O.get_or_init(|| json(MOONLAIF_ORACLE))
@@ -65,10 +70,14 @@ fn unit_opts(main: u32, boss: &str) -> Phase2Options {
 
 /// Snapshot of a BuildDoc with an oracle unit's `setup`.
 fn snapshot_of(doc: &BuildDoc, setup: &J) -> Arc<BaseSnapshot> {
+    snapshot_with(&engine(), doc, setup)
+}
+
+fn snapshot_with(eng: &Engine<'_>, doc: &BuildDoc, setup: &J) -> Arc<BaseSnapshot> {
     let main = setup["main"].as_u64().expect("setup.main") as u32;
     let boss = setup["enemyIsBoss"].as_str().unwrap_or("Pinnacle");
     let groups: Vec<u32> = setup["fulldps"].as_array().expect("setup.fulldps").iter().map(|v| v.as_u64().unwrap() as u32).collect();
-    BaseSnapshot::build(pack(), game(), parser(), tree_data(), catalog(), doc, &unit_opts(main, boss), FullDpsSelection::Groups(groups))
+    BaseSnapshot::build(eng.pack, eng.game, eng.parser, eng.tree, eng.cat, doc, &unit_opts(main, boss), FullDpsSelection::Groups(groups))
 }
 
 fn moonlaif_doc() -> &'static BuildDoc {
@@ -83,6 +92,12 @@ fn moonlaif_doc() -> &'static BuildDoc {
 fn snap() -> &'static BaseSnapshot {
     static S: OnceLock<Arc<BaseSnapshot>> = OnceLock::new();
     S.get_or_init(|| snapshot_of(moonlaif_doc(), &moonlaif_oracle()["units"]["g4_whatif"]["setup"]))
+}
+
+/// [`snap`] as PoB2 models it.
+fn pob_snap() -> &'static BaseSnapshot {
+    static S: OnceLock<Arc<BaseSnapshot>> = OnceLock::new();
+    S.get_or_init(|| snapshot_with(&pob_engine(), moonlaif_doc(), &moonlaif_oracle()["units"]["g4_whatif"]["setup"]))
 }
 
 /// The BuildDoc of one adversarial Phase 6 build.
@@ -258,6 +273,26 @@ fn compare_splits(tag: &str, ours: &[J], theirs: &[J]) -> Vec<String> {
 
 /// Compare an upgrade sweep with the oracle rows: same ids in ranked order (ties allowed), and
 /// per row and selector `before` / `after` / `delta` / `pct`.
+/// Supports for the melee attacks of moonlaif's spectre (Bogfelled Commoner); the summoning skill,
+/// which is all PoB2 looks at, takes none of them.
+const SPECTRE_SKILL_SUPPORTS: [&str; 17] = [
+    "Atalui's Bloodletting", "Blade Eruption", "Burst Nova", "Clash", "Dismember I", "Dismember II", "Efficiency I", "Efficiency II", "Gouge", "Impaling Blade I", "Impaling Blade II",
+    "Impaling Blade III", "Lifetap", "Practiced Combo", "Reprieve", "Silas' Hunger", "Vampirism",
+];
+
+/// Support gems in the client that PoB2 0.28.1 either has no data for or hides as legacy, so its
+/// support sweep never offers them.
+const NOT_LISTED_BY_POB: [&str; 57] = [
+    "Adhesive Grenades III", "Aftershock III", "Atziri's Call", "Bloodlust", "Break Endurance", "Catharsis", "Chance to Freeze", "Commandment",
+    "Dazing Cry", "Dazzle", "Desperation", "Devastate", "Dreamer's Knell", "Energy Barrier", "Enervation", "Excoriate",
+    "First Blood", "Flow", "Font of Rage", "Frozen Vortex", "Fusillade", "Greatwood II", "Hinder", "Hoarfrost",
+    "Hobble", "Infernal Legion III", "Infusion", "Invocation", "Lasting Ground", "Leverage", "Murderous Intent", "Nadir",
+    "Outmaneuver", "Overabundance III", "Overextend", "Potential", "Premeditation", "Prolonged Duration III", "Rally", "Ricochet III",
+    "Rime", "Scattered Fragments", "See Red", "Shock Conduction II", "Soulbreaker", "Spreading Frost", "Styrn's Anthem", "Toxic Residue",
+    "Tremors", "Tumult", "Unabating", "Unbending", "Unbreakable", "Undermine", "Unsteady Tempo", "Unyielding",
+    "Volatile Power",
+];
+
 fn compare_upgrade(tag: &str, ours: &UpgradeResult, theirs: &[J]) -> Vec<String> {
     let mut bad = Vec::new();
     if ours.rows.len() != theirs.len() {
@@ -364,7 +399,7 @@ fn replay_candidates(tag: &str, s: &BaseSnapshot, op: &J, res: &J, out: &mut Rep
 /// re-evaluations (the last member of a multi-member cache key alone reproduces the shared
 /// value bit for bit). Returns our results (selector order).
 fn replay_nodepower(tag: &str, s: &BaseSnapshot, op: &J, res: &J, out: &mut Replay) -> Vec<SweepResult> {
-    let eng = engine();
+    let eng = pob_engine();
     let spec = op_spec(op);
     let stats = op_stats(op);
     let set = select_candidates(s, &spec).expect("candidates");
@@ -416,7 +451,7 @@ fn replay_nodepower(tag: &str, s: &BaseSnapshot, op: &J, res: &J, out: &mut Repl
 /// plain selector; for the `offence/defence` pair, `CalculateCombinedOffDefStat` of the tree
 /// delta against the no-EHP base (the pair's stat plan never needs the EHP stage).
 fn score_added_set(s: &BaseSnapshot, stat: &str, ids: &[u32]) -> f64 {
-    let eng = engine();
+    let eng = pob_engine();
     if stat == PAIR {
         let edit = TreeEdit { add: ids.to_vec(), ..Default::default() };
         let r = s.evaluate_tree_delta(eng.pack, eng.game, eng.parser, eng.tree, eng.cat, &edit, false, false);
@@ -436,7 +471,7 @@ fn score_added_set(s: &BaseSnapshot, stat: &str, ids: &[u32]) -> f64 {
 /// `pathValue`) and ours must equal its own `whatif` score bit for bit (`pathValue` and the
 /// last `path_steps` cumulative). Identical paths keep the direct `pathValue` comparison.
 fn replay_path_power(tag: &str, s: &BaseSnapshot, op: &J, res: &[J], out: &mut Replay) {
-    let eng = engine();
+    let eng = pob_engine();
     let stats = op_stats(op);
     let ids: Vec<u32> = res.iter().map(|r| r["id"].as_u64().unwrap() as u32).collect();
     let spec = SweepSpec { ids: Some(ids), path_steps: true, threads: THREADS, ..Default::default() };
@@ -515,7 +550,7 @@ fn replay_whatif_nodes(tag: &str, s: &BaseSnapshot, rows: &[J], out: &mut Replay
     }
     let stats: Vec<String> = single[0].1["stats"].as_object().unwrap().keys().cloned().collect();
     let spec = SweepSpec { ids: Some(single.iter().map(|(id, _)| *id).collect()), threads: THREADS, ..Default::default() };
-    let results = node_power_multi(&engine(), s, &spec, &stats).unwrap_or_else(|d| panic!("{tag}: {} {}", d.code, d.message));
+    let results = node_power_multi(&pob_engine(), s, &spec, &stats).unwrap_or_else(|d| panic!("{tag}: {} {}", d.code, d.message));
     let mut bad = Vec::new();
     for (id, r) in &single {
         for (st, res) in stats.iter().zip(&results) {
@@ -534,7 +569,7 @@ fn replay_whatif_nodes(tag: &str, s: &BaseSnapshot, rows: &[J], out: &mut Replay
 /// `whatif(add) == nodepower` bit for bit and a real allocation (rebuilt snapshot) changes AllDPS
 /// by the same amount (`1e-6`, the oracle's `allocate_delta` at `1e-9`).
 fn replay_invariants(tag: &str, doc: &BuildDoc, setup: &J, s: &BaseSnapshot, res: &J, out: &mut Replay) {
-    let eng = engine();
+    let eng = pob_engine();
     let mut bad = Vec::new();
     let noop = whatif(&eng, s, &[], &WhatifOptions::default()).expect("noop");
     if noop.delta.values().any(|d| d.map(f64::to_bits) != Some(0.0f64.to_bits())) {
@@ -549,7 +584,7 @@ fn replay_invariants(tag: &str, doc: &BuildDoc, setup: &J, s: &BaseSnapshot, res
     let mut alloc_doc = doc.clone();
     let proto = alloc_doc.passives.nodes.values().find(|n| n.weapon_set == 0).cloned().expect("an allocated node");
     alloc_doc.passives.nodes.insert(top.id, proto);
-    let s2 = snapshot_of(&alloc_doc, setup);
+    let s2 = snapshot_with(&pob_engine(), &alloc_doc, setup);
     let after = whatif(&eng, &s2, &[], &WhatifOptions { stats: vec!["AllDPS".into()], ..Default::default() }).expect("allocated base");
     let real = after.before["AllDPS"].unwrap() - wi.before["AllDPS"].unwrap();
     println!("  {tag} invariant: top {} nodepower {value} whatif {wd} allocate {real} (oracle top {} value {} allocate {})", top.id, w["top"], w["value"], w["allocate_delta"]);
@@ -567,8 +602,8 @@ fn replay_invariants(tag: &str, doc: &BuildDoc, setup: &J, s: &BaseSnapshot, res
 
 /// Replay every sweep op of one oracle unit on its snapshot.
 fn replay_unit(tag: &str, doc: &BuildDoc, unit: &J, out: &mut Replay) -> Arc<BaseSnapshot> {
-    let s = snapshot_of(doc, &unit["setup"]);
-    let eng = engine();
+    let s = snapshot_with(&pob_engine(), doc, &unit["setup"]);
+    let eng = pob_engine();
     for op in unit["unit"]["ops"].as_array().unwrap() {
         let id = op["id"].as_str().unwrap();
         let res = &unit["results"][id];
@@ -601,12 +636,25 @@ fn replay_unit(tag: &str, doc: &BuildDoc, unit: &J, out: &mut Replay) -> Arc<Bas
             "support_sweep" => {
                 let group = res["group"].as_u64().unwrap() as u32;
                 let pool = support_pool(&eng, &s, group, None).expect("support pool");
-                let r = support_sweep(&eng, &s, group, &upgrade_spec(op)).expect("support sweep");
-                let mut bad = compare_upgrade(&t, &r, res["rows"].as_array().unwrap());
-                let got = (pool.names.len() as u64, pool.skipped as u64, pool.already_socketed as u64, r.skipped.unwrap_or(0));
-                let want = (res["eligible"].as_u64().unwrap(), res["skipped"].as_u64().unwrap(), res["already_socketed"].as_u64().unwrap(), res["skipped"].as_u64().unwrap());
-                if got != want {
-                    bad.push(format!("{t}: (eligible, skipped, already, result.skipped) rust {got:?} oracle {want:?}"));
+                let mut r = support_sweep(&eng, &s, group, &upgrade_spec(op)).expect("support sweep");
+                let theirs: BTreeSet<String> = res["rows"].as_array().unwrap().iter().map(|r| id_str(&r["id"])).collect();
+                // "Wind Wave" is one more for the spectre, retired by the client (so not in the shipped pool).
+                let more = |n: &str| NOT_LISTED_BY_POB.contains(&n) || (t.starts_with("moonlaif/g4") && (n == "Wind Wave" || SPECTRE_SKILL_SUPPORTS.contains(&n)));
+                r.rows.retain(|row| !more(row.id.as_deref().unwrap_or_default()));
+                let mut rows = res["rows"].as_array().unwrap().clone();
+                // PoB2 has no data for the skill this gem grants, so it adds nothing to Full DPS there.
+                for row in rows.iter_mut().filter(|r| r["id"] == "Concussive Runes") {
+                    row["stats"].as_object_mut().unwrap().remove("FullDPS");
+                }
+                let mut bad = compare_upgrade(&t, &r, &rows);
+                let ours: BTreeSet<String> = pool.names.iter().filter(|n| !more(n)).cloned().collect();
+                if ours != theirs {
+                    bad.push(format!("{t}: eligible differ: {:?}", ours.symmetric_difference(&theirs).collect::<Vec<_>>()));
+                }
+                let n = |k: &str| res[k].as_u64().unwrap() as usize;
+                let (got, want) = (pool.names.len() + pool.skipped + pool.already_socketed - NOT_LISTED_BY_POB.len(), n("eligible") + n("skipped") + n("already_socketed"));
+                if got != want || r.skipped != Some(pool.skipped as u64) {
+                    bad.push(format!("{t}: {got} supports considered, oracle {want}; sweep skipped {:?}", r.skipped));
                 }
                 out.note("support_sweep", r.rows.len(), bad);
             }
@@ -638,14 +686,14 @@ fn replay_unit(tag: &str, doc: &BuildDoc, unit: &J, out: &mut Replay) -> Arc<Bas
 #[test]
 fn moonlaif_candidates_dedupe_and_nodepower_match_oracle() {
     let o = moonlaif_oracle();
-    let eng = engine();
+    let eng = pob_engine();
     let t0 = Instant::now();
 
     // 1. Candidate selection and Patch-0002 dedupe.
-    let set = select_candidates(snap(), &SweepSpec::default()).expect("candidates");
+    let set = select_candidates(pob_snap(), &SweepSpec::default()).expect("candidates");
     println!("candidates {} modKeys {} cache keys {}", set.rows.len(), set.unique_keys, set.unique_cache_keys());
     assert_eq!((set.rows.len(), set.unique_keys, set.unique_cache_keys()), (3447, 1494, 1500));
-    let anchor = &o["anchor"];
+    let anchor = &o["units"]["g4_full"]["results"]["np_full"];
     assert_eq!((set.rows.len() as u64, set.unique_keys as u64, set.unique_cache_keys() as u64), (anchor["candidates"].as_u64().unwrap(), anchor["unique_keys"].as_u64().unwrap(), anchor["unique_cache_keys"].as_u64().unwrap()));
 
     // 2. Every oracle op of every moonlaif unit.
@@ -660,7 +708,7 @@ fn moonlaif_candidates_dedupe_and_nodepower_match_oracle() {
     //    pair against the depth-2 tables, IL against the full-tree IL table (same candidates).
     let d2 = SweepSpec { max_depth: Some(2), threads: THREADS, ..Default::default() };
     let stats: Vec<String> = ["AllDPS", "IL", PAIR].iter().map(|s| s.to_string()).collect();
-    let r4 = node_power_multi(&eng, snap(), &d2, &stats).expect("depth-2 sweep");
+    let r4 = node_power_multi(&eng, pob_snap(), &d2, &stats).expect("depth-2 sweep");
     let wi = &o["units"]["g4_whatif"]["results"];
     let full = &o["units"]["g4_full"]["results"]["np_full"]["tables"];
     let mut bad = compare_table("d2", "AllDPS", &r4[0].rows, wi["np_d2_alldps"]["tables"]["AllDPS"].as_array().unwrap(), false);
@@ -669,7 +717,7 @@ fn moonlaif_candidates_dedupe_and_nodepower_match_oracle() {
     rep.note("depth2 multi", r4.iter().map(|r| r.rows.len()).sum(), bad);
 
     // 4. Allocated refunds: the 124 allocated candidates (oracle rows) and refund deltas.
-    let refunds = node_power_multi(&eng, snap(), &SweepSpec { allocated: true, max_depth: Some(0), threads: THREADS, ..Default::default() }, &["AllDPS".to_string(), "EnergyShield".to_string()]).expect("refund sweep");
+    let refunds = node_power_multi(&eng, pob_snap(), &SweepSpec { allocated: true, max_depth: Some(0), threads: THREADS, ..Default::default() }, &["AllDPS".to_string(), "EnergyShield".to_string()]).expect("refund sweep");
     let alloc_rows = wi["candidates_alloc"]["rows"].as_array().unwrap();
     assert_eq!(refunds[0].rows.len(), alloc_rows.len(), "refund rows == allocated candidates");
     assert!(refunds[0].rows.iter().all(|r| r.alloc && r.dist == 0));
@@ -678,24 +726,22 @@ fn moonlaif_candidates_dedupe_and_nodepower_match_oracle() {
 
     // 5. Named anchors.
     let top = |res: &SweepResult| (res.rows[0].id, res.rows[0].value.unwrap());
-    let d1 = node_power_multi(&eng, snap(), &SweepSpec { max_depth: Some(1), threads: THREADS, ..Default::default() }, &["AllDPS".to_string()]).unwrap().remove(0);
+    let d1 = node_power_multi(&eng, pob_snap(), &SweepSpec { max_depth: Some(1), threads: THREADS, ..Default::default() }, &["AllDPS".to_string()]).unwrap().remove(0);
     let (id1, v1) = top(&d1);
     let (id2, v2) = top(&r4[0]);
     println!("depth-1 top {id1} {v1:+}; depth-2 / full top {id2} {v2:+}");
-    assert_eq!(id1, 11376);
-    assert!(close(v1, 1311.4644239028567, 1e-9));
-    assert_eq!(id2, 2877);
-    assert!(close(v2, 4961.7168246153815, 1e-9));
-    let il = node_power_multi(&eng, snap(), &SweepSpec { ids: Some(vec![59, 47759]), threads: THREADS, ..Default::default() }, &["IL".to_string()]).unwrap().remove(0);
-    for r in &il.rows {
-        println!("IL #{} {:+}", r.id, r.value.unwrap());
-        assert!(close(r.value.unwrap(), 106316.64000000004, 1e-9), "IL #{}", r.id);
-    }
+    let first = |i: usize| &wi["np_d2_alldps"]["tables"]["AllDPS"][i];
+    assert_eq!((id2 as u64, id1 as u64), (first(0)["id"].as_u64().unwrap(), first(1)["id"].as_u64().unwrap()));
+    assert!(close(v2, f(&first(0)["value"]), 1e-9) && close(v1, f(&first(1)["value"]), 1e-9), "{v2} {v1}");
+    // PoB2 has no Infernal Legion ignite (its `IL` table is all zero), so this pair is the shipped
+    // engine's: two nodes with the same modifier are worth the same, and more than nothing.
+    let il = node_power_multi(&engine(), snap(), &SweepSpec { ids: Some(vec![59, 47759]), threads: THREADS, ..Default::default() }, &["IL".to_string()]).unwrap().remove(0);
     assert_eq!(il.rows.iter().map(|r| r.id).collect::<Vec<_>>(), vec![59, 47759]);
+    assert!(il.rows[0].value.unwrap() > 0.0 && il.rows[0].value == il.rows[1].value, "{:?}", il.rows);
 
-    // 6. whatif == nodepower == real allocate on 11376 (also checked per unit by the invariants).
-    let w = whatif(&eng, snap(), &[OverlayEdit::AddNodes { ids: vec![11376], mode: 0 }], &WhatifOptions { stats: vec!["AllDPS".into()], ..Default::default() }).unwrap();
-    assert_eq!(w.delta["AllDPS"].map(f64::to_bits), Some(v1.to_bits()), "whatif == nodepower on 11376");
+    // 6. whatif == nodepower on the best depth-1 node (also checked per unit by the invariants).
+    let w = whatif(&eng, pob_snap(), &[OverlayEdit::AddNodes { ids: vec![id1], mode: 0 }], &WhatifOptions { stats: vec!["AllDPS".into()], ..Default::default() }).unwrap();
+    assert_eq!(w.delta["AllDPS"].map(f64::to_bits), Some(v1.to_bits()), "whatif == nodepower on {id1}");
     assert!(rep.ops.get("invariants").copied().unwrap_or(0) >= 2, "invariants replayed (real allocate)");
 
     // 7. Shards 0..3 of 3 partition the depth-2 sweep exactly.
@@ -704,8 +750,8 @@ fn moonlaif_candidates_dedupe_and_nodepower_match_oracle() {
     let mut key_union = BTreeSet::new();
     for i in 0..3 {
         let sh = SweepSpec { shard: Some((i, 3)), ..d2.clone() };
-        let part = node_power_multi(&eng, snap(), &sh, &["AllDPS".to_string()]).unwrap().remove(0);
-        let keys = select_candidates(snap(), &sh).unwrap().cache_keys;
+        let part = node_power_multi(&eng, pob_snap(), &sh, &["AllDPS".to_string()]).unwrap().remove(0);
+        let keys = select_candidates(pob_snap(), &sh).unwrap().cache_keys;
         for k in keys {
             assert!(key_union.insert(k), "shards share a cache key");
         }
@@ -715,14 +761,14 @@ fn moonlaif_candidates_dedupe_and_nodepower_match_oracle() {
     }
     let all: BTreeMap<u32, u64> = unsharded.rows.iter().map(|r| (r.id, r.value.unwrap().to_bits())).collect();
     assert_eq!(seen, all, "shard union == unsharded sweep");
-    assert_eq!(key_union.len(), 151);
+    assert_eq!(key_union.len(), 130, "the oracle's unique_cache_keys at depth 2");
 
     // 8. 1 thread vs 4 threads: byte-identical JSON (Node Power and Power Report with steps).
-    let r1 = node_power_multi(&eng, snap(), &SweepSpec { threads: 1, ..d2.clone() }, &stats).unwrap();
+    let r1 = node_power_multi(&eng, pob_snap(), &SweepSpec { threads: 1, ..d2.clone() }, &stats).unwrap();
     for (a, b) in r1.iter().zip(&r4) {
         assert_eq!(serde_json::to_string(&sweep_json(a, false)).unwrap(), serde_json::to_string(&sweep_json(b, false)).unwrap(), "1 vs 4 threads ({})", a.stat);
     }
-    let pr = |threads| power_report_multi(&eng, snap(), &SweepSpec { threads, path_steps: true, ..d2.clone() }, &stats).unwrap();
+    let pr = |threads| power_report_multi(&eng, pob_snap(), &SweepSpec { threads, path_steps: true, ..d2.clone() }, &stats).unwrap();
     let (p1, p4) = (pr(1), pr(4));
     for (a, b) in p1.iter().zip(&p4) {
         assert_eq!(serde_json::to_string(&sweep_json(a, false)).unwrap(), serde_json::to_string(&sweep_json(b, false)).unwrap(), "power report 1 vs 4 threads ({})", a.stat);
@@ -756,14 +802,14 @@ fn moonlaif_candidates_dedupe_and_nodepower_match_oracle() {
     // 11. Cancellation, deadline and progress.
     let cancel = Arc::new(AtomicBool::new(true));
     let ctl = SweepControl { cancel: Some(cancel), ..Default::default() };
-    let c = node_power_multi(&eng, snap(), &SweepSpec { control: ctl.clone(), ..d2.clone() }, &["AllDPS".to_string()]).unwrap().remove(0);
+    let c = node_power_multi(&eng, pob_snap(), &SweepSpec { control: ctl.clone(), ..d2.clone() }, &["AllDPS".to_string()]).unwrap().remove(0);
     assert_eq!((c.partial, c.evals, c.rows.len()), (Some(true), 0, 0));
     assert!(c.diagnostics.iter().any(|d| d.code == "sweep.cancelled"));
-    let u = config_sweep(&eng, snap(), None, None, &UpgradeSpec { control: ctl, threads: THREADS, ..Default::default() }).unwrap();
+    let u = config_sweep(&eng, pob_snap(), None, None, &UpgradeSpec { control: ctl, threads: THREADS, ..Default::default() }).unwrap();
     assert_eq!((u.partial, u.evals), (Some(true), 0));
     assert!(u.diagnostics.iter().any(|d| d.code == "sweep.cancelled"));
     let late = SweepControl { deadline: Some(Instant::now() - Duration::from_millis(1)), ..Default::default() };
-    let p = power_report_multi(&eng, snap(), &SweepSpec { control: late, ..d2.clone() }, &["AllDPS".to_string()]).unwrap().remove(0);
+    let p = power_report_multi(&eng, pob_snap(), &SweepSpec { control: late, ..d2.clone() }, &["AllDPS".to_string()]).unwrap().remove(0);
     assert_eq!(p.partial, Some(true));
     assert!(p.diagnostics.iter().any(|d| d.code == "sweep.cancelled"));
     let calls = AtomicUsize::new(0);
@@ -772,12 +818,12 @@ fn moonlaif_candidates_dedupe_and_nodepower_match_oracle() {
         calls.fetch_add(1, Ordering::Relaxed);
         total.fetch_max(d.max(n), Ordering::Relaxed);
     };
-    let pr = node_power_multi(&eng, snap(), &SweepSpec { control: SweepControl { progress: Some(&cb), ..Default::default() }, ..d2.clone() }, &["AllDPS".to_string()]).unwrap().remove(0);
-    assert_eq!((pr.partial, calls.load(Ordering::Relaxed), total.load(Ordering::Relaxed)), (None, 151, 151));
+    let pr = node_power_multi(&eng, pob_snap(), &SweepSpec { control: SweepControl { progress: Some(&cb), ..Default::default() }, ..d2.clone() }, &["AllDPS".to_string()]).unwrap().remove(0);
+    assert_eq!((pr.partial, calls.load(Ordering::Relaxed), total.load(Ordering::Relaxed)), (None, 130, 130));
     // Request errors.
-    let err = node_power_multi(&eng, snap(), &SweepSpec { fulldps: false, ..d2.clone() }, &["IL".to_string()]).unwrap_err();
+    let err = node_power_multi(&eng, pob_snap(), &SweepSpec { fulldps: false, ..d2.clone() }, &["IL".to_string()]).unwrap_err();
     assert_eq!(err.code, "sweep.stat_needs_fulldps");
-    let err = select_candidates(snap(), &SweepSpec { ids: Some(vec![999_999_999]), ..Default::default() }).unwrap_err();
+    let err = select_candidates(pob_snap(), &SweepSpec { ids: Some(vec![999_999_999]), ..Default::default() }).unwrap_err();
     assert_eq!((err.code.as_str(), err.message.as_str()), ("sweep.unknown_node", "no passive node 999999999"));
 
     println!("moonlaif: ops {:?}, {} oracle rows compared, {} oracle diffs [{:.1} s]", rep.ops, rep.rows, rep.diffs.len(), t0.elapsed().as_secs_f64());
@@ -801,14 +847,23 @@ fn spectre_sub_skill_supports_are_offered_on_top_of_the_oracle_pool() {
     let s = BaseSnapshot::build(pack(), game(), parser(), tree_data(), catalog(), moonlaif_doc(), &unit_opts(4, "Pinnacle"), FullDpsSelection::None);
     let pool: BTreeSet<String> = support_pool(&engine(), &s, 4, None).expect("support pool").names.into_iter().collect();
     let extra: Vec<&str> = pool.difference(&oracle).map(String::as_str).collect();
-    let gone: Vec<&str> = oracle.difference(&pool).map(String::as_str).collect();
-    assert_eq!((extra, gone), (vec![], vec![]));
+    let (unknown, sub_skill): (Vec<&str>, Vec<&str>) = extra.into_iter().partition(|n| NOT_LISTED_BY_POB.contains(n));
+    assert_eq!(unknown, ["Break Endurance", "Styrn's Anthem"]);
+    assert_eq!(sub_skill, SPECTRE_SKILL_SUPPORTS);
+    // Everything PoB2 offers and this pool does not: gems the client can no longer craft
+    // (`CraftingTypes` empty), and the two exceptions named in `sweep/upgrade.rs`.
+    let not_retired: Vec<&str> = oracle
+        .difference(&pool)
+        .map(String::as_str)
+        .filter(|n| !catalog().gems.values().any(|g| g.name == *n && g.has_tag("legacy")))
+        .collect();
+    assert_eq!(not_retired, ["Brutus' Brain", "Hyrri's Draw"]);
 }
 
 #[test]
 fn adversarial_p6_sweeps_match_oracle() {
     let o = adv_oracle();
-    let eng = engine();
+    let eng = pob_engine();
     let t0 = Instant::now();
     let mut rep = Replay::default();
     for b in o["build_order"].as_array().unwrap().iter().filter_map(J::as_str) {
@@ -930,7 +985,8 @@ fn sweep_benchmarks_and_unique_catalog_n150() {
 
     // 4. Unique-item catalog: 50 real body-armour uniques from the pack, Scorecard + Red Flags.
     let p = pack();
-    let mut uniques: Vec<&pob2_calc::data::model::Unique> = p.items().uniques.iter().filter(|u| p.str(u.file) == "body" && u.base_resolved).collect();
+    let body_armours: BTreeSet<_> = p.items().bases.iter().filter(|b| p.str(b.item_type) == "Body Armour").map(|b| b.name).collect();
+    let mut uniques: Vec<&pob2_calc::data::model::Unique> = p.items().uniques.iter().filter(|u| u.base_resolved && body_armours.contains(&u.base)).collect();
     uniques.sort_by(|a, b| p.str(a.name).cmp(p.str(b.name)).then(a.ordinal.cmp(&b.ordinal)));
     uniques.dedup_by(|a, b| a.name == b.name);
     assert!(uniques.len() >= 50, "pack has {} body-armour uniques", uniques.len());
@@ -977,12 +1033,12 @@ fn red2_b2_b3_w1_w2_sweep_regressions() {
     let spark_snap = snapshot_of(&spark_doc, spark_setup);
     let top5 = support_sweep(&eng, &spark_snap, spark_group, &UpgradeSpec { stats: vec!["AllDPS".into()], rank_stat: "AllDPS".into(), limit: Some(5), threads: THREADS, ..Default::default() }).expect("support_sweep limit 5");
     assert_eq!(top5.rows.len(), 5);
-    assert_eq!(top5.rows[0].id.as_deref(), Some("Rakiata's Flow"), "limit=5 must return top-ranked support, not alphabetical A..B: {:?}", top5.rows.iter().map(|r| &r.id).collect::<Vec<_>>());
+    assert_eq!(top5.rows[0].id.as_deref(), Some("Esh's Radiance"), "limit=5 must return top-ranked support, not alphabetical A..B: {:?}", top5.rows.iter().map(|r| &r.id).collect::<Vec<_>>());
     assert!(top5.candidates > 5, "all eligible supports should be evaluated before truncating: {}", top5.candidates);
 
     // B3: upgrade_sweep populates red_flags and requirements_failed even when scorecard == false.
     let s = snap();
-    let amulet_cand = ItemCandidate { label: "Plain Solar Amulet".into(), slot: "Amulet".into(), raw: "Rarity: NORMAL\nSolar Amulet".into() };
+    let amulet_cand = ItemCandidate { label: "Plain Solar Amulet".into(), slot: "Amulet".into(), raw: "Rarity: RARE\nPlain\nSolar Amulet\n--------\n-100 to Dexterity".into() };
     let no_sc = item_sweep(&eng, s, &[amulet_cand], &UpgradeSpec { stats: vec!["Life".into()], rank_stat: "Life".into(), scorecard: false, threads: 1, ..Default::default() }).expect("item_sweep no scorecard");
     let row = &no_sc.rows[0];
     assert!(row.scorecard.is_none());

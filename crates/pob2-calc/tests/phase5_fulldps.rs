@@ -2,8 +2,9 @@
 //!
 //! moonlaif runs through [`evaluate_full_dps`] in pure Rust: socket groups {4, 8} (the
 //! TwilightOrderPlagueBringer and BogCorpseOneHandAxe spectres, each supported by Infernal
-//! Legion) and every enabled group must equal the oracle's `FullDPS` anchors; the two IL
-//! ignites compete for the single best ignite (207688.32 wins over 152753.664, never their sum).
+//! Legion) and every enabled group, modelled as PoB2 does, must equal the oracle's `FullDPS`
+//! anchors. PoB2 leaves Infernal Legion's ignite out of Full DPS; this engine adds the best of the
+//! two (2834.9685 of the Phase 4 oracle, never their sum).
 //! 1, 2 and 4 worker threads must produce bit-identical results. The unit tests pin the merge
 //! rules: `DotDpsCap`, the culling maximum, best-of ailments vs additive Impale / Decay, and the
 //! group count multiplier. Only expected values come from the oracle; every compared number is
@@ -18,11 +19,14 @@ use pob2_calc::fulldps::{evaluate_full_dps, BestAilment, FullDpsOptions, FullDps
 use pob2_calc::SkillCatalog;
 use pob2_data::Severity;
 
-/// Oracle `FullDPS` of moonlaif with groups {4, 8} in Full DPS: PlagueBringer 58965.52393253295
-/// + BogCorpse 22658.52425121861 + best ignite (PlagueBringer IL) 207688.32.
-const MOONLAIF_4_8: f64 = 289312.36818375153;
-/// Oracle `FullDPS` of moonlaif with every enabled group in Full DPS.
-const MOONLAIF_ALL: f64 = 350997.65372848033;
+/// Oracle `FullDPS` of moonlaif with groups {4, 8} in Full DPS: PlagueBringer 55954.62781288975 +
+/// BogCorpse 21443.156692062144 + its own ignite 768.9785518699271.
+const MOONLAIF_4_8: f64 = 78166.76305682182;
+/// Oracle ignite DPS of Infernal Legion on the PlagueBringer, the higher of the two carriers.
+const MOONLAIF_IL_IGNITE: f64 = 2834.9685;
+/// Oracle `FullDPS` of moonlaif with every enabled group in Full DPS, with Dark Consequences at one
+/// explosion per second (`known_gap.dark_consequences_rate`) instead of PoB2's 11864.16 DPS.
+const MOONLAIF_ALL: f64 = 142752.49863050555 - 11864.16 + 1483.02;
 
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
@@ -38,6 +42,11 @@ fn case() -> &'static Case {
 /// moonlaif Full DPS over `selection` on `threads` workers.
 fn full_dps(selection: FullDpsSelection, threads: usize) -> FullDpsResult {
     evaluate_full_dps(pack(), game(), parser(), tree_data(), catalog(), &case().doc, &FullDpsOptions { selection, threads, ..Default::default() })
+}
+
+/// [`full_dps`] as PoB2 models it.
+fn pob_full_dps(selection: FullDpsSelection) -> FullDpsResult {
+    evaluate_full_dps(pack(), pob_game(), parser(), tree_data(), pob_catalog(), &case().doc, &FullDpsOptions { selection, threads: 1, ..Default::default() })
 }
 
 /// rel 1e-9 (abs 1e-9 near zero).
@@ -69,19 +78,20 @@ fn merged(passes: Vec<PassActor>, cap: f64) -> FullDpsResult {
 
 #[test]
 fn moonlaif_groups_4_8_take_the_best_infernal_legion_ignite() {
+    let pob = pob_full_dps(FullDpsSelection::Groups(vec![4, 8]));
+    assert!(close(pob.full_dps, MOONLAIF_4_8), "FullDPS {{4, 8}} = {} want {MOONLAIF_4_8}\n{}", pob.full_dps, rows(&pob));
     let r = full_dps(FullDpsSelection::Groups(vec![4, 8]), 1);
-    eprintln!("moonlaif Full DPS {{4, 8}} = {:?} (oracle {MOONLAIF_4_8})\n{}", r.full_dps, rows(&r));
-    assert!(close(r.full_dps, MOONLAIF_4_8), "FullDPS {{4, 8}} = {} want {MOONLAIF_4_8}\n{}", r.full_dps, rows(&r));
     let ignite = &r.best_ailments["IgniteDPS"];
-    assert!(close(ignite.dps, 207688.32), "best ignite {ignite:?}");
+    assert!(close(ignite.dps, MOONLAIF_IL_IGNITE), "best ignite {ignite:?}");
     assert!(ignite.source.ends_with("(Infernal Legion)"), "best ignite comes from an IL actor: {ignite:?}");
     assert!(r.skills.iter().all(|k| k.group == 4 || k.group == 8), "only groups 4 and 8 pass\n{}", rows(&r));
-    assert!(close(r.full_dot_dps, 207688.32), "FullDotDPS = the single best ignite, not the sum with 152753.664: {}", r.full_dot_dps);
+    assert!(close(r.full_dot_dps, MOONLAIF_IL_IGNITE), "FullDotDPS = the single best ignite: {}", r.full_dot_dps);
+    assert!(close(r.full_dps - pob.full_dps, MOONLAIF_IL_IGNITE - pob.full_dot_dps), "only the best ignite differs from PoB2\n{}", rows(&r));
 }
 
 #[test]
 fn moonlaif_all_groups_match_the_oracle() {
-    let r = full_dps(FullDpsSelection::All, 1);
+    let r = pob_full_dps(FullDpsSelection::All);
     eprintln!("moonlaif Full DPS all = {:?} (oracle {MOONLAIF_ALL})\n{}", r.full_dps, rows(&r));
     assert!(close(r.full_dps, MOONLAIF_ALL), "FullDPS all = {} want {MOONLAIF_ALL}\n{}", r.full_dps, rows(&r));
 }

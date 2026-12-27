@@ -124,7 +124,7 @@ fn moonlaif_full_dps_is_bit_identical_to_the_baseline() {
     let got = fd(doc, &opts).full_dps;
     let want = fd_ref(doc, &opts).full_dps;
     assert_eq!(got.to_bits(), want.to_bits());
-    assert!((got - 350_997.653_728_480_33).abs() < 1e-6, "FullDPS {got}");
+    assert!((got - 134_437.348_578_635_6).abs() < 1e-6, "FullDPS {got}");
 }
 
 /// P1/P7: the Full DPS of `BaseSnapshot::build` (shared pass 1, cached inputs) equals the

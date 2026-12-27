@@ -31,6 +31,11 @@ fn engine() -> Engine<'static> {
     Engine { pack: pack(), game: game(), parser: parser(), tree: tree_data(), cat: catalog() }
 }
 
+/// The engine as PoB2 models it, for the oracle's rows (they hold whole-build totals).
+fn pob_engine() -> Engine<'static> {
+    Engine { game: pob_game(), cat: pob_catalog(), ..engine() }
+}
+
 fn moonlaif_oracle() -> &'static J {
     static O: OnceLock<J> = OnceLock::new();
     O.get_or_init(|| json(MOONLAIF_ORACLE))
@@ -50,10 +55,14 @@ fn unit_opts(main: u32, boss: &str) -> Phase2Options {
 
 /// Snapshot of a BuildDoc with an oracle unit's `setup`.
 fn snapshot_of(doc: &BuildDoc, setup: &J) -> Arc<BaseSnapshot> {
+    snapshot_with(&engine(), doc, setup)
+}
+
+fn snapshot_with(eng: &Engine<'_>, doc: &BuildDoc, setup: &J) -> Arc<BaseSnapshot> {
     let main = setup["main"].as_u64().expect("setup.main") as u32;
     let boss = setup["enemyIsBoss"].as_str().unwrap_or("Pinnacle");
     let groups: Vec<u32> = setup["fulldps"].as_array().expect("setup.fulldps").iter().map(|v| v.as_u64().unwrap() as u32).collect();
-    BaseSnapshot::build(pack(), game(), parser(), tree_data(), catalog(), doc, &unit_opts(main, boss), FullDpsSelection::Groups(groups))
+    BaseSnapshot::build(eng.pack, eng.game, eng.parser, eng.tree, eng.cat, doc, &unit_opts(main, boss), FullDpsSelection::Groups(groups))
 }
 
 fn moonlaif_doc() -> &'static BuildDoc {
@@ -68,6 +77,12 @@ fn moonlaif_doc() -> &'static BuildDoc {
 fn moonlaif_snap() -> &'static BaseSnapshot {
     static S: OnceLock<Arc<BaseSnapshot>> = OnceLock::new();
     S.get_or_init(|| snapshot_of(moonlaif_doc(), &moonlaif_oracle()["units"]["g4_whatif"]["setup"]))
+}
+
+/// [`moonlaif_snap`] as PoB2 models it.
+fn pob_moonlaif_snap() -> &'static BaseSnapshot {
+    static S: OnceLock<Arc<BaseSnapshot>> = OnceLock::new();
+    S.get_or_init(|| snapshot_with(&pob_engine(), moonlaif_doc(), &moonlaif_oracle()["units"]["g4_whatif"]["setup"]))
 }
 
 /// The BuildDoc of one adversarial Phase 6 build.
@@ -142,7 +157,7 @@ fn reuse_mismatches(r: &WhatifResult) -> Vec<String> {
 
 /// Run every row with `debug_verify`; returns `(rows, oracle diffs, reuse mismatches)`.
 fn run_rows(label: &str, snap: &BaseSnapshot, rows: &[J]) -> (usize, Vec<String>, Vec<String>) {
-    let eng = engine();
+    let eng = pob_engine();
     let (mut diffs, mut mism) = (Vec::new(), Vec::new());
     for row in rows {
         let tag = format!("{label}/{}", row["id"]);
@@ -200,7 +215,8 @@ fn whatif_json(snap: &BaseSnapshot, edits: J, stats: &[&str], fulldps: bool) -> 
 fn empty_overlay_is_exact_zero_and_unknown_stat_errors() {
     let eng = engine();
     let snap = moonlaif_snap();
-    let r = whatif(&eng, snap, &[], &WhatifOptions { scorecard: true, debug_verify: true, ..Default::default() }).expect("empty overlay");
+    let options = WhatifOptions { scorecard: true, debug_verify: true, ..Default::default() };
+    let r = whatif(&eng, snap, &[], &options).expect("empty overlay");
     assert_eq!(r.path, Some(WhatifPath::Base));
     assert_eq!(r.before.len(), 10);
     for (k, d) in &r.delta {
@@ -209,7 +225,8 @@ fn empty_overlay_is_exact_zero_and_unknown_stat_errors() {
     }
     // The empty overlay equals the oracle's base row exactly as the oracle reports it.
     let base = &moonlaif_oracle()["units"]["g4_whatif"]["setup"]["base"];
-    let diffs = compare_row("moonlaif/base", &r, &serde_json::json!({ "stats": base }));
+    let pob_row = whatif(&pob_engine(), pob_moonlaif_snap(), &[], &options).expect("empty overlay as PoB2 models it");
+    let diffs = compare_row("moonlaif/base", &pob_row, &serde_json::json!({ "stats": base }));
     assert!(diffs.is_empty(), "base row vs oracle:\n{}", diffs.join("\n"));
     let sc = r.scorecard.as_ref().expect("scorecard");
     assert_eq!(sc.dimensions.len(), 5);
@@ -251,7 +268,7 @@ fn empty_overlay_is_exact_zero_and_unknown_stat_errors() {
     let mut checked = 0;
     for (label, snap, expected, plain) in [
         ("moonlaif", snap, &moonlaif_oracle()["units"]["g4_sweeps"]["results"]["errors"], 229u32),
-        ("p6_03", &*p6_03, &adv_oracle()["builds"]["p6_03_item_rune_support_upgrades"]["units"]["spark"]["results"]["errors"], 4739u32),
+        ("p6_03", &*p6_03, &adv_oracle()["builds"]["p6_03_item_rune_support_upgrades"]["units"]["spark"]["results"]["errors"], 1826u32),
     ] {
         for (name, edits, stats, fd) in cases(4, plain, 1) {
             let (code, msg) = err_of(whatif_json(snap, edits, &stats, fd));
@@ -286,7 +303,7 @@ fn moonlaif_45_whatifs_match_oracle_and_debug_verify() {
     assert_eq!((rows.len(), alloc.len()), (40, 5));
     rows.extend(alloc.iter().cloned());
     let t = Instant::now();
-    let (n, diffs, mism) = run_rows("moonlaif", moonlaif_snap(), &rows);
+    let (n, diffs, mism) = run_rows("moonlaif", pob_moonlaif_snap(), &rows);
     println!("moonlaif: {n} what-if rows x 10 stats, {} oracle diffs, {} cache.reuse_mismatch [{:.1} s]", diffs.len(), mism.len(), t.elapsed().as_secs_f64());
     assert!(diffs.is_empty(), "oracle diffs:\n{}", diffs.join("\n"));
     assert!(mism.is_empty(), "debug_verify:\n{}", mism.join("\n"));
@@ -306,7 +323,7 @@ fn adversarial_p6_edits_match_oracle_and_debug_verify() {
             if sets.is_empty() {
                 continue;
             }
-            let snap = snapshot_of(&doc, &unit["setup"]);
+            let snap = snapshot_with(&pob_engine(), &doc, &unit["setup"]);
             for (k, rows) in sets {
                 for r in &rows {
                     ops.extend(row_edits(r).iter().map(OverlayEdit::op));
@@ -333,6 +350,11 @@ fn verified(snap: &BaseSnapshot, edits: &[OverlayEdit], scorecard: bool) -> What
     let m = reuse_mismatches(&r);
     assert!(m.is_empty(), "{edits:?} [{:?}]: {}", r.path, m.join("\n"));
     r
+}
+
+/// Enough lost Intelligence to break moonlaif's requirements.
+fn less_intelligence() -> OverlayEdit {
+    OverlayEdit::AddCustomMod { line: "-100 to Intelligence".into() }
 }
 
 /// An allocated attribute node of moonlaif whose choice is Int.
@@ -379,16 +401,15 @@ fn scorecard_and_red_flags_trigger_accurately() {
     for e in ["FireResist", "ColdResist", "LightningResist"] {
         assert!(c.contains(&("resist_uncapped".into(), e.into())), "resist_uncapped {e}: {c:?}");
     }
-    let r = verified(snap, &[OverlayEdit::SetAttributeChoice { node: int_attribute_node(), attr: pob2_calc::model::Attribute::Str }], true);
+    let r = verified(snap, &[less_intelligence()], true);
     assert!(codes(&r).contains(&("attribute_unmet".into(), "Int".into())), "attribute_unmet Int: {:?}", codes(&r));
-    let r = verified(snap, &[OverlayEdit::ReplaceItem { slot: "Amulet".into(), raw: "Rarity: NORMAL\nSolar Amulet".into() }], true);
+    let r = verified(snap, &[OverlayEdit::AddCustomMod { line: "-100 to Dexterity".into() }], true);
     assert!(codes(&r).contains(&("attribute_unmet".into(), "Dex".into())), "attribute_unmet Dex: {:?}", codes(&r));
-    // Moonlaif keeps 147 Spirit unreserved on a plain Rattling Sceptre (Spirit 368, oracle base 451),
-    // so the break needs the spirit-less Ashen Staff (42 unreserved) plus a reservation-efficiency
-    // loss: SpiritUnreserved = -9.
+    // The spirit-less staff alone leaves some Spirit unreserved, so the break also needs a
+    // reservation-efficiency loss.
     let edits = [
         OverlayEdit::ReplaceItem { slot: "Weapon 1".into(), raw: "Rarity: NORMAL\nAshen Staff".into() },
-        OverlayEdit::AddCustomMod { line: "25% reduced Spirit Reservation Efficiency of Skills".into() },
+        OverlayEdit::AddCustomMod { line: "60% reduced Spirit Reservation Efficiency of Skills".into() },
     ];
     let r = verified(snap, &edits, true);
     let sp = r.red_flags.iter().find(|f| f.code == "spirit_over_reserved");
@@ -440,7 +461,7 @@ fn red2_b3_b4_w4_and_bifurcate_crit_regressions() {
     let no_sc = whatif(
         &eng,
         snap,
-        &[OverlayEdit::SetAttributeChoice { node: int_attribute_node(), attr: pob2_calc::model::Attribute::Str }],
+        &[less_intelligence()],
         &WhatifOptions { stats: vec!["Life".into(), "Int".into()], scorecard: false, debug_verify: true, ..Default::default() },
     )
     .expect("whatif");
