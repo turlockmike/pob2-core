@@ -9,10 +9,15 @@
 //! the skill set whose facts feed the second env's `perform`; the skills are then resolved again
 //! over the final player ModDB and the main skill runs through [`crate::offence::offence`].
 
+mod env_delta;
+mod fulldps_analysis;
 mod fulldps_pass;
 mod minion_buffs;
+mod offdef_analysis;
 mod pass1;
 mod pass2;
+mod replay;
+mod traced;
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
@@ -38,10 +43,14 @@ use crate::snapshot::TreeEdit;
 use crate::skills::{main_group_weapon_set, resolve_skills, resolve_skills_scoped, resolve_skills_scoped_with_bounds, resolve_skills_sweep, ActiveSkill, CachedActiveSkill, GemRequirementRow, GrantedAttrBounds, SkillContext, SkillOptions, SkillScope, SkillSet};
 use crate::tree::TreeInput;
 
+pub(crate) use env_delta::*;
+pub(crate) use fulldps_analysis::*;
 pub(crate) use fulldps_pass::*;
 pub use minion_buffs::*;
+pub(crate) use offdef_analysis::*;
 pub(crate) use pass1::*;
 pub(crate) use pass2::*;
+pub(crate) use replay::*;
 
 /// Per-evaluation inputs of the Phase 2 pipeline.
 #[derive(Debug, Clone, Default)]

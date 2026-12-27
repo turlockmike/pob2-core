@@ -928,7 +928,7 @@ impl BaseSnapshot {
                 (false, false)
             };
 
-            let gopts = FullDpsGroupEnvOpts {
+            let gopts = ReplayOpts {
                 plan,
                 init_cache: Some(&self.sets[ws_idx].init_cache),
                 equip_reused,

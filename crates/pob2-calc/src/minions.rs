@@ -1411,6 +1411,16 @@ pub(crate) struct CachedMinionBase {
     pub off_reads_pools: bool,
 }
 
+impl CachedMinionBase {
+    /// Record whether offence reads the pools, for this base and its alternate.
+    pub(crate) fn set_off_reads_pools(&mut self, reads: bool) {
+        self.off_reads_pools = reads;
+        if let Some(alt) = &mut self.alt_without_baked {
+            alt.off_reads_pools = reads;
+        }
+    }
+}
+
 /// `true` when an inner mod wrapped by a player `MinionModifier` does NOT reference minion pool
 /// stats/conditions (so skipping `life_mana_spirit` in [`install_fast_minion_ex`] is sound).
 pub(crate) fn minion_inner_mod_pool_skip_safe(inner: &Mod) -> bool {

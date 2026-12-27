@@ -46,7 +46,7 @@ use crate::fulldps::{finish_pass, merge_passes, pass_options, selected, selected
 use crate::gem::SkillCatalog;
 use crate::perform::{build_init_env_cache, build_plain_jewel_init_cache, InitEnvCache, MainSkillFacts, OffDefPlan, Output, PlainJewelInitCache};
 use crate::phase1::{node_input, tree_input, BuildOptions, TreeData};
-use crate::phase2::{analyze_fulldps_group, build_fulldps_group_env, build_fulldps_p1_overlay_p2, build_sweep_p2_cache_for_level, eval_fulldps_pass_on_env, eval_weapon_set, run_pass1, run_pass1_cached, run_pass1_effects_only, run_pass1_forced_attrs, run_pass1_shared, run_pass1_shared_cached, run_pass1_shared_traced_full, run_pass1_shared_traced_overlay, run_pass1_traced, run_pass1_traced_pools, run_pass1_traced_pools_out, run_pass2_offdef_traced, run_pass2_sweep, run_pass2_with_pass1, run_phase2, CachedPass1StageA, FullDpsGroupEnvOpts, FullDpsGroupMember, FullDpsP1OverlayP2, FullDpsPassFast, FullDpsPerformGroup, OffDefAnalysis, Pass1AttrGuard, Pass1Output, Pass2Skills, Phase2Evaluation, Phase2Options, SharedPass1, SweepOutputs, SweepPass2Cache, SweepRunOpts};
+use crate::phase2::{analyze_fulldps_group, build_fulldps_group_env, build_fulldps_p1_overlay_p2, build_sweep_p2_cache_for_level, eval_fulldps_pass_on_env, eval_weapon_set, run_pass1, run_pass1_cached, run_pass1_effects_only, run_pass1_forced_attrs, run_pass1_shared, run_pass1_shared_cached, run_pass1_shared_traced_full, run_pass1_shared_traced_overlay, run_pass1_traced, run_pass1_traced_pools, run_pass1_traced_pools_out, run_pass2_offdef_traced, run_pass2_sweep, run_pass2_with_pass1, run_phase2, CachedPass1StageA, FullDpsGroupMember, FullDpsP1OverlayP2, FullDpsPassFast, FullDpsPerformGroup, OffDefAnalysis, Pass1AttrGuard, Pass1Output, Pass2Skills, Phase2Evaluation, Phase2Options, ReplayOpts, SharedPass1, SweepOutputs, SweepPass2Cache, SweepRunOpts};
 use crate::tree::{NodeInput, NodeKind, TreeInput};
 
 use delta::DeltaCtx;
@@ -618,26 +618,16 @@ impl BaseSnapshot {
             let verify = |plan: &OffDefPlan, cache: Option<&SweepPass2Cache>, use_fast_minion: bool, offence_only: bool| -> (bool, bool) {
                 let run_check = |skip_perform: bool, skip_pre_def: bool, pure_add: Option<&[&NodeInput]>| -> (bool, bool) {
                     let ropts = SweepRunOpts {
+                        replay: ReplayOpts { pure_add_nodes: pure_add, skip_perform, skip_pre_def, ..ReplayOpts::on_base(plan, &sets[ws_idx].init_cache, cache) },
                         skip_minion_defence: true,
-                        plan,
                         attr_base,
                         run_poff: true,
                         run_minion: has_minion,
-                        init_cache: Some(&sets[ws_idx].init_cache),
-                        equip_reused: true,
-                        jewel_init: None,
-                        pure_add_nodes: pure_add,
-                        node_patch: None,
-                        skip_perform,
-                        skip_pre_def,
-                        run_wither: false,
-                        run_exposure: false,
                         reuse_skills: cache.is_some(),
                         reuse_ailments: cache.is_some(),
                         use_fast_minion,
                         fast_minion_skip_pools: use_fast_minion,
                         fast_minion_skip_asm: use_fast_minion,
-                        p2_cache: cache,
                         base_offence: &main_no_ehp_eval.offence.output,
                         base_minion: main_no_ehp_eval.minion.as_ref().map(|m| &m.output),
                     };
