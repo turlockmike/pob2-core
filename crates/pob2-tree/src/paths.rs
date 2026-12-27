@@ -368,11 +368,6 @@ fn unlocked(g: &TreeGraph, alloc: &[bool], idx: u32) -> bool {
 /// radius (own, or a From Nothing keystone's) holds the node, and allocated keystones named by an
 /// ascendancy `AllocateFromNodeRadius` record. Class starts, sockets and ascendancy nodes are never
 /// affected.
-pub fn leap_providers(g: &TreeGraph, st: &PathState) -> BTreeMap<u32, Vec<u32>> {
-    leap_providers_in(g, st, &st.alloc)
-}
-
-/// [`leap_providers`] against the allocation `alloc` (the pruned state of a rebuild round).
 fn leap_providers_in(g: &TreeGraph, st: &PathState, alloc: &[bool]) -> BTreeMap<u32, Vec<u32>> {
     let mut out: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     let eligible = |i: u32| {

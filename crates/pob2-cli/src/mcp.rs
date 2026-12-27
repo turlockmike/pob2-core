@@ -842,12 +842,6 @@ fn get_prompt(name: &str, arguments: &Value) -> Result<Value, (i32, String)> {
     }
 }
 
-/// Handle one JSON-RPC 2.0 MCP message. Returns `None` for notifications (no response sent).
-pub fn handle_message(engine: &Engine, raw_line: &str) -> Option<Value> {
-    let cache = BuildCache::default();
-    handle_message_with_cache(engine, &cache, raw_line)
-}
-
 fn handle_message_with_cache(engine: &Engine, cache: &BuildCache, raw_line: &str) -> Option<Value> {
     let trimmed = raw_line.trim();
     if trimmed.is_empty() {

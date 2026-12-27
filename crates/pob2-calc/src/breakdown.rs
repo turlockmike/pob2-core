@@ -154,11 +154,6 @@ impl BreakdownBuckets {
     pub fn more_value(&self) -> Option<f64> {
         Self::num(&self.more)
     }
-
-    /// `override` as a number.
-    pub fn override_value(&self) -> Option<f64> {
-        Self::num(&self.override_val)
-    }
 }
 
 /// One named formula input (SDK `BreakdownInput`).

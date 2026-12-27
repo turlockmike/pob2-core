@@ -218,22 +218,6 @@ pub(crate) fn build_indexes(
     ix
 }
 
-/// Compile a full `pob2_data::Pack` directly from a live PoE2 install (zero PoB2 files required).
-pub fn build_pack_from_client(
-    poe2_dir: &Path,
-    schema_path: &Path,
-    uniques_catalog_path: Option<&Path>,
-    semantics_path: Option<&Path>,
-) -> Result<BuildPackOutput, String> {
-    build_pack_from_client_with_overlays(
-        poe2_dir,
-        schema_path,
-        uniques_catalog_path,
-        semantics_path,
-        &[],
-    )
-}
-
 /// Compile a full `pob2_data::Pack` directly from a live PoE2 install plus an optional standalone
 /// unique roll catalog (`pob2-uniques/1`) and repeatable custom JSON overlays (`pob2-overlay/1`).
 pub fn build_pack_from_client_with_overlays(

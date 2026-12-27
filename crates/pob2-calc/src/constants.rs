@@ -492,12 +492,6 @@ impl GameData {
         Ok(self)
     }
 
-    /// Attach binary `postcard` config template rules (`P2CR`) to the schema.
-    pub fn with_config_rules_postcard(mut self, bytes: &[u8]) -> Result<GameData, String> {
-        self.config = std::mem::take(&mut self.config).with_rules_postcard(bytes)?;
-        Ok(self)
-    }
-
     /// Attach config template rules from either binary `postcard` (`P2CR`) or JSON bytes.
     pub fn with_config_rules_bytes(mut self, bytes: &[u8]) -> Result<GameData, String> {
         self.config = std::mem::take(&mut self.config).with_rules_bytes(bytes)?;

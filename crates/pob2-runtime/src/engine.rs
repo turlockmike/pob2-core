@@ -432,15 +432,7 @@ impl Engine {
         }
     }
 
-    /// Handle one typed request: `(response, shutdown_requested)`.
-    pub fn handle_request(&self, req: &RpcRequest, transport: &str) -> (Value, bool) {
-        let ctx = CallCtx::detached();
-        let out = self.handle_request_in(req, transport, &ctx);
-        self.publish(&ctx);
-        out
-    }
-
-    /// [`Engine::handle_request`] on a request context (its token and notification queue).
+    /// Handle one typed request: `(response, shutdown_requested)`, on a request context (its token and notification queue).
     pub fn handle_request_in(&self, req: &RpcRequest, transport: &str, ctx: &CallCtx) -> (Value, bool) {
         let t0 = Timer::now();
         let result = self.dispatch(req, transport, ctx);

@@ -327,10 +327,6 @@ pub struct FastEvalResult {
 }
 
 impl FastEvalResult {
-    /// `true` when nothing was re-evaluated.
-    pub fn fully_reused(&self) -> bool {
-        self.main_reused && self.passes_reused == self.passes_total
-    }
 }
 
 /// What an edit changes in one weapon set's tree input.

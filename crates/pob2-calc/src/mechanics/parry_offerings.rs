@@ -17,9 +17,6 @@ use pob2_mods::{ListPayload, ModValue};
 
 use super::supports::{acknowledged, NativeStat};
 
-/// PoB2 skill data key the Parry stat map stores its base magnitude in.
-pub const PARRY_MAGNITUDE_KEY: &str = "parryDebuffBaseMagnitude";
-
 /// A minion modifier granted as a Buff by the skill.
 pub fn minion_buff(inner: Mod) -> Mod {
     super::supports::minion_modifier(inner)

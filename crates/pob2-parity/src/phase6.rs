@@ -37,7 +37,7 @@
 //! - `phase6.coverage` (one entry per unit): import errors, op errors, oracle failures, input
 //!   sha256, fork commit.
 //!
-//! The Rust side is one canonical JSON document per unit ([`unit_facts`]: the outputs of every op,
+//! The Rust side is one canonical JSON document per unit ([`unit_facts_with`]: the outputs of every op,
 //! op id → facts) plus the RPC facts. The determinism check ([`determinism`]) hashes the bounded
 //! ops of every unit (every op but the full-tree Node Power sweeps, which the comparison pass runs
 //! once) and the RPC facts over 2 serial + N concurrent runs, and compares moonlaif's `g4_sweeps`
@@ -797,11 +797,6 @@ fn unit_facts_with(calc: &CalcData, pack: &Pack, u: &Unit, threads: usize, keep:
 pub fn all_facts(calc: &CalcData, pack: &Pack, units: &[Unit], threads: usize, keep: &dyn Fn(&Unit, &Value) -> bool) -> Vec<Value> {
     let mut snaps = BTreeMap::new();
     units.iter().map(|u| unit_facts_with(calc, pack, u, threads, &|op| keep(u, op), &mut snaps)).collect()
-}
-
-/// Canonical facts of one unit, every op.
-pub fn unit_facts(calc: &CalcData, pack: &Pack, u: &Unit, threads: usize) -> Value {
-    unit_facts_with(calc, pack, u, threads, &|_| true, &mut BTreeMap::new())
 }
 
 // ---------------------------------------------------------------------------

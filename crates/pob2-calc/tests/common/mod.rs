@@ -289,16 +289,6 @@ pub fn adversarial_variants() -> Vec<(String, String)> {
     out
 }
 
-/// Oracle `moddb` aggregate rows of a probe: `(kind, stat) → value`.
-pub fn oracle_moddb(probe: &J) -> BTreeMap<(String, String), J> {
-    let mut m = BTreeMap::new();
-    for r in probe["moddb"].as_array().into_iter().flatten() {
-        let k = (r["kind"].as_str().unwrap_or("").to_string(), r["stat"].as_str().unwrap_or("").to_string());
-        m.insert(k, r.get("value").cloned().unwrap_or(J::Null));
-    }
-    m
-}
-
 /// Empty query config (the oracle's `cfg = nil`).
 pub fn q() -> QueryConfig<'static> {
     QueryConfig::new()

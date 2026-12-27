@@ -12,8 +12,6 @@ use pob2_sdk::{ErrorCode, ErrorObject, PackInfo};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_PACK_NAME: &str = "poe2-1_0.pack";
-
 /// One searched location.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Searched {

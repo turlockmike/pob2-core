@@ -280,12 +280,8 @@ pub fn parse_item(game: &GameData, parser: &ModParser, item: &Item, character_le
 }
 
 impl ParsedItem {
-    /// `GetActiveModListForSlotNum` base list: bonded lines (per state) prepended.
-    pub fn active_base_list(&self, can_use_bonded: bool) -> Vec<Mod> {
-        self.active_base_iter(can_use_bonded).cloned().collect()
-    }
 
-    /// `active_base_list` by reference (no copies).
+    /// `GetActiveModListForSlotNum` base list: bonded lines (per state) prepended.
     pub fn active_base_iter(&self, can_use_bonded: bool) -> impl Iterator<Item = &Mod> + '_ {
         let state = if can_use_bonded {
             BondedState::All

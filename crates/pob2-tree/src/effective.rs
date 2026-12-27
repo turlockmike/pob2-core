@@ -5,7 +5,7 @@
 //! returns a new `Allocation` instead of mutating. The effective mod lists are a port of PoB2
 //! `calcs.buildModListForNode` / `buildModListForNodeList` ([`crate::modlist`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use pob2_data::model::node_flags;
@@ -904,11 +904,6 @@ impl EffectiveTree {
     /// Diagnostics of codes in `codes`.
     pub fn diagnostics_of(&self, code: &str) -> Vec<&Diagnostic> {
         self.diagnostics.iter().filter(|d| d.code == code).collect()
-    }
-
-    /// Active node hashes.
-    pub fn active_hashes(&self) -> BTreeSet<u32> {
-        self.active.keys().map(|&i| self.ctx.graph.hash(i)).collect()
     }
 }
 

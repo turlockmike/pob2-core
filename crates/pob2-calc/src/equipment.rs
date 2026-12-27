@@ -156,29 +156,6 @@ pub fn slot_weapon_set(slot: &str) -> Option<u8> {
     }
 }
 
-/// `validate_slot(item, slot)`: the item's base may be equipped in the slot.
-#[allow(clippy::result_large_err)]
-pub fn validate_slot(game: &GameData, item: &Item, slot: &str) -> Result<(), Diagnostic> {
-    let bad = |m: String| Diagnostic::error("item.slot_invalid", CAP05, slot, m);
-    let Some(base) = game.base(&item.base_name) else { return Err(bad(format!("unknown base {:?}", item.base_name))) };
-    let t = base.item_type.as_str();
-    let core = slot.trim_end_matches(" Swap");
-    let ok = match core {
-        "Weapon 1" => base.weapon.is_some() || matches!(t, "Wand" | "Sceptre" | "Staff"),
-        "Weapon 2" => base.weapon.is_some() || matches!(t, "Wand" | "Sceptre" | "Staff" | "Focus" | "Quiver") || crate::item::is_shield_type(t),
-        "Ring 1" | "Ring 2" | "Ring 3" => t == "Ring",
-        "Flask 1" | "Flask 2" => t == "Flask",
-        "Charm 1" | "Charm 2" | "Charm 3" => t == "Charm",
-        s if s.starts_with("Jewel") => t == "Jewel",
-        s => s == t,
-    };
-    if ok {
-        Ok(())
-    } else {
-        Err(bad(format!("{} ({t}) cannot be equipped in {slot}", item.display_name())))
-    }
-}
-
 /// Mod copy with a new source label (`modLib.setSource`).
 fn with_source(m: &Mod, source: &str) -> Mod {
     let mut m = m.clone();

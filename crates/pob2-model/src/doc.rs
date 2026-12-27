@@ -58,9 +58,6 @@ impl Res {
             Res::Unresolved
         }
     }
-    pub fn is_resolved(self) -> bool {
-        self == Res::Resolved
-    }
 }
 
 /// Unrecognised or not-yet-typed XML attributes kept for export (name → value).

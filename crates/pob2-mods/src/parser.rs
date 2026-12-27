@@ -218,12 +218,6 @@ impl ModParser {
         Ok(ModParser { rules: RuleSet::from_json(bytes)?, cache: RwLock::new(HashMap::new()), poe2_extensions: false })
     }
 
-    /// Build a parser from in-memory binary `postcard` rule bytes produced by
-    /// [`RuleSet::to_postcard`] (no filesystem access).
-    pub fn from_rules_postcard(bytes: &[u8]) -> Result<ModParser, RulesError> {
-        Ok(ModParser { rules: RuleSet::from_postcard(bytes)?, cache: RwLock::new(HashMap::new()), poe2_extensions: false })
-    }
-
     /// Build a parser from in-memory binary `postcard` (`P2PR`) or JSON `parser-rules.json` bytes.
     pub fn from_rules_bytes(bytes: &[u8]) -> Result<ModParser, RulesError> {
         Ok(ModParser { rules: RuleSet::from_bytes(bytes)?, cache: RwLock::new(HashMap::new()), poe2_extensions: false })
@@ -235,11 +229,6 @@ impl ModParser {
         self.poe2_extensions = enabled;
         self.cache.write().expect("parse cache poisoned").clear();
         self
-    }
-
-    /// Whether PoE2 native extension fallback rules are active.
-    pub fn poe2_extensions_enabled(&self) -> bool {
-        self.poe2_extensions
     }
 
     /// The loaded rule tables.
@@ -901,11 +890,6 @@ impl ModParser {
         let r = Arc::new(self.parse_uncached(line));
         let mut w = self.cache.write().expect("parse cache poisoned");
         Arc::clone(w.entry(line.to_string()).or_insert(r))
-    }
-
-    /// Number of cached lines.
-    pub fn cache_len(&self) -> usize {
-        self.cache.read().expect("parse cache poisoned").len()
     }
 
     /// Parse an item/rune/jewel/tree text block (CAP-03 §7, §8): GGG markup is stripped,

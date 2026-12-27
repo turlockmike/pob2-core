@@ -20,7 +20,6 @@
 //! pack checks magic, schema, bounds and the section-table hash (cheap); [`verify_bodies`]
 //! re-hashes every section body (`--verify`, not on the hot path).
 
-use crate::diag::Diagnostic;
 use crate::sym::SymbolTable;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -105,9 +104,6 @@ pub struct PackError {
 impl PackError {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         PackError { code, message: message.into() }
-    }
-    pub fn to_diagnostic(&self, subject: &str) -> Diagnostic {
-        Diagnostic::error(self.code, "CAP-01", subject, self.message.clone())
     }
 }
 

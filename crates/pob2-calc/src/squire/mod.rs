@@ -27,15 +27,13 @@ pub const SQUIRE_MINION_ID: &str = "SquireCompanion";
 pub const SQUIRE_MINION_NAME: &str = "Summon Squire";
 /// Slot prefix used by `OverlayEdit::ReplaceItem` / `ReplaceRune` for Squire gear slots.
 pub const SQUIRE_SLOT_PREFIX: &str = "Squire:";
-/// Canonical 5 equipment slots of a Squire companion.
-pub const SQUIRE_SLOTS: [&str; 6] = ["Weapon 1", "Weapon 2", "Body Armour", "Helmet", "Gloves", "Boots"];
 
 /// `true` when `effect_id` is a `Summon Squire` granted effect.
 pub fn is_squire_skill_id(effect_id: &str) -> bool {
     effect_id.eq_ignore_ascii_case(SQUIRE_SKILL_ID) || effect_id.eq_ignore_ascii_case("SummonSquirePlayer")
 }
 
-/// Strip `"Squire:"` prefix and canonicalize to one of [`SQUIRE_SLOTS`], if applicable.
+/// Strip `"Squire:"` prefix and canonicalize to the item set slot.
 pub fn strip_squire_slot(slot: &str) -> Option<&'static str> {
     let trimmed = slot.trim();
     if trimmed.len() < SQUIRE_SLOT_PREFIX.len() || !trimmed[..SQUIRE_SLOT_PREFIX.len()].eq_ignore_ascii_case(SQUIRE_SLOT_PREFIX) {
@@ -45,7 +43,7 @@ pub fn strip_squire_slot(slot: &str) -> Option<&'static str> {
     canonical_squire_slot(rest)
 }
 
-/// Map a bare slot name (or alias) to one of [`SQUIRE_SLOTS`].
+/// Map a bare slot name (or alias) to the item set slot.
 pub fn canonical_squire_slot(name: &str) -> Option<&'static str> {
     match name.trim().to_ascii_lowercase().as_str() {
         "weapon 1" | "weapon" => Some("Weapon 1"),

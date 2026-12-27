@@ -663,11 +663,6 @@ impl TreeGraph {
         &self.bfs_rank
     }
 
-    /// Total number of [`TreeGraph::dist_links`] entries.
-    pub fn dist_link_count(&self) -> usize {
-        self.dist_adj.len()
-    }
-
     /// Nodes with `unlockConstraint` nodes, in ascending hash order.
     pub fn locked_nodes(&self) -> &[u32] {
         &self.locked
@@ -685,11 +680,6 @@ impl TreeGraph {
             0 => None,
             a => Some(self.ascendancies[a as usize].as_str()),
         }
-    }
-
-    /// Ascendancy index of a name (0 when unknown / main tree).
-    pub fn ascendancy_index(&self, name: &str) -> u16 {
-        self.ascendancies.iter().position(|a| a == name).map(|i| i as u16).unwrap_or(0)
     }
 
     /// Nodes within radius ring `radius` (0-based `data.jewelRadius` index) of a socket or keystone.
@@ -727,11 +717,6 @@ impl TreeGraph {
                     && (self.ascendancies[n.asc as usize] == asc || n.options.iter().any(|o| o.class_name.as_deref() == Some(asc)))
             })
             .map(|i| i as u32)
-    }
-
-    /// Legion node by id (`<type>_keystone_<n>`, `abyss_small_tribute`, ...).
-    pub fn legion_node(&self, id: &str) -> Option<&LegionNode> {
-        self.legion.iter().find(|l| l.id == id)
     }
 }
 

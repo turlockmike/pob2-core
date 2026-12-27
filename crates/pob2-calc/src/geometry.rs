@@ -78,16 +78,6 @@ impl TargetScenario {
         }
     }
 
-    /// Parse canonical CLI / RPC scenario string (`single-boss` | `boss-adds` | `pack-clear`).
-    pub fn parse_name(s: &str) -> Option<Self> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "single-boss" | "single_boss" | "boss" => Some(Self::single_boss()),
-            "boss-adds" | "boss_adds" | "boss_plus_adds" => Some(Self::boss_plus_adds()),
-            "pack-clear" | "pack_clear" | "pack" | "mapping" => Some(Self::pack_clear(12)),
-            _ => None,
-        }
-    }
-
     pub fn kills_per_sec(self) -> f64 {
         match self {
             Self::SingleBoss { kills_per_sec, .. }

@@ -454,7 +454,7 @@ pub(crate) struct Resource {
 
 /// The defence conversion table of `calcs.defence` (Armour, Evasion, ES, Life, Mana, Ward):
 /// conversion rates capped at 100 % in total, per-slot item bases, then the conversion / gain-as
-/// transfers between resources. [`primary_defences`] turns it into outputs; breakdown mode reads
+/// transfers between resources. [`primary_defences_core`] turns it into outputs; breakdown mode reads
 /// it to explain a defence pool.
 pub(crate) fn defence_resources(env: &Env<'_>, double_body: bool, es_to_ward: bool) -> [Resource; 6] {
     defence_resources_scoped(env, double_body, es_to_ward, true, None)
@@ -584,12 +584,6 @@ fn defence_resources_scoped(env: &Env<'_>, double_body: bool, es_to_ward: bool, 
 
 /// `calcs.defence` "primary defences": per-slot bases, global bases, the conversion / gain-as
 /// table across Armour, Evasion, ES, Life, Mana and Ward, then `max(round(x), 0)` per output.
-pub fn primary_defences(env: &mut Env<'_>) {
-    primary_defences_core(env, [true, true, true]);
-    evade_and_deflect(env);
-}
-
-/// [`primary_defences`] without [`evade_and_deflect`] and scoped to `pools`.
 pub(crate) fn primary_defences_core(env: &mut Env<'_>, pools: [bool; 3]) {
     let _ = primary_defences_core_with_armour(env, pools, None, false, false);
 }
