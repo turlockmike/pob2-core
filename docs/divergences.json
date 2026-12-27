@@ -16,12 +16,11 @@
         ],
         "applies_when": "player.Ward > 0 and Ward is not bypassed"
       },
-      "justification": "PoB2 numberOfHitsToDie zeroes Ward for the accelerated multi-hit passes (DamageIn.cycles > 1), the PoE1 'Ward breaks on hit' rule. PoE2 0.5 Runic Ward sits below the last point of Life and never breaks on hit, so it stays a damage-absorbing pool in every pass.",
+      "justification": "PoB2 numberOfHitsToDie zeroes Ward for the accelerated multi-hit passes (DamageIn.cycles > 1), the PoE1 'Ward breaks on hit' rule. Runic Ward sits below the last point of Life and never breaks on hit, so it stays a damage-absorbing pool in every pass.",
       "evidence": {
-        "fork": "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua numberOfHitsToDie: `if DamageIn.cycles > 1 then ward = 0`",
-        "rust": "crates/pob2-calc/src/ehp.rs number_of_hits_to_die (zeroing removed)",
-        "rust_test": "crates/pob2-calc/src/ehp.rs tests::runic_ward_persists_through_accelerated_multi_hit_passes",
-        "analysis": "docs/POE2-BEYOND-POB-AUDIT.md §5 item 4"
+        "fork": "src/Modules/CalcDefence.lua numberOfHitsToDie: `if DamageIn.cycles > 1 then ward = 0`",
+        "rust": "crates/pob2-calc/src/ehp/recovery.rs (zeroing removed)",
+        "rust_test": "crates/pob2-calc/src/ehp/tests.rs runic_ward_persists_through_accelerated_multi_hit_passes"
       },
       "allowed": "skip (Rust is right; compare only builds with Ward = 0 against the oracle)",
       "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (no build has Ward > 0); continuous 5%/s Runic Ward regen is Phase 10",
@@ -41,15 +40,15 @@
         ],
         "applies_when": "the main skill is Shield Charge or Rake (stat base_additional_damage_from_distance_+%_final)"
       },
-      "justification": "PoE2 0.5.5 Shield Charge and Rake deal 'up to 100% more damage based on distance travelled'. PoB2 has no statMap entry for base_additional_damage_from_distance_+%_final, so the bonus is dropped. Rust maps it to Damage MORE <value>, assuming the full charge distance.",
+      "justification": "Shield Charge and Rake deal 'up to 100% more damage based on distance travelled'. PoB2 has no statMap entry for base_additional_damage_from_distance_+%_final, so the bonus is dropped. Rust maps it to Damage MORE <value>, assuming the full charge distance.",
       "evidence": {
-        "fork": "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua ShieldChargePlayer: stat present in constantStats, absent from statMap and SkillStatMap.lua",
+        "fork": "src/Data/Skills/act_str.lua ShieldChargePlayer: stat present in constantStats, absent from statMap and SkillStatMap.lua",
         "rust": "crates/pob2-calc/src/mechanics/supports.rs NATIVE_STATS (wired in gem.rs translate_stats)",
         "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs shield_charge_distance_bonus_is_100_percent_more_damage",
         "analysis": "Phase 11 Track 2 batch 1"
       },
       "allowed": "skip (Rust is right; compare Shield Charge / Rake damage only with the distance bonus divided out)",
-      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (all Phase 0..6 parity gates green on rust-rewrite)",
+      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures",
       "introduced_in": "phase11-mechanics-batch1",
       "review_by": "next pack refresh"
     },
@@ -65,15 +64,15 @@
         ],
         "applies_when": "a socket group contains Mark for Death II, Uruk's Smelting, Ratha's Assault, Combo Finisher I/II, Profanity I/II, Cadence, Volt, Alignment I/II/III, Tectonic Slams, Fist of Kalguur or Cirel's Cultivation"
       },
-      "justification": "These 0.5.5 gems carry stats PoB2 leaves unmapped, so in PoB2 they have zero effect. Rust maps each to its 0.5.5 effect: Mark for Death II gets tier I's armour-break flag; Uruk's adds ArmourBreakPerHit MORE 70; Ratha's adds CrossbowBoltCount +3; Combo Finisher adds Damage MORE on the finisher; Profanity adds ChaosDamage MORE gated on the corpse-consumed config; Cadence adds Speed MORE 8 x 6 stacks; Volt adds DamageGainAsLightning 10 x 3; Alignment adds projectile Damage MORE or ProjectileCount; Tectonic Slams adds Speed MORE -15 (its Aftershocks: beyond_pob.multi_instance_supports); Fist of Kalguur adds DamageGainAsPhysical 20; Cirel's adds Damage MORE per TotemsSummoned (max 5). Stack-, charge- and direction-dependent gems assume the sustained or optimal state.",
+      "justification": "These gems carry stats PoB2 leaves unmapped, so in PoB2 they have zero effect. Rust maps each to the effect in its gem text: Mark for Death II gets tier I's armour-break flag; Uruk's adds ArmourBreakPerHit MORE 70; Ratha's adds CrossbowBoltCount +3; Combo Finisher adds Damage MORE on the finisher; Profanity adds ChaosDamage MORE gated on the corpse-consumed config; Cadence adds Speed MORE 8 x 6 stacks; Volt adds DamageGainAsLightning 10 x 3; Alignment adds projectile Damage MORE or ProjectileCount; Tectonic Slams adds Speed MORE -15 (its Aftershocks: beyond_pob.multi_instance_supports); Fist of Kalguur adds DamageGainAsPhysical 20; Cirel's adds Damage MORE per TotemsSummoned (max 5). Stack-, charge- and direction-dependent gems assume the sustained or optimal state.",
       "evidence": {
-        "fork": "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_*.lua: stats present in constantStats, absent from statMap and SkillStatMap.lua",
+        "fork": "src/Data/Skills/sup_*.lua: stats present in constantStats, absent from statMap and SkillStatMap.lua",
         "rust": "crates/pob2-calc/src/mechanics/supports.rs NATIVE_STATS",
         "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (uruks_smelting_breaks_70_percent_more_armour, combo_finisher_and_cadence_have_a_nonzero_effect, mark_for_death_two_at_least_matches_tier_one); src/mechanics/supports.rs tests",
         "analysis": "Phase 11 Track 2 batch 1"
       },
       "allowed": "skip (Rust is right; compare these groups against the oracle only with the support removed)",
-      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (all Phase 0..6 parity gates green on rust-rewrite)",
+      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures",
       "introduced_in": "phase11-mechanics-batch1",
       "review_by": "next pack refresh"
     },
@@ -91,15 +90,15 @@
         ],
         "applies_when": "the main skill is Incinerate and the configured stage exceeds Multiplier:IncinerateMaxStages"
       },
-      "justification": "In the 0.5.5 Fuel rework Incinerate's maximum stage is set by the gem (incinerate_maximum_stages). PoB2 still stretches the channel by the configured stage. Rust caps the stage at the gem maximum. Pre-0.5.5 data without the stat keeps the configured stage, so the legacy stage tests stay green.",
+      "justification": "Incinerate's maximum stage is set by the gem (incinerate_maximum_stages). PoB2 still stretches the channel by the configured stage. Rust caps the stage at the gem maximum.",
       "evidence": {
-        "fork": "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua IncineratePlayer.preDamageFunc",
+        "fork": "src/Data/Skills/act_int.lua IncineratePlayer.preDamageFunc",
         "rust": "crates/pob2-calc/src/hooks/channeling.rs incinerate_pre_damage / incinerate_stage",
         "rust_test": "crates/pob2-calc/src/hooks/channeling.rs tests::incinerate_stage_is_capped_by_the_fuel_rework_max",
         "analysis": "Phase 11 Track 2 batch 1"
       },
       "allowed": "skip (Rust is right)",
-      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (all Phase 0..6 parity gates green on rust-rewrite)",
+      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures",
       "introduced_in": "phase11-mechanics-batch1",
       "review_by": "next pack refresh"
     },
@@ -113,12 +112,12 @@
         "metrics": [
           "*"
         ],
-        "applies_when": "a build carries a line only the PoE2 0.5.5 parser extensions parse whose mod is gated on Condition:EnemyBleeding/EnemyIsBleeding/EnemyIgnited/EnemyIsIgnited/EnemyShocked/EnemyIsShocked/EnemyArmourFullyBroken/ArchonBuff/BannerActive/Parrying/EnemyParried/InvocationSpell or scaled by Multiplier:UndeadMinion/MissingManaPercent/MissingUnreservedLifePercent/Volatility"
+        "applies_when": "a build carries a line only the PoE2 parser extensions parse whose mod is gated on Condition:EnemyBleeding/EnemyIsBleeding/EnemyIgnited/EnemyIsIgnited/EnemyShocked/EnemyIsShocked/EnemyArmourFullyBroken/ArchonBuff/BannerActive/Parrying/EnemyParried/InvocationSpell or scaled by Multiplier:UndeadMinion/MissingManaPercent/MissingUnreservedLifePercent/Volatility"
       },
       "justification": "PoB2 never sets these vars, so the mods carrying them are dead in PoB2. Rust aliases each condition to the state PoB2 already models (enemy Bleeding/Ignited/Shocked/ArmourFullyBroken, BannerPlanted; Parrying <- ParriedRecently; EnemyParried <- ParryActive, PoB2's 'Enemy has Parry Debuff') via lazy ActorCondition-gated flags, derives MissingManaPercent from 'Current Mana %' and MissingUnreservedLifePercent from Low Life (65%), and reads PoE2-native config vars conditionArchonBuff, conditionInvocationSpell, multiplierVolatility, multiplierUndeadMinion, multiplierMissingUnreservedLifePercent.",
       "evidence": {
-        "fork": "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua and CalcSetup.lua: no option or code sets these vars",
-        "rust": "crates/pob2-calc/src/mechanics/conditions.rs (alias_mods, config_mods); perform.rs init_env",
+        "fork": "src/Modules/ConfigOptions.lua and CalcSetup.lua: no option or code sets these vars",
+        "rust": "crates/pob2-calc/src/mechanics/conditions.rs (alias_mods, config_mods); perform/init.rs init_env",
         "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (archon_buff_condition_is_wired_from_config, invocation_spell_condition_is_wired_from_config, banner_active_and_parrying_alias_pob2_config_state, undead_minion_and_missing_life_multipliers_are_wired); src/mechanics/conditions.rs tests (all 12 conditions + 4 multipliers at ModDB level)",
         "analysis": "Phase 11 Track 2 batch 2"
       },
@@ -150,8 +149,8 @@
       },
       "justification": "No PoB2 calc module reads these stats. Rust: recoup duration / (1 + RecoupSpeed); Bleed magnitude x (1 + min(chance,100)/100) unless the enemy is already Moving/BleedAggravated; Slam dpsMultiplier x (1 + chance/100 + count) x AftershockDamage; crit-pass luck += LuckySpellCritDamageChance (spell); overflow caps use max(skill default, cap%); Remnant recovery x (1 + effect) x (1 + extra chance); MetaEnergyGain published as an output.",
       "evidence": {
-        "fork": "vendor/PathOfBuilding-PoE2/src/Modules/Calc*.lua: no reads of these stat names",
-        "rust": "crates/pob2-calc/src/mechanics/poe2_stats.rs; ehp.rs recoup; ailments.rs Bleed; offence.rs slam_aftershocks + lucky; resources.rs RemnantSources",
+        "fork": "src/Modules/Calc*.lua: no reads of these stat names",
+        "rust": "crates/pob2-calc/src/mechanics/poe2_stats.rs; ehp/recovery.rs recoup; offence/ailments.rs Bleed; mechanics/poe2_stats.rs slam_aftershocks + lucky; resources.rs RemnantSources",
         "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (poe2_resource_stats_publish_outputs_only_when_present, slam_aftershock_chance_and_tectonic_slams_raise_slam_dps, lucky_spell_crit_damage_and_bleed_aggravation_have_nonzero_effect); src/mechanics/poe2_stats.rs poe2_stat_formulas",
         "analysis": "Phase 11 Track 2 batch 2"
       },
@@ -172,11 +171,11 @@
         ],
         "applies_when": "the main skill is Chaos Bolt, Wither, Hailstorm Rounds, Stampede, Whirling Slash or Whirlwind Lance"
       },
-      "justification": "These skills carry stats PoB2 maps for a sibling skill but not for them. Rust maps them the sibling's way: active_skill_withered_base_duration_ms -> Condition:CanWither; rain_hit_delay_ms -> skill maxHitRatePerEnemy (ms/1000, as Rain of Arrows); skill_jagged_ground_base_duration_ms -> skill duration (ms/1000, as Earthquake); sandstorm_swipe_nova_radius_+_per_stage -> AreaOfEffect BASE per WhirlwindStageAfterFirst (limit 2, as the storm radius stat); sandstorm_swipe_nova_radius_+ -> AreaOfEffect BASE. The 0.5 pack has no base radius for Whirling Slash / Whirlwind Lance, so their radius mods have no output yet.",
+      "justification": "These skills carry stats PoB2 maps for a sibling skill but not for them. Rust maps them the sibling's way: active_skill_withered_base_duration_ms -> Condition:CanWither; rain_hit_delay_ms -> skill maxHitRatePerEnemy (ms/1000, as Rain of Arrows); skill_jagged_ground_base_duration_ms -> skill duration (ms/1000, as Earthquake); sandstorm_swipe_nova_radius_+_per_stage -> AreaOfEffect BASE per WhirlwindStageAfterFirst (limit 2, as the storm radius stat); sandstorm_swipe_nova_radius_+ -> AreaOfEffect BASE. The pack has no base radius for Whirling Slash / Whirlwind Lance, so their radius mods have no output yet.",
       "evidence": {
-        "fork": "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_*.lua statMap entries of the sibling skills",
+        "fork": "src/Data/Skills/act_*.lua statMap entries of the sibling skills",
         "rust": "crates/pob2-calc/src/mechanics/supports.rs NATIVE_STATS (skill_data)",
-        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (sibling_skill_stats_are_mapped_like_their_pob2_siblings, hailstorm_rounds_hits_each_target_every_0_2_seconds, wither_now_withers_the_enemy, whirling_slash_nova_radius_follows_whirlwind_stages)",
+        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (sibling_skill_stats_are_mapped_like_their_pob2_siblings, hailstorm_rounds_hits_each_target_every_0_2_seconds, whirling_slash_nova_radius_follows_whirlwind_stages)",
         "analysis": "Phase 11 Track 2 batch 2"
       },
       "allowed": "skip (Rust is right)",
@@ -198,8 +197,8 @@
       },
       "justification": "PoB2 leaves these supports unmapped (zero effect). Rust applies both the extra instances and the per-instance modifier, so a build is never shown a bare penalty: Splinter Totem DPS x (1 + sum_k ((1+d)(1+s))^k, k=1..X; one splinter per generation assumed); Branching Fissures DPS x (1 + n(1+d)), penalty on branches only; Echoing Cry DPS x (1 + X) and Damage x (1+d) on every cast; Fluke / Ixchel's at the 50/50 mean (Damage MORE +10, AoE / projectile speed MORE +5); Spectral Volley initial hit at -60 plus a Spectral hit at +20 (hit DPS x1.6; per-hit value is the stronger Spectral hit, so highest-only ailments are never lowered); Tectonic Slams one Aftershock per Slam at 45% less damage; Malady swaps base Bleed and Poison chance. Splinter Totem caps the active totem limit at 1. Totem life, branch/aftershock area, echo area growth and cost recovery are acknowledged but not modelled.",
       "evidence": {
-        "fork": "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_*.lua: stats absent from statMap and SkillStatMap.lua",
-        "rust": "crates/pob2-calc/src/mechanics/supports.rs NATIVE_STATS + combine_native; gem.rs translate_stats; ailments.rs Malady swap; poe2_stats.rs slam_aftershocks",
+        "fork": "src/Data/Skills/sup_*.lua: stats absent from statMap and SkillStatMap.lua",
+        "rust": "crates/pob2-calc/src/mechanics/supports.rs NATIVE_STATS + combine_native; gem.rs translate_stats; offence/ailments.rs Malady swap; poe2_stats.rs slam_aftershocks",
         "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (multi_instance_supports_are_never_falsely_penalised, spectral_volley_never_lowers_hit_or_ailment_damage, malady_swaps_base_bleed_and_poison_chance, slam_aftershock_chance_and_tectonic_slams_raise_slam_dps); src/mechanics/supports.rs tests",
         "analysis": "Phase 11 Track 2 batch 2"
       },
@@ -220,21 +219,20 @@
           "defence.*Resist*",
           "GloryRequired",
           "MetaEnergyMax",
-          "MetaEnergyGainPct",
           "BloodHuntExplosionPctBloodLoss",
           "PiercedCount"
         ],
         "applies_when": "the build uses Firestorm, War Banner, Dread Banner, a Glory skill, a Meta gem (Cast on X, Invocations, Spellslinger), Bone Offering, High Velocity Rounds, Battershout, Frostbolt (quality), Cluster Grenade, Rolling Magma (quality), Volcano, Spell Totem, Flame Breath, Arctic Howl, Toxic Growth / Toxic Domain or Blood Hunt"
       },
-      "justification": "PoB2 has no statMap entry for these 0.5.5 stats, so they do nothing in PoB2. Rust maps each one from its gem text: Fire Infusion grants 100% increased Damage and 100% more bolts (Condition:ConsumedFireInfusion from config conditionConsumedFireInfusion); War Banner +Attack Speed, Dread Banner +4% all max elemental resistances and 60% more Elemental Ailment Threshold as Banner Auras (BannerPlanted, PoB2's own pattern for the sibling stats); active_skill_requires_X_glory -> output GloryRequired; Meta gems' 10 Energy per X/100 s of socketed base cast time -> MetaEnergyMax on the socketed Spell plus MetaEnergyGainPct; Bone Offering -> MinionModifier DamageTakenWhenHit MORE Buff (stat is _final); more damage vs Unique enemies (enemy Condition:Unique; since batch 4 gated to SkillType Attack / SkillGrantedBySupport so the minion skill CorpseBeetleExplode, which PoB2 leaves unmapped, stays exact in the phase4 template sweep); more Projectile damage after Piercing (StatThreshold PiercedCount >= 1, PoB2's pattern, PiercedCount now published from skillPierceCount, capped at PierceCount as in PoB2 CalcOffence); Cluster Grenade gains 50% as Fire if Heat consumed (conditionConsumedCrossbowHeat); Rolling Magma more damage per Chain (PerStat Chain, from skillChainCount); Volcano 150% more Eruption damage per Stage past the first (volcanoStages, capped by the gem's volcano_maximum_number_of_stages - 1, read per level since batch 4); Spell Totem more damage per Power Charge consumed (multiplierSpellTotemPowerChargesConsumed, cap 3; KNOWN GAP: the stat sits on the totem skill, not its support half, so it does not yet reach the socketed Spells); Empowered Flame Breath gains 50% as Lightning (conditionSkillEmpowered); Arctic Howl ally added Cold per 5 of the player's Warcry Power, counted up to 50, while the enemy is Frozen (Buff applyNotPlayer + applyMinions: reaches minions, never the player); Toxic Pustule bursts up to 300% more from stored Poison (multiplierStoredPoisonPercent); Blood Hunt's 25% Blood Loss explosion ratio published. Frost Bomb compounding Exposure, Firestorm storm radius and the Consume-Infusion flags are acknowledged (no base value to scale).",
+      "justification": "PoB2 has no statMap entry for these stats, so they do nothing in PoB2. Rust maps each one from its gem text: Fire Infusion grants 100% increased Damage and 100% more bolts (Condition:ConsumedFireInfusion from config conditionConsumedFireInfusion); War Banner +Attack Speed, Dread Banner +4% all max elemental resistances and 60% more Elemental Ailment Threshold as Banner Auras (BannerPlanted, PoB2's own pattern for the sibling stats); active_skill_requires_X_glory -> output GloryRequired; Meta gems' 10 Energy per X/100 s of socketed base cast time -> MetaEnergyMax on the socketed Spell; Bone Offering -> MinionModifier DamageTakenWhenHit MORE Buff (stat is _final); more damage vs Unique enemies (enemy Condition:Unique; since batch 4 gated to SkillType Attack / SkillGrantedBySupport so the minion skill CorpseBeetleExplode, which PoB2 leaves unmapped, stays exact in the phase4 template sweep); more Projectile damage after Piercing (StatThreshold PiercedCount >= 1, PoB2's pattern, PiercedCount now published from skillPierceCount, capped at PierceCount as in PoB2 CalcOffence); Cluster Grenade gains 50% as Fire if Heat consumed (conditionConsumedCrossbowHeat); Rolling Magma more damage per Chain (PerStat Chain, from skillChainCount); Volcano 150% more Eruption damage per Stage past the first (volcanoStages, capped by the gem's volcano_maximum_number_of_stages - 1, read per level since batch 4); Spell Totem more damage per Power Charge consumed (multiplierSpellTotemPowerChargesConsumed, cap 3; KNOWN GAP: the stat sits on the totem skill, not its support half, so it does not yet reach the socketed Spells); Empowered Flame Breath gains 50% as Lightning (conditionSkillEmpowered); Arctic Howl ally added Cold per 5 of the player's Warcry Power, counted up to 50, while the enemy is Frozen (Buff applyNotPlayer + applyMinions: reaches minions, never the player); Toxic Pustule bursts up to 300% more from stored Poison (pustuleDamageTaken); Blood Hunt's 25% Blood Loss explosion ratio published. Frost Bomb compounding Exposure, Firestorm storm radius and the Consume-Infusion flags are acknowledged (no base value to scale).",
       "evidence": {
-        "fork": "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_*.lua, other.lua, sup_*.lua: stats absent from statMap and SkillStatMap.lua; StatDescriptions for the quoted gem text",
+        "fork": "src/Data/Skills/act_*.lua, other.lua, sup_*.lua: stats absent from statMap and SkillStatMap.lua; StatDescriptions for the quoted gem text",
         "rust": "crates/pob2-calc/src/mechanics/{infusions,banners_glory,parry_offerings,meta_energy,active_skills}.rs; mechanics/mod.rs native_stat_mods / config_mods / skill_pre_damage",
         "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (firestorm_fire_infusion_doubles_damage_and_bolt_frequency, war_banner_grants_attack_speed_and_dread_banner_max_resistances_when_planted, glory_skills_publish_glory_required, cast_on_critical_publishes_meta_energy_for_the_socketed_spell, volcano_eruption_scales_with_channelled_stages, rolling_magma_and_frostbolt_scale_with_chains_and_pierces, empowered_flame_breath_gains_lightning_and_toxic_growth_scales_with_stored_poison, blood_hunt_publishes_its_blood_loss_explosion_ratio, batch3_state_stats_translate_without_unmapped_leftovers, native_stat_consumption_never_drops); module unit tests",
         "analysis": "Phase 11 Track 2 batch 3"
       },
       "allowed": "skip (Rust is right; PoB2 drops these stats)",
-      "parity_impact": "none on the Phase 0..6 gating corpus: every state-dependent effect is gated on a config var that defaults off (or PoB2's own skillChainCount / skillPierceCount / bannerPlanted / enemyIsBoss state), and outputs are emitted only when the stat is present; the stats carried by corpus builds (Frost Bomb) are acknowledged only. Corpus grep (fixtures/): no build sets skillPierceCount or skillChainCount or uses Battershout, Spell Totem, Toxic Growth/Domain or Spellslinger; three fixtures carry Cast on X / Invocation gems, which only gain the new MetaEnergyMax / MetaEnergyGainPct outputs. enemyIsBoss defaults to Pinnacle (enemy Unique), so the vs-Unique more applies by default for Battershout (HVR value is 0 in the 0.5 pack)",
+      "parity_impact": "none on the Phase 0..6 gating corpus: every state-dependent effect is gated on a config var that defaults off (or PoB2's own skillChainCount / skillPierceCount / bannerPlanted / enemyIsBoss state), and outputs are emitted only when the stat is present; the stats carried by corpus builds (Frost Bomb) are acknowledged only. Corpus grep (fixtures/): no build sets skillPierceCount or skillChainCount or uses Battershout, Spell Totem, Toxic Growth/Domain or Spellslinger; three fixtures carry Cast on X / Invocation gems, which only gain the new MetaEnergyMax output. enemyIsBoss defaults to Pinnacle (enemy Unique), so the vs-Unique more applies by default for Battershout (HVR value is 0 in the pack)",
       "introduced_in": "phase11-mechanics-batch3",
       "review_by": "next pack refresh"
     },
@@ -253,9 +251,9 @@
         ],
         "applies_when": "the build sockets Gambleshot, Elemental Armament III, Frostfire, Varashta's Blessing, Crazed Minions, Tecrod's Revenge, Practical Magic I/II, Steadfast I/II, Brittle Armour, Rending Apex, Uruk's Smelting, Abiding Hex, Thrill of the Kill I/II, Cirel's Cultivation, Encroaching Ground, Vruun's Inevitability or Daresso's Passion; or sets conditionEnemyArmourBroken; AilmentThreshold is published for every evaluated main skill"
       },
-      "justification": "PoB2 has no statMap entry for these 0.5.5 support stats, so the supports do nothing in PoB2. Rust maps each from its gem text (quoted with stat ids in mechanics/supports_stateful.rs; Daresso's Passion in banners_glory.rs), active only when socketed: Gambleshot 15% less projectile damage; Elemental Armament III 12% more attack damage per elemental ailment on the target (Electrocuted/Frozen/Chilled/Ignited/Shocked); Frostfire 25% more Ignite magnitude vs Frozen Unique enemies; Varashta's Blessing 10% more per different Command skill (multiplierDifferentCommandSkillsUsed); Crazed Minions 30% more minion damage if Revived Recently (conditionMinionRevivedRecently); Tecrod's Revenge 40% increased minion attack/cast speed while undying (conditionMinionLifeReducedToZero); Practical Magic 30%/40% increased Spell damage buff vs a Heavy Stunned enemy; Steadfast 50% more Stun Threshold and Steadfast II 100% more Ailment Threshold while Channelling; Brittle Armour / Rending Apex enable Armour Break (PoB2's CanArmourBreak pattern); Uruk's Smelting 5% increased Physical damage taken as a skill Debuff vs a Fully Broken enemy (one stack credited, not the 20% cap); Abiding Hex 80% more duration with a Power Charge; Thrill of the Kill 25% of damage as added Lightning plus Shock chance after culling a Shocked enemy (conditionCulledShockedEnemyRecently); Cirel's Cultivation AoE per totem (TotemsSummoned, up to 5); Encroaching Ground AoE per second of ground surface age up to its max (multiplierGroundSurfaceAgeSeconds); Vruun's Inevitability AoE per Combo stack; Daresso's Passion scales GloryRequired. PoB2's conditionEnemyArmourBroken / multiplierArmourBreak apply closures (ArmourBreak source, so not in the generated Config rules) are ported in mechanics/conditions.rs as player EnemyModifier payloads (enemy Condition:ArmourFullyBroken, Armour OVERRIDE 0). Output AilmentThreshold = calcLib.val(modDB, 'AilmentThreshold') is now published as in PoB2 CalcDefence. Durations and the Cirel totem-count cap are acknowledged only.",
+      "justification": "PoB2 has no statMap entry for these support stats, so the supports do nothing in PoB2. Rust maps each from its gem text (quoted with stat ids in mechanics/supports_stateful.rs; Daresso's Passion in banners_glory.rs), active only when socketed: Gambleshot 15% less projectile damage; Elemental Armament III 12% more attack damage per elemental ailment on the target (Electrocuted/Frozen/Chilled/Ignited/Shocked); Frostfire 25% more Ignite magnitude vs Frozen Unique enemies; Varashta's Blessing 10% more per different Command skill (multiplierDifferentCommandSkillsUsed); Crazed Minions 30% more minion damage if Revived Recently (conditionMinionRevivedRecently); Tecrod's Revenge 40% increased minion attack/cast speed while undying (conditionMinionLifeReducedToZero); Practical Magic 30%/40% increased Spell damage buff vs a Heavy Stunned enemy; Steadfast 50% more Stun Threshold and Steadfast II 100% more Ailment Threshold while Channelling; Brittle Armour / Rending Apex enable Armour Break (PoB2's CanArmourBreak pattern); Uruk's Smelting 5% increased Physical damage taken as a skill Debuff vs a Fully Broken enemy (one stack credited, not the 20% cap); Abiding Hex 80% more duration with a Power Charge; Thrill of the Kill 25% of damage as added Lightning plus Shock chance after culling a Shocked enemy (conditionCulledShockedEnemyRecently); Cirel's Cultivation AoE per totem (TotemsSummoned, up to 5); Encroaching Ground AoE per second of ground surface age up to its max (multiplierGroundSurfaceAgeSeconds); Vruun's Inevitability AoE per Combo stack; Daresso's Passion scales GloryRequired. PoB2's conditionEnemyArmourBroken / multiplierArmourBreak apply closures (ArmourBreak source, so not in the generated Config rules) are ported in mechanics/conditions.rs as player EnemyModifier payloads (enemy Condition:ArmourFullyBroken, Armour OVERRIDE 0). Output AilmentThreshold = calcLib.val(modDB, 'AilmentThreshold') is now published as in PoB2 CalcDefence. Durations and the Cirel totem-count cap are acknowledged only.",
       "evidence": {
-        "fork": "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_*.lua (stats absent from statMap / SkillStatMap.lua); Modules/ConfigOptions.lua conditionEnemyArmourBroken; Modules/CalcDefence.lua output.AilmentThreshold",
+        "fork": "src/Data/Skills/sup_*.lua (stats absent from statMap / SkillStatMap.lua); Modules/ConfigOptions.lua conditionEnemyArmourBroken; Modules/CalcDefence.lua output.AilmentThreshold",
         "rust": "crates/pob2-calc/src/mechanics/{supports_stateful,banners_glory,conditions,active_skills,supports,mod}.rs",
         "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (arctic_howl_ally_cold_damage_reaches_minions_up_to_its_power_cap, bone_offering_reduces_minion_damage_taken, dread_banner_raises_the_published_ailment_threshold, volcano_stage_cap_comes_from_the_gem, batch4_projectile_and_spell_supports_scale_spark, batch4_attack_supports_need_their_enemy_state, batch4_minion_supports_reach_the_minion, batch4_steadfast_and_frostfire, batch4_support_stats_translate, hardcoded_skill_type_ids_match_the_catalog, native_stat_consumption_never_drops); module unit tests",
         "analysis": "Phase 11 Track 2 batch 4"
@@ -292,31 +290,110 @@
       "review_by": "next pack refresh"
     },
     {
-      "id": "beyond_pob.poe2_1_0_1_patch_overrides",
+      "id": "beyond_pob.demon_magus_actor",
       "kind": "beyond_pob",
       "scope": {
         "corpus": [
           "*"
         ],
         "metrics": [
-          "player.ActiveTrapLimit",
-          "player.SpiritReserved",
-          "offence.*",
+          "fulldps.*",
           "minion.*"
         ],
-        "applies_when": "evaluating under RulesVersion::V1_0 / tree 1_0. Balance values are patched only onto packs labelled game_version 1.0.0; packs built from the 1.0.1 client (build-pack --game-version 1.0.1) carry them, and only get what the client tables lack (two spectres, Heart of Ice Hit type, four base implicits, two Cold dagger bases)"
+        "applies_when": "the build summons the Demon Magus (Infernalist)"
       },
-      "justification": "Applies official Path of Exile 2 1.0.1 Patch Notes (2026-12-23, post 24252) and local 1.0.1 client Bundles2 .datc64 reconciliations in Rust ahead of live 1.0.1 GGPK pack extraction: base ActiveTrapLimit 5->7 and BuriedBladeLimit 10->12; Ravenous Swarm marked MinionsAreUndamagable + ReserveInAllSets (always reserves in both weapon sets) & Azmerian Swarms marked MinionsAreUndamagable; Heart of Ice granted Damage+Hit skill types; Multitrap (+2 traps, 20% less damage, -1 cooldown count), Contingency Plan (+2 traps), Streamlined Rounds (100% mana mult), Volcanic Fissure aftershocks (40% less damage), Living Bomb quality (30% more Ignite Magnitude at Q20), Cyclone (+28% base damage), Worldcutter (+15% base damage, +40% Blood Pools), Blade Vortex (35% channeling MS penalty, 85% slower durability loss vs Normal/Magic); new 1.0.1 supports Toxic Residue & Scattered Fragments + native stat mappings for Lineage Supports Innocence's Ambition & Sin's Lament; new 1.0.1 base items Enriched Crimson Amulet & Enriched Bloodstone Amulet, Bat Idol (Limit 1, Boots/Sceptre), Runeforged Exquisite Vest (340 EV / 0 ES / 142 Ward) & Runemastered Knight Armour (130 Ward), and all 8 Verisium Unique Runeforged weapon bases (incl. Winter's Bite 100% Cold convert); Target: Cadigan's Forge base-reservation-only removal (keeping support reservation); Squire checking its own attributes for socketed skill gems; Assassin Soul Collector 150/200/350/450 Killstreak milestones; and 1_0 tree overrides for Entwined Realities (Very Large radius), Potent Incantation, Adaptive Skin, Burnout, Firestarter, Flame/Frost/Stormwalker, and merged Shaper of Storms. Item & skill overrides gate on pack game_version == \"1.0.0\" and node overrides are idempotent so a future native poe2-1_0_1.pack never double-applies them.",
+      "justification": "The client grants DemonMagusPlayer a summoned Demon Magus that casts the socketed Spell; PoB lists no minion for it and rates the Spell as if the player cast it. The engine evaluates the actor and does not count the socketed Spell twice. SkillCatalog::use_pob_model leaves the actor out, so Full DPS totals stay comparable.",
       "evidence": {
-        "fork": "Official Path of Exile 2 1.0.1 Patch Notes (https://pathofexile2.com/community/post/24252) & 1.0.1 client Bundles2 .datc64",
-        "rust": "crates/pob2-calc/src/{constants.rs,gem.rs,perform/init.rs,mechanics/conditions.rs,mechanics/supports.rs,skills/active.rs,skills/stat_map.rs,skills/resolve.rs,squire.rs}; crates/pob2-tree/src/node.rs; crates/pob2-mods/src/{poe2_ext_items.rs,poe2_ext_tree.rs}; crates/pob2-runtime/src/weights.rs",
-        "rust_test": "crates/pob2-calc/tests/poe2_1_0_regression.rs (poe2_1_0_1_*); crates/pob2-encyclopedia/src/lib.rs; crates/pob2-mods/src/poe2_ext_items.rs",
-        "analysis": "PoE2 1.0.1 Patch Notes & Bundles2 reconciliation"
+        "client": "GrantedEffects DemonMagusPlayer (1.0.1); crates/pob2-ggpk/schemas/semantics-extensions-1.0.1.json evidence",
+        "rust": "crates/pob2-calc/src/gem.rs use_pob_model; crates/pob2-calc/src/fulldps.rs"
       },
-      "allowed": "skip (Rust matches official PoE2 1.0.1; 0.5.5h packs and V0_5 ruleset untouched)",
-      "parity_impact": "none on the Phase 0..6 gating corpus (all changes gated on 1.0 pack / V1_0 ruleset / 1_0 tree)",
-      "introduced_in": "poe2-1_0_1-patch-notes",
-      "review_by": "poe2-1_0_1.pack GGPK extraction"
+      "introduced_in": "poe2-1.0-only",
+      "review_by": "next upstream release"
+    },
+    {
+      "id": "beyond_pob.swarm_minion_count",
+      "kind": "beyond_pob",
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "fulldps.*"
+        ],
+        "applies_when": "a Raging Spirits or Ravenous Swarm group without an entered count is in Full DPS"
+      },
+      "justification": "PoB counts one minion unless the user enters a number. The engine uses the skill's own limit, which these always reach. The PoB model used for parity keeps one.",
+      "evidence": {
+        "client": "stat base_number_of_raging_spirits_allowed and the Ravenous Swarm limit (1.0.1)",
+        "rust": "crates/pob2-calc/src/fulldps.rs active_skill_count"
+      },
+      "introduced_in": "poe2-1.0-only",
+      "review_by": "next upstream release"
+    },
+    {
+      "id": "beyond_pob.client_spectres",
+      "kind": "beyond_pob",
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "minion.*",
+          "player.Spirit*",
+          "fulldps.*"
+        ],
+        "applies_when": "the build binds a Serrated Vermin or a Nettle Ant"
+      },
+      "justification": "The 1.0.1 client allows both as Spectres; PoB's hand-kept list lacks them and drops the skill. Their Spirit cost uses the same estimated discount as every other Spectre.",
+      "evidence": {
+        "client": "MonsterVarieties rows (1.0.1); crates/pob2-ggpk/schemas/semantics-extensions-1.0.1.json evidence",
+        "rust_test": "crates/pob2-calc/tests/poe2_1_0_regression.rs poe2_1_0_1_serrated_vermin_spectre_resolves_and_evaluates"
+      },
+      "introduced_in": "poe2-1.0-only",
+      "review_by": "next upstream release"
+    },
+    {
+      "id": "beyond_pob.guard_on_block_estimate",
+      "kind": "beyond_pob",
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "defence.*Guard*",
+          "defence.*EHP*",
+          "defence.*TotalHitPool*",
+          "defence.*MaximumHitTaken*"
+        ],
+        "applies_when": "the build allocates Righteous Bastion (Knight) and can Block"
+      },
+      "justification": "'Gain Guard for 4 seconds equal to 25% of Damage Blocked' does nothing in PoB. The engine credits an average amount of Guard from the block chance and the duration. That average is an estimate, not client data, and is reported as calc.guard_on_block_estimate.",
+      "evidence": {
+        "rust": "crates/pob2-calc/src/ehp/pools.rs",
+        "rust_test": "crates/pob2-calc/tests/poe2_1_0_regression.rs poe2_1_0_righteous_bastion_guard_on_block_ehp_and_survival"
+      },
+      "introduced_in": "poe2-1.0-only",
+      "review_by": "next upstream release"
+    },
+    {
+      "id": "beyond_pob.player_side_row_names",
+      "kind": "beyond_pob",
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "fulldps.skills.keys"
+        ],
+        "applies_when": "a minion skill whose summon also hits (Unearth)"
+      },
+      "justification": "PoB labels the player's own Unearth hit with the minion's skill ('Unearth [Basic Attack]'); the engine calls the row 'Unearth'. The numbers are equal.",
+      "evidence": {
+        "upstream": "src/Modules/Calcs.lua skillPartName",
+        "rust": "crates/pob2-calc/src/fulldps.rs"
+      },
+      "introduced_in": "poe2-1.0-only",
+      "review_by": "next upstream release"
     },
     {
       "id": "beyond_pob.over_limit_charms_stay_equipped",
