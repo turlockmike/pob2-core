@@ -405,6 +405,14 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
             Some(CalcData::shared(&pack, dir.as_deref()).map_err(|e| format!("cannot load calculation data from {src}: {}", e.message))?)
         }
     };
+    // Full DPS totals, sweeps and rankings add up everything the engine models, so those phases run
+    // without the parts PoB does not have.
+    let calc_pob = if o.phase >= 5 {
+        let dir = if pack.has_embedded_rules() { None } else { eopts.rules_dir.clone() };
+        Some(Arc::new(CalcData::load(&pack, dir.as_deref()).map_err(|e| e.message)?.into_pob_model()))
+    } else {
+        None
+    };
     let det_queries: Vec<&str> = DETERMINISM_QUERIES.iter().chain(DETERMINISM_QUERIES_PHASE1.iter().filter(|_| o.phase >= 1)).copied().collect();
     let mut phase1_cases: Vec<phase1::Case> = Vec::new();
     let mut phase2_cases: Vec<phase2::Case> = Vec::new();
@@ -1100,7 +1108,8 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
 
     // -- Phase 5: Full DPS, EHP / maximum hit and breakdowns end to end, determinism --------
     let mut phase5_summary = Value::Null;
-    if let (Some(calc), true) = (&calc, o.phase >= 5) {
+    if let (Some(full), Some(pob)) = (&calc, &calc_pob) {
+        let calc = phase5::Data { full, pob };
         let t5 = Instant::now();
         let adv_path = o.adversarial5.clone().or_else(|| Some(o.corpus.parent().unwrap_or(Path::new(".")).join(phase5::ADVERSARIAL5_FILE)).filter(|p| p.is_file()));
         if let Some(path) = &adv_path {
@@ -1159,7 +1168,7 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
 
     // -- Phase 6: overlays, sweeps, Power Report, upgrades, RPC surface, determinism --------
     let mut phase6_summary = Value::Null;
-    if let (Some(calc), true) = (&calc, o.phase >= 6) {
+    if let (Some(calc), true) = (&calc_pob, o.phase >= 6) {
         let t6 = Instant::now();
         let adv_path = o.adversarial6.clone().or_else(|| Some(o.corpus.parent().unwrap_or(Path::new(".")).join(phase6::ADVERSARIAL6_FILE)).filter(|p| p.is_file()));
         if let Some(path) = &adv_path {
@@ -1182,7 +1191,7 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
             entries.extend(out.entries);
             lane_hashes.push(OutputHash { entry: Some(u.corpus_id.clone()), variant: Some(u.unit.clone()), query: Some(json!("phase6.facts")), hash: phase6::facts_hash(f) });
         }
-        let rpc_ref = rpc_plan.as_ref().map(|p| phase6::rpc_facts(&pack, &eopts, p));
+        let rpc_ref = rpc_plan.as_ref().map(|p| phase6::rpc_facts(calc, &pack, &eopts, p));
         if let (Some(p), Some(f)) = (&rpc_plan, &rpc_ref) {
             let (e, c) = phase6::compare_rpc(p, f);
             extra_codes.extend(c);

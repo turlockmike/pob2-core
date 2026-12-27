@@ -150,6 +150,12 @@ pub fn facts(calc: &CalcData, pack: &Pack, doc: &BuildDoc, variant: &Value) -> R
     let depends: Map<String, Value> = allocated.iter().map(|&i| (g.hash(i).to_string(), json!(t.orphans_if_removed(i).iter().map(|&d| g.hash(d)).collect::<Vec<_>>()))).collect();
     let attributes: Map<String, Value> = allocated.iter().filter(|&&i| g.node(i).is_attribute || g.node(i).has(node_flags::FREE_ALLOCATE)).map(|&i| (g.hash(i).to_string(), json!(t.name(i)))).collect();
     let alloc_modes: Map<String, Value> = allocated.iter().map(|&i| (g.hash(i).to_string(), json!(t.mode.get(&i).copied().unwrap_or(0)))).collect();
+    // PoB only offers nodes it can parse, so count with the upstream rules alone: the native extension
+    // rules make more nodes useful than PoB knows.
+    let upstream_candidates = (0..g.len() as u32)
+        .filter(|&i| !t.is_allocated(i) && !t.is_granted(i) && t.path_dist(i).is_some())
+        .filter(|&i| pob2_tree::node::process_stats(&calc.parser, &t.stats(i).lines, "").has_mod_key)
+        .count();
     let p = &t.points;
     let tree_facts = json!({
         "treeVersion": g.version,
@@ -161,7 +167,7 @@ pub fn facts(calc: &CalcData, pack: &Pack, doc: &BuildDoc, variant: &Value) -> R
             "sockets": p.sockets, "ws1": p.ws1, "ws2": p.ws2 },
         "reachable_unallocated": path_dist.len(),
         "unreachable_unallocated": unreachable,
-        "sweep_candidates": t.sweep_candidates().len(),
+        "sweep_candidates": upstream_candidates,
         "pathDist": path_dist,
         "depends": depends,
         "attributes": attributes,

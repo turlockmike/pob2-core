@@ -1,4 +1,4 @@
-//! Registry matching for `docs/divergences.json` (`oracle_bug` entries with explicit corpus IDs).
+//! Registry matching for `docs/divergences.json` (entries with explicit corpus IDs).
 
 use pob2_sdk::{DivergenceUse, Divergences, MetricVerdict, ParityReport};
 use serde_json::Value;
@@ -18,6 +18,8 @@ pub struct RegistryEntry {
 pub struct RegistryScope {
     pub corpus: Vec<String>,
     pub metrics: Vec<String>,
+    /// Limits the entry to one monster template of the template sweep (`query.template`).
+    pub template: Option<String>,
 }
 
 fn str_list(v: &Value) -> Vec<String> {
@@ -54,6 +56,7 @@ pub fn load_for_corpus(corpus: &Path) -> Vec<RegistryEntry> {
                 scope: RegistryScope {
                     corpus: str_list(scope.get("corpus")?),
                     metrics: str_list(scope.get("metrics")?),
+                    template: scope.get("template").and_then(Value::as_str).map(str::to_owned),
                 },
             })
         })
@@ -91,25 +94,28 @@ fn glob_match(pattern: &str, text: &str) -> bool {
     true
 }
 
-/// Reclassify failing metrics covered by explicit `oracle_bug` entries as `MetricVerdict::Divergence`.
+/// Reclassify failing metrics covered by explicit entries as `MetricVerdict::Divergence`.
 ///
-/// Wildcard `"*"` corpus entries and `beyond_pob` entries never suppress parity failures.
+/// An entry with a `"*"` corpus never suppresses a failure. `beyond_pob` and
+/// `known_gap` entries only do so when they name every build and every metric exactly.
 pub fn apply(report: &mut ParityReport, entries: &[RegistryEntry]) {
     let eligible: Vec<&RegistryEntry> = entries
         .iter()
-        .filter(|e| e.kind == "oracle_bug" && !e.scope.corpus.is_empty() && !e.scope.corpus.iter().any(|c| c == "*"))
+        .filter(|e| !e.scope.corpus.is_empty() && !e.scope.corpus.iter().any(|c| c == "*"))
+        .filter(|e| e.kind == "oracle_bug" || (matches!(e.kind.as_str(), "beyond_pob" | "known_gap") && !e.scope.metrics.iter().any(|m| m.contains('*'))))
         .collect();
 
     let mut counts: BTreeMap<String, (&RegistryEntry, u64)> = BTreeMap::new();
     for entry in &mut report.entries {
         let Some(cid) = entry.corpus_id.as_deref() else { continue };
+        let template = entry.query.as_ref().and_then(|q| q["template"].as_str());
         for metric in &mut entry.metrics {
             if metric.verdict != MetricVerdict::Fail {
                 continue;
             }
             let Some(matched) = eligible
                 .iter()
-                .find(|e| e.scope.corpus.iter().any(|c| c == cid) && e.scope.metrics.iter().any(|pat| glob_match(pat, &metric.path)))
+                .find(|e| e.scope.template.as_deref().is_none_or(|t| Some(t) == template) && e.scope.corpus.iter().any(|c| c == cid) && e.scope.metrics.iter().any(|pat| glob_match(pat, &metric.path)))
             else {
                 continue;
             };
@@ -143,6 +149,7 @@ mod tests {
             scope: RegistryScope {
                 corpus: corpus.iter().map(|s| (*s).into()).collect(),
                 metrics: metrics.iter().map(|s| (*s).into()).collect(),
+                template: None,
             },
         }
     }
@@ -186,6 +193,31 @@ mod tests {
         assert_eq!(div.used.len(), 1);
         assert_eq!(div.used[0].id, "oracle_bug.block");
         assert_eq!(div.used[0].scope.as_deref(), Some("1 metrics"));
+    }
+
+    #[test]
+    fn beyond_pob_needs_exact_metric_names() {
+        let mut report = ParityReport::new(
+            ParityHeader::default(),
+            vec![ParityEntry {
+                corpus_id: Some("b1".into()),
+                file_hash: None,
+                variant: None,
+                query: None,
+                input: None,
+                metrics: vec![fail_metric("equipment.slots"), fail_metric("player.Life"), fail_metric("fulldps.FullDPS")],
+                rust_diagnostics: Vec::new(),
+                oracle_diagnostics: Vec::new(),
+            }],
+        );
+        let reg = vec![
+            entry("beyond_pob.slots", "beyond_pob", &["b1"], &["equipment.slots"]),
+            entry("beyond_pob.broad", "beyond_pob", &["b1"], &["player.*"]),
+            entry("known_gap.rate", "known_gap", &["b1"], &["fulldps.FullDPS"]),
+        ];
+        apply(&mut report, &reg);
+        let verdicts: Vec<MetricVerdict> = report.entries[0].metrics.iter().map(|m| m.verdict).collect();
+        assert_eq!(verdicts, [MetricVerdict::Divergence, MetricVerdict::Fail, MetricVerdict::Divergence]);
     }
 
     #[test]

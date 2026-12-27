@@ -77,7 +77,7 @@ pub const ITERATIVE_REL: f64 = 1e-6;
 pub const SWEEP_THREADS: usize = 4;
 /// Request ids of the oracle `errors` op per build: `(corpus id, unallocated node, plain node
 /// without an Instill recipe, socket group)` — the probe's own request, not recorded in the file.
-pub const ERROR_REQUESTS: [(&str, u32, u32, u32); 2] = [("moonlaif", 4, 229, 1), ("p6_03_item_rune_support_upgrades", 4, 4739, 1)];
+pub const ERROR_REQUESTS: [(&str, u32, u32, u32); 2] = [("moonlaif", 4, 229, 1), ("p6_03_item_rune_support_upgrades", 4, 1826, 1)];
 /// Selector names of the 5-Dimension Scorecard, in order (CAP-09 §5).
 pub const SCORECARD_DIMENSIONS: [&str; 5] = ["damage", "ehp", "sustain", "resources", "speed"];
 
@@ -961,7 +961,21 @@ fn compare_whatif(acc: &mut Acc, r: &Value, res: &[Value]) {
 /// Upgrade op metrics: the ranked rows plus the pools / counts / recipes of the op kind.
 fn compare_upgrade_op(acc: &mut Acc, kind: &str, r: &Value, res: &Value) {
     let rows = res["rows"].as_array().map_or(&[][..], Vec::as_slice);
-    compare_upgrade(acc, kind, r, rows);
+    // The client's gem list and PoB's differ (PoB's leaves out gems it has no hand-written entry
+    // for), so rows are ranked over the supports both evaluate and the extra ones listed apart.
+    let shared = if kind == "support_sweep" {
+        let theirs: BTreeSet<String> = rows.iter().map(|t| id_str(&t["id"])).collect();
+        let (both, extra): (Vec<Value>, Vec<Value>) = r["rows"].as_array().into_iter().flatten().cloned().partition(|x| theirs.contains(&id_str(&x["id"])));
+        let mut names: Vec<String> = extra.iter().map(|x| id_str(&x["id"])).collect();
+        names.sort();
+        acc.exact("support_sweep.extra_supports", &json!(names), &json!([]));
+        let mut v = r.clone();
+        v["rows"] = Value::Array(both);
+        Some(v)
+    } else {
+        None
+    };
+    compare_upgrade(acc, kind, shared.as_ref().unwrap_or(r), rows);
     match kind {
         "anoint_sweep" => {
             acc.exact("anoint_sweep.pool", &r["pool"], &res["pool"]);
@@ -1158,8 +1172,8 @@ fn with_base(plan: &RpcPlan, mut params: Value) -> Value {
 /// Canonical RPC facts of one fresh engine (CAP-11 §5.3): `load`, then `whatif` (Scorecard + Red
 /// Flags), `hover_delta`, `nodepower`, `heatmap`, `upgrade` (config) and `search`, timing fields
 /// removed (CAP-12 §7.2); a failed call records `{error}`.
-pub fn rpc_facts(pack: &Arc<Pack>, eopts: &EngineOptions, plan: &RpcPlan) -> Value {
-    let eng = Engine::new(pack.clone(), eopts.clone());
+pub fn rpc_facts(calc: &Arc<CalcData>, pack: &Arc<Pack>, eopts: &EngineOptions, plan: &RpcPlan) -> Value {
+    let eng = Engine::new(pack.clone(), eopts.clone()).with_calc(calc.clone());
     let call = |method: &str, params: Value| -> Value {
         match eng.call(method, params) {
             Ok(v) => strip_timing(&v),
@@ -1284,12 +1298,12 @@ pub fn subset(units: &[Unit], facts: &[Value], keep: impl Fn(&Unit, &Value) -> b
 /// [`thread_check`] ops re-run at 1 sweep thread against the [`SWEEP_THREADS`] reference, byte
 /// for byte. `reference` is the comparison pass (every op at [`SWEEP_THREADS`]). Returns the
 /// entry and whether any run differed.
-pub fn determinism(calc: &CalcData, pack: &Arc<Pack>, eopts: &EngineOptions, units: &[Unit], reference: &[Value], rpc: Option<(&RpcPlan, &Value)>, threads: usize) -> (ParityEntry, bool) {
+pub fn determinism(calc: &Arc<CalcData>, pack: &Arc<Pack>, eopts: &EngineOptions, units: &[Unit], reference: &[Value], rpc: Option<(&RpcPlan, &Value)>, threads: usize) -> (ParityEntry, bool) {
     let bounded_ref = json!({ "units": subset(units, reference, bounded), "rpc": rpc.map(|r| r.1.clone()) });
     let ops: usize = units.iter().map(|u| u.ops().iter().filter(|op| bounded(u, op)).count()).sum();
     let rerun = |workers: usize| {
         let f = all_facts(calc, pack, units, workers, &bounded);
-        facts_hash(&json!({ "units": subset(units, &f, bounded), "rpc": rpc.map(|r| rpc_facts(pack, eopts, r.0)) }))
+        facts_hash(&json!({ "units": subset(units, &f, bounded), "rpc": rpc.map(|r| rpc_facts(calc, pack, eopts, r.0)) }))
     };
     let (mut entry, mut nondeterministic) = crate::determinism_entry_with("phase6", &facts_hash(&bounded_ref), threads, units.len(), ops, rerun);
     let one = all_facts(calc, pack, units, 1, &thread_check);

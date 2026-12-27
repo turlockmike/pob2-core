@@ -277,14 +277,23 @@ pub fn fulldps_facts(calc: &CalcData, pack: &Pack, c: &Case, threads: usize) -> 
     Ok(Value::Object(out))
 }
 
+/// The calculation data of a run: `full` = the engine as shipped, `pob` = its Path of Building model
+/// ([`CalcData::into_pob_model`]), used for the Full DPS totals.
+#[derive(Clone, Copy)]
+pub struct Data<'a> {
+    pub full: &'a CalcData,
+    pub pob: &'a CalcData,
+}
+
 /// Canonical facts of one case (see the module docs). `fulldps_threads` = Full DPS pass threads.
 /// `Err` = import failure, a bad preset / selection or a missing main group.
-pub fn facts(calc: &CalcData, pack: &Pack, c: &Case, fulldps_threads: usize) -> Result<Value, ErrorObject> {
+pub fn facts(data: Data<'_>, pack: &Pack, c: &Case, fulldps_threads: usize) -> Result<Value, ErrorObject> {
+    let calc = data.full;
     let doc = doc_of(c)?;
     let group = c.evaluation["mainSocketGroup"].as_u64().ok_or_else(|| ErrorObject::bad_args(format!("{}: oracle evaluation has no mainSocketGroup", c.build())))? as u32;
     let e = calc.evaluate_phase2(pack, doc, &options(&c.variant_def, group).map_err(ErrorObject::bad_args)?)?;
     let ev = evaluation_facts(&e);
-    let fulldps = fulldps_facts(calc, pack, c, fulldps_threads)?;
+    let fulldps = fulldps_facts(data.pob, pack, c, fulldps_threads)?;
     let mut breakdowns = Map::new();
     for (id, entry) in c.evaluation["breakdowns"].as_object().into_iter().flatten() {
         let g = entry["mainSocketGroup"].as_u64().unwrap_or(u64::from(group)) as u32;
@@ -420,7 +429,7 @@ pub fn breakdown_metrics(rust: &Value, want: &Value, build: &str) -> (Vec<Parity
 /// Evaluate and compare one case: the `phase5.defence` entry, one `phase5.fulldps` entry per
 /// selection, one `phase5.breakdown` entry per anchor, then the `phase5.coverage` entry (CAP-12
 /// §6.3, §9). The facts are the 1-thread reference run.
-pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> CaseOutput {
+pub fn run_case(calc: Data<'_>, pack: &Pack, pack_fork: &str, c: &Case) -> CaseOutput {
     compare_case(c, pack_fork, facts(calc, pack, c, 1))
 }
 
@@ -518,7 +527,7 @@ pub fn fulldps_hash(facts: &[Result<Value, ErrorObject>]) -> String {
 }
 
 /// Facts of every case from scratch (one determinism run), Full DPS at `fulldps_threads`.
-pub fn all_facts(calc: &CalcData, pack: &Pack, cases: &[Case], fulldps_threads: usize) -> Vec<Result<Value, ErrorObject>> {
+pub fn all_facts(calc: Data<'_>, pack: &Pack, cases: &[Case], fulldps_threads: usize) -> Vec<Result<Value, ErrorObject>> {
     cases.iter().map(|c| facts(calc, pack, c, fulldps_threads)).collect()
 }
 
@@ -531,10 +540,10 @@ pub fn all_fulldps(calc: &CalcData, pack: &Pack, cases: &[Case], threads: usize)
 /// serial run and `threads` concurrent runs ([`crate::determinism_entry`]), plus the reference
 /// Full DPS facts (1 pass thread) against a fresh run at [`FULLDPS_THREADS_CHECK`] pass threads,
 /// bit for bit. Returns the entry and whether any run differed.
-pub fn determinism(calc: &CalcData, pack: &Pack, cases: &[Case], reference: &[Result<Value, ErrorObject>], threads: usize) -> (ParityEntry, bool) {
+pub fn determinism(calc: Data<'_>, pack: &Pack, cases: &[Case], reference: &[Result<Value, ErrorObject>], threads: usize) -> (ParityEntry, bool) {
     let evaluations: usize = cases.iter().map(Case::evaluations).sum();
     let (mut entry, mut nondeterministic) = crate::determinism_entry("phase5", &facts_hash(reference), threads, cases.len(), evaluations, || facts_hash(&all_facts(calc, pack, cases, 1)));
-    let h4 = fulldps_hash(&all_fulldps(calc, pack, cases, FULLDPS_THREADS_CHECK));
+    let h4 = fulldps_hash(&all_fulldps(calc.pob, pack, cases, FULLDPS_THREADS_CHECK));
     let (mut m, c) = compare_exact(&format!("determinism.phase5.fulldps_threads_1_vs_{FULLDPS_THREADS_CHECK}_sha256"), Some(&json!(h4)), Some(&json!(fulldps_hash(reference))), "phase5/all");
     m.kind = Some("hash".into());
     nondeterministic |= c.is_some();
