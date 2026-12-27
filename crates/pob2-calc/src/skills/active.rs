@@ -12,7 +12,7 @@ use super::stat_map::{merge_instance_mods, payload_key, payload_num, payload_str
 use super::supports::{gem_property, support_passes, GemProperty, IneligibleReason, SupportInstance, SupportTarget};
 use super::weapon_sets::weapon_flags;
 use super::{ActiveSkill, FAKE_HIT_AILMENT, SkillCfg, SkillContext, SkillOptions};
-use crate::gem::{build_instance_stats, validate_gem_level, GrantedEffect, InstanceInput, LevelRow, StatTable};
+use crate::gem::{GemData, SkillCatalog, StatSet, build_instance_stats, validate_gem_level, GrantedEffect, InstanceInput, LevelRow, StatTable};
 use crate::stat_keys::with_concat;
 use crate::CAP06;
 
@@ -42,31 +42,9 @@ pub struct MinionSkillCtx<'s> {
     pub socketed_levels: Option<&'s BTreeMap<String, u32>>,
 }
 
-/// Build one active skill: types, eligibility, flags, cfg, skill ModDB, skill data, costs.
-/// `minion` builds a minion's skill (summoning-skill types for support eligibility, no trigger
-/// supports, weapon types ignored, no support `addFlags`).
-pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Option<&'a ModDB<'a>>, env: &EnvFacts<'_>, inherited_level: Option<u32>, msk: Option<&MinionSkillCtx<'_>>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
-    build_skill_ex(cx, d, player, env, inherited_level, msk, None, diags)
-}
-
-/// [`build_skill`] with optional reservation pool mask `[life, mana, spirit]` (see
-/// [`reservation_with_pools`]).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Option<&'a ModDB<'a>>, env: &EnvFacts<'_>, inherited_level: Option<u32>, msk: Option<&MinionSkillCtx<'_>>, res_pools: Option<[bool; 3]>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
-    let cat = cx.catalog;
-    let eff = d.effect;
-    let subject = || format!("group {} {}", d.group, eff.id);
+/// Skill flags of a stat set, before supports and weapons.
+fn base_flags(cat: &SkillCatalog, eff: &GrantedEffect, stat_set: Option<&StatSet>) -> BTreeSet<String> {
     let has = |types: &BTreeSet<u32>, n: &str| cat.skill_types.has(types, n);
-    let mut trusted = true;
-
-    // Stat set (§6.5): invalid indexes fall back to 1.
-    let n_sets = eff.stat_sets.len();
-    let mut ss = d.stat_set_index.unwrap_or(1);
-    if n_sets > 0 && (ss == 0 || ss > n_sets) {
-        diags.push(Diagnostic::warning("skill.invalid_stat_set", CAP06, subject(), format!("stat set {ss} of {} does not exist ({n_sets} sets); using 1", eff.id)));
-        ss = 1;
-    }
-    let stat_set = eff.stat_sets.get(ss.saturating_sub(1));
     let mut flags: BTreeSet<String> = stat_set.map(|s| s.base_flags.iter().cloned().collect()).unwrap_or_default();
     // Skills PathOfBuilding does not list have no `baseFlags`; derive the core flags from their
     // `skill_types`.
@@ -95,6 +73,307 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     if flags.remove("noHit") {
         flags.remove("hit");
     }
+    flags
+}
+
+/// What the weapon in each hand adds to the skill.
+struct Hands {
+    weapon1: ModFlags,
+    weapon2: ModFlags,
+    /// Attack time in ms of a skill that replaces the unarmed attack with its own.
+    own_attack_time: Option<f64>,
+}
+
+impl Hands {
+    /// Match the equipped weapons against the weapon types of the skill and its supports
+    /// (`tables`): the hands it strikes with go into `flags`, the reason it cannot be used into
+    /// `disabled`.
+    #[allow(clippy::too_many_arguments)]
+    fn of(cx: &SkillContext<'_>, env: &EnvFacts<'_>, eff: &GrantedEffect, stat_set: Option<&StatSet>, inp: InstanceInput, tables: &[&Vec<String>], skill_types: &BTreeSet<u32>, for_minion: bool, flags: &mut BTreeSet<String>, disabled: &mut Option<String>) -> Hands {
+        let cat = cx.catalog;
+        let has = |types: &BTreeSet<u32>, n: &str| cat.skill_types.has(types, n);
+        let shield_attack = flags.contains("shieldAttack");
+        let (mut w1f, mut w2f) = (ModFlags::NONE, ModFlags::NONE);
+        const REPLACES_UNARMED: &str = "replace_main_hand_unarmed_attack_stats_with_nothing_type";
+        let own_attack_time = stat_set.filter(|s| s.stats.iter().any(|x| x == REPLACES_UNARMED) || s.constant_stats.iter().any(|(k, _)| k == REPLACES_UNARMED)).map(|s| {
+            build_instance_stats(cat, eff, s, inp).get("main_hand_base_weapon_attack_duration_ms")
+        });
+        let mut replaced_attack_time = None;
+        let attack = flags.contains("attack") || flags.contains("dotFromAttack");
+        let (mut f1, info1) = weapon_flags(cat, cx.game, env.weapon1.as_deref(), tables);
+        // "Minion skills seem to ignore weapon types": the `None` weapon's flags and info.
+        let mut w1_type = env.weapon1.as_deref();
+        if f1.is_none() && for_minion {
+            f1 = cx.game.weapon_types.get("None").map(|i| ModFlags(cat.mod_flag_bits.get(&i.flag).copied().unwrap_or(0)));
+            w1_type = Some("None");
+        }
+        let main_hand_only = has(skill_types, "MainHandOnly") || flags.contains("forceMainHand");
+        match f1 {
+            // The shield is the weapon: only the off hand strikes, without any weapon flags.
+            _ if shield_attack => {
+                flags.insert("weapon2Attack".into());
+            }
+            Some(f) => {
+                if attack {
+                    // Concoctions need an empty main hand but bring their own damage and attack time.
+                    if let (true, Some(time)) = (f == ModFlags::UNARMED, own_attack_time.flatten().filter(|t| *t > 0.0)) {
+                        flags.insert("replaceUnarmed".into());
+                        replaced_attack_time = Some(time);
+                    } else {
+                        w1f = if flags.contains("unarmed") { ModFlags::UNARMED } else { f };
+                    }
+                    flags.insert("weapon1Attack".into());
+                    let melee_weapon = w1_type.and_then(|t| cx.game.weapon_types.get(t)).is_some_and(|i| i.melee);
+                    if melee_weapon && flags.contains("melee") {
+                        flags.remove("projectile");
+                    } else if !melee_weapon && flags.contains("projectile") {
+                        flags.remove("melee");
+                    }
+                }
+            }
+            None => {
+                if (has(skill_types, "DualWieldOnly") || main_hand_only || info1) && !for_minion {
+                    disabled.get_or_insert_with(|| "Main Hand weapon is not usable with this skill".into());
+                }
+            }
+        }
+        if !main_hand_only && !shield_attack {
+            let (f2, info2) = weapon_flags(cat, cx.game, env.weapon2.as_deref(), tables);
+            match f2 {
+                Some(f) => {
+                    if has(skill_types, "DualWieldRequiresDifferentTypes") && env.weapon1 == env.weapon2 {
+                        disabled.get_or_insert_with(|| "Weapon Types Need to be Different".into());
+                    } else if attack && !flags.contains("replaceUnarmed") {
+                        w2f = if flags.contains("unarmed") { ModFlags::UNARMED } else { f };
+                        flags.insert("weapon2Attack".into());
+                    }
+                }
+                None => {
+                    if (has(skill_types, "DualWieldOnly") || info2) && !for_minion {
+                        disabled.get_or_insert_with(|| "Off Hand weapon is not usable with this skill".into());
+                    }
+                }
+            }
+        }
+        if flags.contains("attack") && flags.contains("weapon1Attack") && flags.contains("weapon2Attack") {
+            flags.insert("bothWeaponAttack".into());
+        }
+        Hands { weapon1: w1f, weapon2: w2f, own_attack_time: replaced_attack_time }
+    }
+}
+
+/// Stat-map skill flags (`statMap[stat].skillFlag` with a non-zero value). The stats are only worked
+/// out when one of them maps to a flag.
+fn stat_map_flags(cat: &SkillCatalog, eff: &GrantedEffect, set: &StatSet, inp: InstanceInput, flags: &mut BTreeSet<String>, fake_hit_ailment: &mut Option<String>) {
+    let has_skill_flag = |s: &String| cat.global_stat_map.get(s).is_some_and(|m| m.skill_flag.is_some() || m.fake_hit_ailment.is_some());
+    let may_have_flag = set.stats.iter().any(has_skill_flag)
+        || set.constant_stats.iter().any(|(s, _)| has_skill_flag(s))
+        || (inp.quality > 0.0 && eff.quality_stats.iter().any(|(s, _)| has_skill_flag(s)))
+        || (inp.quality > 0.0 && inp.include_alt_quality && eff.alt_quality_stats.iter().any(|(s, _)| has_skill_flag(s)));
+    if may_have_flag {
+        for (stat, v) in &build_instance_stats(cat, eff, set, inp).entries {
+            if *v != 0.0 {
+                let Some(m) = cat.global_stat_map.get(stat) else { continue };
+                if let Some(f) = &m.skill_flag {
+                    flags.insert(f.clone());
+                }
+                if let Some(a) = &m.fake_hit_ailment {
+                    flags.insert("fakeHit".into());
+                    *fake_hit_ailment = Some(a.clone());
+                }
+            }
+        }
+    }
+}
+
+/// Mod flags and keyword flags of a skill. Adds the flags `chaining` and `selfCast`.
+fn mod_flags(cat: &SkillCatalog, skill_types: &BTreeSet<u32>, weapon1: ModFlags, flags: &mut BTreeSet<String>) -> (ModFlags, KeywordFlags) {
+    let has = |types: &BTreeSet<u32>, n: &str| cat.skill_types.has(types, n);
+    let mut mf = ModFlags::NONE;
+    if flags.contains("hit") {
+        mf |= ModFlags::HIT;
+    }
+    if flags.contains("attack") || flags.contains("nonWeaponAttack") {
+        mf |= ModFlags::ATTACK;
+    } else if flags.contains("thorns") {
+        mf |= ModFlags::THORNS;
+    } else {
+        mf |= ModFlags::CAST;
+        if flags.contains("spell") {
+            mf |= ModFlags::SPELL;
+        }
+    }
+    if flags.contains("melee") {
+        mf |= ModFlags::MELEE;
+    } else if flags.contains("projectile") {
+        mf |= ModFlags::PROJECTILE;
+        flags.insert("chaining".into());
+    }
+    if flags.contains("area") {
+        mf |= ModFlags::AREA;
+    }
+    let mut kf = KeywordFlags::NONE;
+    if flags.contains("hit") {
+        kf |= KeywordFlags::HIT;
+    }
+    for (ty, k) in [
+        ("Aura", KeywordFlags::AURA),
+        ("AppliesCurse", KeywordFlags::CURSE),
+        ("Warcry", KeywordFlags::WARCRY),
+        ("Movement", KeywordFlags::MOVEMENT),
+        ("Vaal", KeywordFlags::VAAL),
+        ("Lightning", KeywordFlags::LIGHTNING),
+        ("Cold", KeywordFlags::COLD),
+        ("Fire", KeywordFlags::FIRE),
+        ("Chaos", KeywordFlags::CHAOS),
+        ("Physical", KeywordFlags::PHYSICAL),
+    ] {
+        if has(skill_types, ty) {
+            kf |= k;
+        }
+    }
+    if flags.contains("weapon1Attack") && weapon1.intersects(ModFlags::BOW) {
+        kf |= KeywordFlags::BOW;
+    }
+    if flags.contains("brand") {
+        kf |= KeywordFlags::BRAND;
+    }
+    if flags.contains("arrow") {
+        kf |= KeywordFlags::ARROW;
+    }
+    if flags.contains("totem") {
+        kf |= KeywordFlags::TOTEM;
+    } else if flags.contains("trap") {
+        kf |= KeywordFlags::TRAP;
+    } else if flags.contains("mine") {
+        kf |= KeywordFlags::MINE;
+    } else if !has(skill_types, "Triggered") {
+        flags.insert("selfCast".into());
+    }
+    // Skills that throw a Trap, and the skills those Traps trigger, are Trap skills.
+    if has(skill_types, "ThrowsTrap") || has(skill_types, "TriggeredByTrap") {
+        kf |= KeywordFlags::TRAP;
+    }
+    if has(skill_types, "Attack") {
+        kf |= KeywordFlags::ATTACK;
+    }
+    if has(skill_types, "Spell") && !flags.contains("cast") {
+        kf |= KeywordFlags::SPELL;
+    }
+    (mf, kf)
+}
+
+/// What the level row of a support adds to the skill it supports.
+fn add_support_row(db: &mut ModDB<'_>, skill_data: &mut BTreeMap<String, f64>, row: &LevelRow, source: &str) {
+    for (key, name, kind) in [
+        ("manaMultiplier", "SupportManaMultiplier", ModKind::More),
+        ("reservationMultiplier", "ReservationMultiplier", ModKind::More),
+        ("spiritReservationFlat", "ExtraSpirit", ModKind::Base),
+        ("cooldown", "CooldownRecovery", ModKind::Base),
+        ("PvPDamageMultiplier", "PvpDamageMultiplier", ModKind::More),
+    ] {
+        if let Some(v) = row.get(key) {
+            db.add_mod(smod(name, kind, v, source));
+        }
+    }
+    for key in ["manaReservationPercent", "storedUses"] {
+        if let Some(v) = row.get(key) {
+            skill_data.insert(key.into(), v);
+        }
+    }
+}
+
+/// `SupportedGemProperty` values that the applied supports and the actor give an active gem. The
+/// supports are only merged again when some layer has such a mod.
+#[allow(clippy::too_many_arguments)]
+fn supported_gem_properties<'s>(cat: &SkillCatalog, player: Option<&ModDB<'_>>, db: &ModDB<'_>, gem: &GemData, corrupted: bool, slot_name: Option<&str>, env: &EnvFacts<'_>, supports: impl Iterator<Item = (&'s SupportInstance, &'s &'s GrantedEffect)>) -> Vec<GemProperty> {
+    let has = |db: &ModDB<'_>| !db.mods("SupportedGemProperty").is_empty();
+    if !has(db) && !std::iter::successors(player, |p| p.parent()).any(has) {
+        return Vec::new();
+    }
+    let mut tmp = skill_layer(player);
+    let mut count = 0.0;
+    for (s, &se) in supports {
+        let (mut u, mut h) = (Vec::new(), Vec::new());
+        merge_instance_mods(cat, &mut tmp, se, InstanceInput { level: s.level, quality: s.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality }, None, None, &[], &mut u, &mut h);
+        if !se.hidden {
+            count += 1.0;
+        }
+    }
+    tmp.add_mod(smod("Multiplier:SupportCount", ModKind::Base, count, "Support Count"));
+    let tags: Vec<&str> = gem.tags.iter().map(String::as_str).collect();
+    let gi = GemInfo { name: &gem.name, tags: &tags, corrupted, base_flags: None };
+    let mut q = QueryConfig::new();
+    q.skill_name = Some(&gem.name);
+    q.gem_game_ids = Some(&cat.gem_game_ids);
+    q.skill_gem = Some(&gi);
+    q.slot_name = slot_name;
+    tmp.tabulate(Some(ModKind::List), &q, &["SupportedGemProperty"])
+        .iter()
+        .filter_map(|r| gem_property(&r.value, r.modifier))
+        .filter(|p| p.keywords.first().map(String::as_str) == Some("grants_active_skill"))
+        .collect()
+}
+
+/// Stages (`Multiplier:<Name>MaxStages`); `true` for a skill that has them.
+fn add_stages(db: &mut ModDB<'_>, cfg: &SkillCfg, name: &str, stage_count: Option<u32>) -> bool {
+    let key: String = name.split_whitespace().collect();
+    let per_projectile = cfg.with(|q| db.sum(ModKind::Base, q, &["MaxStagesPerAdditionalProjectile"]));
+    if per_projectile != 0.0 {
+        let additional = cfg.with(|q| db.sum(ModKind::Base, q, &["ProjectileCount"]) * db.more(q, &["ProjectileCount"])) - 1.0;
+        with_concat(&["Multiplier:", &key, "MaxStages"], |k| db.add_mod(smod(k, ModKind::Base, libm::floor(additional * per_projectile), "Additional Projectiles")));
+    }
+    let limit = with_concat(&["Multiplier:", &key, "MaxStages"], |k| cfg.with(|q| db.sum(ModKind::Base, q, &[k])));
+    if limit > 0.0 {
+        let min_stage = with_concat(&["Multiplier:", &key, "MinimumStage"], |k| cfg.with(|q| db.sum(ModKind::Base, q, &[k])));
+        let count = (stage_count.unwrap_or(1) as f64).max(1.0 + min_stage);
+        if count > 0.0 {
+            with_concat(&["Multiplier:", &key, "Stage"], |k| db.add_mod(smod(k, ModKind::Base, limit.min(count), "Base")));
+            with_concat(&["Multiplier:", &key, "StageAfterFirst"], |k| db.add_mod(smod(k, ModKind::Base, (limit - 1.0).min(count - 1.0), "Base")));
+        }
+    }
+    limit > 0.0
+}
+
+/// The skill's minions are Undead.
+fn raises_undead(cat: &SkillCatalog, eff: &GrantedEffect, skill_types: &BTreeSet<u32>) -> bool {
+    let has = |types: &BTreeSet<u32>, n: &str| cat.skill_types.has(types, n);
+    eff.id.starts_with("SummonSpectre")
+        || eff.id.starts_with("BindSpectre")
+        || eff.id == "RagingSpiritsPlayer"
+        || has(skill_types, "CreatesUndeadMinion")
+        || has(skill_types, "CreatesSkeletonMinion")
+        || (has(skill_types, "Minion")
+            && (matches!(eff.name.as_str(), "Raise Zombie" | "Unearth")
+                || eff.name.starts_with("Skeletal ")))
+}
+
+/// Build one active skill: types, eligibility, flags, cfg, skill ModDB, skill data, costs.
+/// `minion` builds a minion's skill (summoning-skill types for support eligibility, no trigger
+/// supports, weapon types ignored, no support `addFlags`).
+pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Option<&'a ModDB<'a>>, env: &EnvFacts<'_>, inherited_level: Option<u32>, msk: Option<&MinionSkillCtx<'_>>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
+    build_skill_ex(cx, d, player, env, inherited_level, msk, None, diags)
+}
+
+/// [`build_skill`] with optional reservation pool mask `[life, mana, spirit]` (see
+/// [`reservation_with_pools`]).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Option<&'a ModDB<'a>>, env: &EnvFacts<'_>, inherited_level: Option<u32>, msk: Option<&MinionSkillCtx<'_>>, res_pools: Option<[bool; 3]>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
+    let cat = cx.catalog;
+    let eff = d.effect;
+    let subject = || format!("group {} {}", d.group, eff.id);
+    let has = |types: &BTreeSet<u32>, n: &str| cat.skill_types.has(types, n);
+    let mut trusted = true;
+
+    // Stat set (§6.5): invalid indexes fall back to 1.
+    let n_sets = eff.stat_sets.len();
+    let mut ss = d.stat_set_index.unwrap_or(1);
+    if n_sets > 0 && (ss == 0 || ss > n_sets) {
+        diags.push(Diagnostic::warning("skill.invalid_stat_set", CAP06, subject(), format!("stat set {ss} of {} does not exist ({n_sets} sets); using 1", eff.id)));
+        ss = 1;
+    }
+    let stat_set = eff.stat_sets.get(ss.saturating_sub(1));
+    let mut flags = base_flags(cat, eff, stat_set);
     // A `fakeHit` base flag marks burning ground and other ignite-only parts.
     let mut fake_hit_ailment = flags.contains("fakeHit").then(|| "Ignite".to_string());
 
@@ -148,183 +427,21 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     // Weapon flags.
     // A shield skill lists shield types ("Targe") as its weapon types. Those name the shield it
     // strikes with, not the main hand, so they must not restrict either hand.
-    let shield_attack = flags.contains("shieldAttack");
     let mut tables: Vec<&Vec<String>> = Vec::new();
     if !eff.weapon_types.is_empty() && !has(&skill_types, "RequiresShield") {
         tables.push(&eff.weapon_types);
     }
-    for &i in &el.applied {
-        if !sup_effects[i].0.weapon_types.is_empty() {
-            tables.push(&sup_effects[i].0.weapon_types);
-        }
-    }
-    let (mut w1f, mut w2f) = (ModFlags::NONE, ModFlags::NONE);
-    const REPLACES_UNARMED: &str = "replace_main_hand_unarmed_attack_stats_with_nothing_type";
-    let own_attack_time = stat_set.filter(|s| s.stats.iter().any(|x| x == REPLACES_UNARMED) || s.constant_stats.iter().any(|(k, _)| k == REPLACES_UNARMED)).map(|s| {
-        let input = InstanceInput { level: d.level.max(0) as u32, quality: d.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality };
-        build_instance_stats(cat, eff, s, input).get("main_hand_base_weapon_attack_duration_ms")
-    });
-    let mut replaced_attack_time = None;
-    let attack = flags.contains("attack") || flags.contains("dotFromAttack");
-    let (mut f1, info1) = weapon_flags(cat, cx.game, env.weapon1.as_deref(), &tables);
-    // "Minion skills seem to ignore weapon types": the `None` weapon's flags and info.
-    let mut w1_type = env.weapon1.as_deref();
-    if f1.is_none() && msk.is_some() {
-        f1 = cx.game.weapon_types.get("None").map(|i| ModFlags(cat.mod_flag_bits.get(&i.flag).copied().unwrap_or(0)));
-        w1_type = Some("None");
-    }
-    let main_hand_only = has(&skill_types, "MainHandOnly") || flags.contains("forceMainHand");
-    match f1 {
-        // The shield is the weapon: only the off hand strikes, without any weapon flags.
-        _ if shield_attack => {
-            flags.insert("weapon2Attack".into());
-        }
-        Some(f) => {
-            if attack {
-                // Concoctions need an empty main hand but bring their own damage and attack time.
-                if let (true, Some(time)) = (f == ModFlags::UNARMED, own_attack_time.flatten().filter(|t| *t > 0.0)) {
-                    flags.insert("replaceUnarmed".into());
-                    replaced_attack_time = Some(time);
-                } else {
-                    w1f = if flags.contains("unarmed") { ModFlags::UNARMED } else { f };
-                }
-                flags.insert("weapon1Attack".into());
-                let melee_weapon = w1_type.and_then(|t| cx.game.weapon_types.get(t)).is_some_and(|i| i.melee);
-                if melee_weapon && flags.contains("melee") {
-                    flags.remove("projectile");
-                } else if !melee_weapon && flags.contains("projectile") {
-                    flags.remove("melee");
-                }
-            }
-        }
-        None => {
-            if (has(&skill_types, "DualWieldOnly") || main_hand_only || info1) && msk.is_none() {
-                disabled.get_or_insert_with(|| "Main Hand weapon is not usable with this skill".into());
-            }
-        }
-    }
-    if !main_hand_only && !shield_attack {
-        let (f2, info2) = weapon_flags(cat, cx.game, env.weapon2.as_deref(), &tables);
-        match f2 {
-            Some(f) => {
-                if has(&skill_types, "DualWieldRequiresDifferentTypes") && env.weapon1 == env.weapon2 {
-                    disabled.get_or_insert_with(|| "Weapon Types Need to be Different".into());
-                } else if attack && !flags.contains("replaceUnarmed") {
-                    w2f = if flags.contains("unarmed") { ModFlags::UNARMED } else { f };
-                    flags.insert("weapon2Attack".into());
-                }
-            }
-            None => {
-                if (has(&skill_types, "DualWieldOnly") || info2) && msk.is_none() {
-                    disabled.get_or_insert_with(|| "Off Hand weapon is not usable with this skill".into());
-                }
-            }
-        }
-    }
-    if flags.contains("attack") && flags.contains("weapon1Attack") && flags.contains("weapon2Attack") {
-        flags.insert("bothWeaponAttack".into());
-    }
+    tables.extend(applied_effects.iter().map(|e| &e.weapon_types).filter(|t| !t.is_empty()));
+    let inp0 = InstanceInput { level: d.level.max(0) as u32, quality: d.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality };
+    let hands = Hands::of(cx, env, eff, stat_set, inp0, &tables, &skill_types, msk.is_some(), &mut flags, &mut disabled);
 
-    // Stat-map skill flags (`statMap[stat].skillFlag` with a non-zero value).
-    // Only build the preview stat table when at least one stat of this set/effect maps to a skillFlag.
     if let Some(set) = stat_set {
-        let has_skill_flag = |s: &String| cat.global_stat_map.get(s).is_some_and(|m| m.skill_flag.is_some() || m.fake_hit_ailment.is_some());
-        let may_have_flag = set.stats.iter().any(has_skill_flag)
-            || set.constant_stats.iter().any(|(s, _)| has_skill_flag(s))
-            || (d.quality > 0.0 && eff.quality_stats.iter().any(|(s, _)| has_skill_flag(s)))
-            || (d.quality > 0.0 && env.opts.include_alt_quality && eff.alt_quality_stats.iter().any(|(s, _)| has_skill_flag(s)));
-        if may_have_flag {
-            let inp0 = InstanceInput { level: d.level.max(0) as u32, quality: d.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality };
-            for (stat, v) in &build_instance_stats(cat, eff, set, inp0).entries {
-                if *v != 0.0 {
-                    let Some(m) = cat.global_stat_map.get(stat) else { continue };
-                    if let Some(f) = &m.skill_flag {
-                        flags.insert(f.clone());
-                    }
-                    if let Some(a) = &m.fake_hit_ailment {
-                        flags.insert("fakeHit".into());
-                        fake_hit_ailment = Some(a.clone());
-                    }
-                }
-            }
-        }
+        stat_map_flags(cat, eff, set, inp0, &mut flags, &mut fake_hit_ailment);
     }
 
-    // Mod flags and keyword flags.
-    let mut mf = ModFlags::NONE;
-    if flags.contains("hit") {
-        mf |= ModFlags::HIT;
-    }
-    if flags.contains("attack") || flags.contains("nonWeaponAttack") {
-        mf |= ModFlags::ATTACK;
-    } else if flags.contains("thorns") {
-        mf |= ModFlags::THORNS;
-    } else {
-        mf |= ModFlags::CAST;
-        if flags.contains("spell") {
-            mf |= ModFlags::SPELL;
-        }
-    }
-    if flags.contains("melee") {
-        mf |= ModFlags::MELEE;
-    } else if flags.contains("projectile") {
-        mf |= ModFlags::PROJECTILE;
-        flags.insert("chaining".into());
-    }
-    if flags.contains("area") {
-        mf |= ModFlags::AREA;
-    }
-    let mut kf = KeywordFlags::NONE;
-    if flags.contains("hit") {
-        kf |= KeywordFlags::HIT;
-    }
-    for (ty, k) in [
-        ("Aura", KeywordFlags::AURA),
-        ("AppliesCurse", KeywordFlags::CURSE),
-        ("Warcry", KeywordFlags::WARCRY),
-        ("Movement", KeywordFlags::MOVEMENT),
-        ("Vaal", KeywordFlags::VAAL),
-        ("Lightning", KeywordFlags::LIGHTNING),
-        ("Cold", KeywordFlags::COLD),
-        ("Fire", KeywordFlags::FIRE),
-        ("Chaos", KeywordFlags::CHAOS),
-        ("Physical", KeywordFlags::PHYSICAL),
-    ] {
-        if has(&skill_types, ty) {
-            kf |= k;
-        }
-    }
-    if flags.contains("weapon1Attack") && w1f.intersects(ModFlags::BOW) {
-        kf |= KeywordFlags::BOW;
-    }
-    if flags.contains("brand") {
-        kf |= KeywordFlags::BRAND;
-    }
-    if flags.contains("arrow") {
-        kf |= KeywordFlags::ARROW;
-    }
-    if flags.contains("totem") {
-        kf |= KeywordFlags::TOTEM;
-    } else if flags.contains("trap") {
-        kf |= KeywordFlags::TRAP;
-    } else if flags.contains("mine") {
-        kf |= KeywordFlags::MINE;
-    } else if !has(&skill_types, "Triggered") {
-        flags.insert("selfCast".into());
-    }
-    // Skills that throw a Trap, and the skills those Traps trigger, are Trap skills.
-    if has(&skill_types, "ThrowsTrap") || has(&skill_types, "TriggeredByTrap") {
-        kf |= KeywordFlags::TRAP;
-    }
-    if has(&skill_types, "Attack") {
-        kf |= KeywordFlags::ATTACK;
-    }
-    if has(&skill_types, "Spell") && !flags.contains("cast") {
-        kf |= KeywordFlags::SPELL;
-    }
-
+    let (mf, kf) = mod_flags(cat, &skill_types, hands.weapon1, &mut flags);
     let mut cfg = SkillCfg {
-        flags: mf | w1f,
+        flags: mf | hands.weapon1,
         keyword_flags: kf,
         skill_name: eff.name.strip_prefix("Vaal ").unwrap_or(&eff.name).to_string(),
         summon_skill_name: msk.map(|m| m.summon_skill_name.to_string()),
@@ -367,32 +484,10 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     if disabled.is_none() {
         // Support mods (all their stat sets) and level-row extras.
         for (s, &se) in applied.iter().zip(applied_effects.iter()) {
-            let mut src: Option<String> = None;
-            let mut src_str = || src.get_or_insert_with(|| format!("Skill:{}", se.id)).clone();
             merge_instance_mods(cat, &mut db, se, InstanceInput { level: s.level, quality: s.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality }, None, None, &[], &mut unmapped, &mut hooks);
             hooks.extend(se.hooks.iter().cloned());
             if let Some(row) = se.level(s.level) {
-                if let Some(v) = row.get("manaMultiplier") {
-                    db.add_mod(smod("SupportManaMultiplier", ModKind::More, v, &src_str()));
-                }
-                if let Some(v) = row.get("reservationMultiplier") {
-                    db.add_mod(smod("ReservationMultiplier", ModKind::More, v, &src_str()));
-                }
-                if let Some(v) = row.get("manaReservationPercent") {
-                    skill_data.insert("manaReservationPercent".into(), v);
-                }
-                if let Some(v) = row.get("spiritReservationFlat") {
-                    db.add_mod(smod("ExtraSpirit", ModKind::Base, v, &src_str()));
-                }
-                if let Some(v) = row.get("cooldown") {
-                    db.add_mod(smod("CooldownRecovery", ModKind::Base, v, &src_str()));
-                }
-                if let Some(v) = row.get("PvPDamageMultiplier") {
-                    db.add_mod(smod("PvpDamageMultiplier", ModKind::More, v, &src_str()));
-                }
-                if let Some(v) = row.get("storedUses") {
-                    skill_data.insert("storedUses".into(), v);
-                }
+                add_support_row(&mut db, &mut skill_data, row, &format!("Skill:{}", se.id));
             }
             if se.is_trigger && disabled.is_none() {
                 if triggered_by.is_some() {
@@ -416,54 +511,18 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         }
 
         // `SupportedGemProperty` from the supports applied to this gem (and the actor).
-        // Skip rebuilding the temporary support ModDB when neither the merged supports nor any
-        // ancestor player layer contains any `SupportedGemProperty` mod at all.
         if let Some(gem) = d.gem.filter(|g| !g.has_tag("support")) {
-            let has_supported_prop = {
-                let mut found = !db.mods("SupportedGemProperty").is_empty();
-                if !found {
-                    let mut cur = player;
-                    while let Some(p) = cur {
-                        if !p.mods("SupportedGemProperty").is_empty() {
-                            found = true;
-                            break;
-                        }
-                        cur = p.parent();
-                    }
+            for p in supported_gem_properties(cat, player, &db, gem, d.corrupted, cfg.slot_name.as_deref(), env, applied.iter().zip(&applied_effects)) {
+                match p.key.as_str() {
+                    "level" => level += p.value as i64,
+                    "quality" => quality += p.value,
+                    _ => {}
                 }
-                found
-            };
-            if has_supported_prop {
-                let mut tmp = skill_layer(player);
-                let mut sc = 0.0;
-                for (s, &se) in applied.iter().zip(applied_effects.iter()) {
-                    let (mut u, mut h) = (Vec::new(), Vec::new());
-                    merge_instance_mods(cat, &mut tmp, se, InstanceInput { level: s.level, quality: s.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality }, None, None, &[], &mut u, &mut h);
-                    if !se.hidden {
-                        sc += 1.0;
-                    }
+                let mut m = smod(&format!("GemSupport{}", upper_first(&p.key)), ModKind::Base, p.value, p.source.as_deref().unwrap_or(""));
+                if let Some(t) = p.tag.filter(|t| t.kind == Some(TagKind::GemTag)) {
+                    m = m.tag(t);
                 }
-                tmp.add_mod(smod("Multiplier:SupportCount", ModKind::Base, sc, "Support Count"));
-                let tags: Vec<&str> = gem.tags.iter().map(String::as_str).collect();
-                let gi = GemInfo { name: &gem.name, tags: &tags, corrupted: d.corrupted, base_flags: None };
-                let mut q = QueryConfig::new();
-                q.skill_name = Some(&gem.name);
-                q.gem_game_ids = Some(&cat.gem_game_ids);
-                q.skill_gem = Some(&gi);
-                q.slot_name = cfg.slot_name.as_deref();
-                let props: Vec<GemProperty> = tmp.tabulate(Some(ModKind::List), &q, &["SupportedGemProperty"]).iter().filter_map(|r| gem_property(&r.value, r.modifier)).collect();
-                for p in props.iter().filter(|p| p.keywords.first().map(String::as_str) == Some("grants_active_skill")) {
-                    match p.key.as_str() {
-                        "level" => level += p.value as i64,
-                        "quality" => quality += p.value,
-                        _ => {}
-                    }
-                    let mut m = smod(&format!("GemSupport{}", upper_first(&p.key)), ModKind::Base, p.value, p.source.as_deref().unwrap_or(""));
-                    if let Some(t) = p.tag.clone().filter(|t| t.kind == Some(pob2_mods::TagKind::GemTag)) {
-                        m = m.tag(t);
-                    }
-                    db.add_mod(m);
-                }
+                db.add_mod(m);
             }
         }
         for p in &d.gem_properties {
@@ -532,7 +591,7 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         }
         level_row = Some(r.clone());
     }
-    if let Some(t) = replaced_attack_time {
+    if let Some(t) = hands.own_attack_time {
         skill_data.insert("attackTime".into(), t);
     }
 
@@ -541,22 +600,8 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         let extra_mods: Vec<Mod> = cfg.with(|q| db.list(q, &["ExtraSkillMod"])).into_iter().filter_map(|v| if let ModValue::List(ListPayload::Wrapped { inner, .. }) = v { Some(*inner) } else { None }).collect();
         extra_skill_mod_list.clone_from(&extra_mods);
         db.add_list(extra_mods);
-        // Stages (`Multiplier:<Name>MaxStages`).
-        let key: String = eff.name.split_whitespace().collect();
-        let per_projectile = cfg.with(|q| db.sum(ModKind::Base, q, &["MaxStagesPerAdditionalProjectile"]));
-        if per_projectile != 0.0 {
-            let additional = cfg.with(|q| db.sum(ModKind::Base, q, &["ProjectileCount"]) * db.more(q, &["ProjectileCount"])) - 1.0;
-            with_concat(&["Multiplier:", &key, "MaxStages"], |k| db.add_mod(smod(k, ModKind::Base, libm::floor(additional * per_projectile), "Additional Projectiles")));
-        }
-        let limit = with_concat(&["Multiplier:", &key, "MaxStages"], |k| cfg.with(|q| db.sum(ModKind::Base, q, &[k])));
-        if limit > 0.0 {
+        if add_stages(&mut db, &cfg, &eff.name, d.stage_count) {
             flags.insert("multiStage".into());
-            let min_stage = with_concat(&["Multiplier:", &key, "MinimumStage"], |k| cfg.with(|q| db.sum(ModKind::Base, q, &[k])));
-            let count = (d.stage_count.unwrap_or(1) as f64).max(1.0 + min_stage);
-            if count > 0.0 {
-                with_concat(&["Multiplier:", &key, "Stage"], |k| db.add_mod(smod(k, ModKind::Base, limit.min(count), "Base")));
-                with_concat(&["Multiplier:", &key, "StageAfterFirst"], |k| db.add_mod(smod(k, ModKind::Base, (limit - 1.0).min(count - 1.0), "Base")));
-            }
         }
         // SkillData (a minion skill's parent is empty: the player's `env.modDB` list first).
         let mut values = Vec::new();
@@ -612,15 +657,7 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         diags.push(Diagnostic::warning("skill.trigger_unmodelled", CAP06, subject(), "player trigger rates are not modelled (oracle parity: player triggers off)"));
     }
 
-    let is_undead_minion = eff.id.starts_with("SummonSpectre")
-        || eff.id.starts_with("BindSpectre")
-        || eff.id == "RagingSpiritsPlayer"
-        || has(&skill_types, "CreatesUndeadMinion")
-        || has(&skill_types, "CreatesSkeletonMinion")
-        || (has(&skill_types, "Minion")
-            && (matches!(eff.name.as_str(), "Raise Zombie" | "Unearth")
-                || eff.name.starts_with("Skeletal ")));
-    if is_undead_minion {
+    if raises_undead(cat, eff, &skill_types) {
         if let Some(tid) = cat.skill_types.id("CreatesUndeadMinion") {
             skill_types.insert(tid);
         }
@@ -666,8 +703,8 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         skill_types,
         minion_skill_types: eff.minion_skill_types.clone(),
         skill_flags: flags,
-        weapon1_flags: w1f,
-        weapon2_flags: w2f,
+        weapon1_flags: hands.weapon1,
+        weapon2_flags: hands.weapon2,
         cfg,
         support_list: d.supports.clone(),
         supports: applied,

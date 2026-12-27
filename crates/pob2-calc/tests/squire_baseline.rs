@@ -116,7 +116,6 @@ fn evaluate(xml: &str, (_, boss, parried, broken): (&str, bool, bool, bool)) -> 
         overrides = overrides.set("conditionEnemyArmourBroken", ConfigValue::Bool(true));
     }
     let opts = Phase2Options { build: BuildOptions { overrides, ..Default::default() }, ..Default::default() };
-    let cat = pob2_calc::SkillCatalog::from_pack(common::pack()).unwrap();
     evaluate_build_phase2(common::pack(), common::game(), common::parser(), common::tree_data(), &catalog(), &doc, &opts)
 }
 
