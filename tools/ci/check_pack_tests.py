@@ -202,7 +202,7 @@ def main():
         print(f"error: {b} ({SCRIPT.relative_to(ROOT).as_posix()})", file=sys.stderr)
     every = [m for m in units.values()] + [m for t in targets.values() for m in t.values()]
     print(f"{len(every)} tests scanned: {len(listed)} pack-backed unit tests listed, {len(free)} pack-free integration targets")
-    print(f"note: {sum('optional' in m and 'required' not in m for m in every)} tests check nothing unless packs/poe2-1_0.pack is installed (CI does not have it)")
+    print(f"note: {sum('optional' in m and 'required' not in m for m in every)} tests check nothing unless packs/poe2-1_0.pack is installed")
     if bad:
         sys.exit(1)
 

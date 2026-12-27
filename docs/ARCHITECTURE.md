@@ -110,7 +110,51 @@ All code in this repository is bound by three non-negotiable architectural invar
   - Provenance breakdowns are built into `ModDB` queries (zero-overhead when disabled, full source tree when requested).
   - Every deliberate difference from the Lua oracle is registered in [divergences.json](divergences.json).
 
-## 4. Repository File Map
+## 4. Where to Find Each Concern
+
+Paths are relative to `crates/`. Start here, then read the `//!` header of the file: it says what the file does and which PoB2 module it ports.
+
+| Concern | Code | Tests that fail first |
+|---|---|---|
+| Reading a build (GGG JSON, PoB2 XML, `.build`, item text) | `pob2-model/src/` (`ggg.rs`, `pob_xml.rs`, `ggg_build.rs`, `itemtext.rs`, `clipboard.rs`) | `pob2-model/tests/` |
+| Mod text to modifiers | `pob2-mods/src/parser.rs`, PoE2 additions in `pob2-mods/src/poe2_ext.rs`, `poe2_ext_items.rs`, `poe2_ext_tree.rs` | `pob2-mods/tests/golden_modcache.rs`, `pob2-calc/tests/phase10_coverage_audit.rs` |
+| Modifier sums, conditions, read tracing | `pob2-mods/src/db/` | `pob2-mods/tests/moddb.rs` |
+| Passive tree, jewels, paths | `pob2-tree/src/` | `pob2-tree/tests/` |
+| One item's local math, runes, flasks | `pob2-calc/src/item/` | `pob2-calc/tests/equipment_parity.rs` |
+| What is equipped, augment limits, disabled slots | `pob2-calc/src/equipment.rs` | `pob2-calc/tests/equipment_parity.rs` |
+| Config options and conditions | `pob2-calc/src/config.rs`, `pob2-calc/src/mechanics/conditions.rs` | `pob2-calc/tests/phase11_mechanics.rs` |
+| Gems, supports, skill construction | `pob2-calc/src/skills/`, `pob2-calc/src/gem.rs` | `pob2-calc/tests/skills.rs` |
+| Skill rules PoB2 does not model | `pob2-calc/src/mechanics/`, `pob2-calc/src/hooks/` | `pob2-calc/tests/phase11_mechanics.rs` |
+| Attributes, pools, charges, flasks, enemy | `pob2-calc/src/perform/`, `pob2-calc/src/defence.rs`, `pob2-calc/src/recovery.rs` | `pob2-calc/tests/phase1_parity.rs` |
+| Buffs, curses, Spirit reservation | `pob2-calc/src/buffs.rs`, `pob2-calc/src/reservation.rs` | `pob2-calc/tests/phase3_parity.rs`, `phase3_mechanics.rs` |
+| Hit damage, crit, speed, ailments | `pob2-calc/src/offence/`, `pob2-calc/src/ailments.rs` | `pob2-calc/tests/phase2_parity.rs`, `phase2_mechanics.rs` |
+| EHP and maximum hits | `pob2-calc/src/ehp/` | `pob2-calc/tests/phase5_ehp.rs` |
+| Minions, spectres, totems | `pob2-calc/src/minions.rs`, `pob2-calc/src/infernal_legion.rs` | `pob2-calc/tests/phase4_parity.rs` |
+| Summon Squire (no PoB2 reference) | `pob2-calc/src/squire/`; hand-set numbers only in `values.rs` | `pob2-calc/tests/squire_baseline.rs`, `poe2_1_0_regression.rs` |
+| Full DPS | `pob2-calc/src/fulldps.rs` | `pob2-calc/tests/phase5_fulldps.rs` |
+| Order of the calculation passes | `pob2-calc/src/phase1.rs`, `pob2-calc/src/phase2/` | `pob2-calc/tests/end_to_end.rs`, `phase12_pipeline.rs` |
+| Fast tree edits: what may be reused | `pob2-calc/src/snapshot/`; which reads each stage makes: `pob2-calc/src/phase2/offdef_analysis.rs`, `fulldps_analysis.rs` | `pob2-calc/tests/phase6_snapshot.rs`, `phase6_sweeps.rs` |
+| What-if edits, scorecard | `pob2-calc/src/overlay/` | `pob2-calc/tests/phase6_overlay.rs` |
+| Node Power, power report, upgrade search | `pob2-calc/src/sweep/`, `pob2-calc/src/optimize.rs` | `pob2-calc/tests/phase6_sweeps.rs`, `phase10_combo.rs` |
+| Trade weights and `sum_to_beat` | `pob2-runtime/src/weights.rs`; hand-set worths only in its `estimate` module | `pob2-runtime/tests/weights_scoring.rs`, `weights_golden.rs` |
+| Ranking pasted listings, auditing gear | `pob2-runtime/src/listings.rs`, `pob2-runtime/src/audit.rs` | unit tests in `pob2-runtime/src/engine.rs` |
+| RPC methods and sessions | `pob2-runtime/src/engine.rs`, `pob2-runtime/src/sessions.rs`; wire types in `pob2-sdk/src/` | `pob2-cli/tests/`, `pob2-sdk/tests/` |
+| Command line and transports | `pob2-cli/src/cli/`, `pob2-cli/src/serve.rs`, `pob2-cli/src/http.rs`, `pob2-cli/src/mcp.rs` | `pob2-cli/tests/cli.rs` |
+| Building the Data Pack from the game | `pob2-ggpk/src/build_pack/`; one `cmd_*` function per command in `pob2-ggpk/src/main.rs` | `pob2-ggpk -- verify-pack`, `pob2-cli/tests/single_pack.rs` |
+| Pack file format | `pob2-data/src/format.rs`, `pob2-data/src/model.rs` | unit tests in `pob2-data/src/` |
+| PoB2 parity gate | `pob2-parity/src/gate.rs`, `phase1.rs` to `phase6.rs`; accepted differences in [divergences.json](divergences.json) | `pob2-parity/tests/` |
+
+Three kinds of reference back these tests, and only the first shows that a number is right against another program:
+
+- **Oracle snapshots** (`fixtures/snapshots/`): values captured from PoB2.
+- **Rule tests** (`*_mechanics.rs`, `poe2_1_0_regression.rs`, `weights_scoring.rs`): the expected value is worked out from gem text or game data.
+- **Baselines written by this engine** (`fixtures/baselines/`, `squire-1_0.json`, `weights_1_0.jsonl`): they only show that something changed. Explain a change before rewriting one.
+
+### Functions That Are Long on Purpose
+
+Some functions stay above 300 lines because a split would hide the thing a reader checks. They are flat rule tables (`parse_poe2_1_0_tree`, `exclusive_table`, `rules_unique`), one-arm-per-case dispatch (`dispatch`, `parse_args`), or ports that follow PoB2's statement order line for line, where order decides the last bit of the result (`parse_mod`, `offence/damage.rs`, `offence/conversions.rs`, `ehp/mitigation.rs`). Split others along the stage they compute, and prove the outputs unchanged with `python tools/ci/check.py pack`.
+
+## 5. Repository File Map
 
 ```text
 pob2-core/
@@ -124,7 +168,7 @@ pob2-core/
 ├── crates/
 │   ├── pob2-data/                     # Compiled .pack binary format & embedded rules
 │   ├── pob2-model/                    # BuildDoc (incl. SocketGroup.innate_slot), GGG/XML/.build/clipboard IO
-│   ├── pob2-mods/                     # Mod algebra, mod-text parser, poe2_ext*.rs & ModDB
+│   ├── pob2-mods/                     # Mod algebra, mod-text parser (parser.rs), poe2_ext*.rs & ModDB
 │   │   └── src/db/                    # Deterministic CoW ModDB query engine
 │   │       ├── mod.rs                 # ModDB struct, PresenceBloom, BucketMap, QueryConfig, ActorCtx
 │   │       ├── stat_id.rs             # StatId(u32) global/L1 interner & pure-ALU fx_hash_str
@@ -139,7 +183,13 @@ pob2-core/
 │   ├── pob2-tree/                     # Passive tree graph, Weapon Set I/II, pathing, jewels
 │   ├── pob2-calc/
 │   │   ├── src/
-│   │   │   ├── phase1.rs, phase2/     # Pools/defence & single-skill offence orchestration
+│   │   │   ├── phase1.rs              # Pools/defence pipeline: BuildDoc -> config -> tree -> perform
+│   │   │   ├── phase2/                # Full pipeline: pass 1, pass 2 and what each stage read
+│   │   │   │   ├── mod.rs             # Entry points, Phase2Evaluation & options
+│   │   │   │   ├── pass1.rs, pass2.rs # Attributes/buffs/pools, then offence & defence
+│   │   │   │   ├── fulldps_pass.rs, minion_buffs.rs # Full DPS pass & the minions each skill brings
+│   │   │   │   ├── traced.rs, replay.rs, env_delta.rs # Recording a run per stage & replaying it
+│   │   │   │   └── offdef_analysis.rs, fulldps_analysis.rs # Which reads the sweep outputs depend on
 │   │   │   ├── offence/               # Single-skill offence & DPS pipeline
 │   │   │   │   ├── mod.rs             # Top-level offence orchestration & re-exports
 │   │   │   │   ├── state.rs           # Pass, OffenceResult, Off state & query helpers
@@ -178,8 +228,14 @@ pob2-core/
 │   │   │   │   ├── weapon.rs          # calcLocal consumption, weapon/armour/flask/charm resolution
 │   │   │   │   ├── runes.rs           # Rune/Soul Core stacking, augments & reverse-lookup inference
 │   │   │   │   └── tests.rs           # Local mods, scaling, rune inference & item edit tests
-│   │   │   ├── gem.rs, buffs.rs, reservation.rs, equipment.rs, tree.rs, stat_keys.rs
+│   │   │   ├── config.rs, constants.rs # Build configuration & static game data from the pack
+│   │   │   ├── gem.rs, buffs.rs, reservation.rs, equipment.rs, affinity.rs, tree.rs, stat_keys.rs
+│   │   │   ├── inspect.rs, modjson.rs # Item facts for UIs & decoding of oracle mods
 │   │   │   ├── minions.rs, infernal_legion.rs, fulldps.rs
+│   │   │   ├── squire/                # Summon Squire, which PoB2 has no reference for
+│   │   │   │   ├── mod.rs, gear.rs    # Public types & equipment (item text, squire-gear/1 JSON)
+│   │   │   │   ├── setup.rs, eval.rs  # Pass 1 (gems, gear, actor) & pass 2 (Life, defences, damage)
+│   │   │   │   └── values.rs          # The numbers set by hand, each with source & confidence
 │   │   │   ├── hooks/                 # Modular skill preDamageFunc hooks
 │   │   │   │   ├── mod.rs             # NATIVE_HOOKS registry (20/20 hooks)
 │   │   │   │   ├── channeling.rs      # Bonestorm, Detonating Arrow, Flameblast, Incinerate, Snipe, ...
@@ -197,7 +253,12 @@ pob2-core/
 │   │   │   │   ├── active_skills.rs   # Flagship active-skill native stat mappings
 │   │   │   │   ├── supports.rs        # Native stat map for unmapped supports & skills
 │   │   │   │   └── supports_stateful.rs # State-gated & enemy-condition support gems
-│   │   │   ├── snapshot/, breakdown.rs
+│   │   │   ├── breakdown.rs           # Provenance trees behind each number
+│   │   │   ├── snapshot/              # Immutable base snapshot & fast tree-edit evaluation
+│   │   │   │   ├── mod.rs             # BaseSnapshot construction & public API
+│   │   │   │   ├── tree_diff.rs, delta.rs # What an edit changed & whether a stage can notice
+│   │   │   │   ├── evaluate.rs, main_sweep.rs, fulldps.rs # Full edit, main-skill sweep, Full DPS sweep
+│   │   │   │   └── overlay.rs, pass1_cache.rs # Reuse questions both sweeps ask & repeated pass 1 results
 │   │   │   ├── overlay/               # What-if overlays, 5-Dimension Scorecard & Red Flags
 │   │   │   │   ├── mod.rs
 │   │   │   │   ├── edits.rs           # OverlayEdit wire parsing, validation, Plan & BuildDoc cloning
@@ -226,8 +287,14 @@ pob2-core/
 │   │   └── tests/                     # Phase 1..12 integration, coverage, & innate-slot tests
 │   ├── pob2-encyclopedia/             # Offline PoE2 1.0 encyclopedia library & CLI
 │   ├── pob2-sdk/                      # Typed SDK requests/responses & JSON Schema generator
-│   ├── pob2-runtime/                  # Shared wasm32-safe RPC engine, calc, sessions, search, server & clock
+│   ├── pob2-runtime/                  # Shared wasm32-safe RPC engine
+│   │   ├── src/engine.rs, server.rs, sessions.rs # Dispatch, connections & edit sessions
+│   │   ├── src/calc.rs, phase6.rs, search.rs # Evaluation, what-if/sweep & search methods
+│   │   ├── src/weights.rs, gems.rs    # Trade stat weights & gem ranking
+│   │   └── src/listings.rs, audit.rs  # Pasted listings & weakest equipped slot
 │   ├── pob2-cli/                      # `pob2` binary: CLI, transports (stdio/IPC/HTTP+WS), `pob2 ui`
+│   │   ├── src/serve.rs, http.rs, wire.rs, mcp.rs, client.rs # Servers, framing & MCP
+│   │   ├── src/discovery.rs, selftest.rs, skill.rs # Pack search, --selftest & --skill text
 │   │   └── src/cli/                   # Argument parsing & one-shot command dispatch
 │   │       ├── mod.rs                 # CLI entry point, JSON output envelope & re-exports
 │   │       ├── args.rs                # Usage string, DiagLevel, Args & parse_args
@@ -242,12 +309,12 @@ pob2-core/
 │   │       ├── mod.rs                 # BuildPackOutput, PackBuilder entry points & re-exports
 │   │       ├── tree.rs                # Passive tree section from .psg, PassiveSkills & .csd
 │   │       ├── skills.rs              # Skill gems, granted effects & per-level stats
-│   │       ├── stats.rs               # Skill stat-set JSON, cost types & skill globals
-│   │       ├── items.rs               # Item bases, runes/soul cores & liquid emotions
+│   │       ├── stat_sets.rs, stats.rs # Skill stat sets, cost types & skill globals
+│   │       ├── items.rs, bases.rs, affixes.rs # Runes & emotions, item bases, modifier pools
 │   │       ├── uniques.rs             # Unique item catalog / overlay stub assembly
 │   │       ├── world.rs               # Monsters, constants, quest rewards, config, world & hooks
 │   │       └── verify.rs              # Field-by-field parity verification against reference pack
-│   └── pob2-parity/                   # Differential oracle harness & Phase 0..6 parity tests
+│   └── pob2-parity/                   # Oracle harness: src/gate.rs runs src/phase1.rs..phase6.rs, divergences.rs applies the ledger
 ├── sdk/ts/                            # TypeScript/JS client SDK & Node test suite
 ├── ui/                                # Reference & Testing UI, SDK-only
 │   ├── build.mjs                      # Zero-dep ES module bundler & static checker -> ui/dist/
@@ -263,6 +330,7 @@ pob2-core/
 ├── fixtures/                          # Character fixtures (`moonlaif`, archetypes), oracle snapshots & engine baseline
 ├── packs/                             # Gitignored compiled `.pack` bundles (local build/dev)
 └── tools/
+    ├── ci/check.py                    # Every check CI runs, as one command
     ├── ci/test-no-pack.sh             # Cross-OS pack-free CI test runner
     ├── ci/check_pack_tests.py         # Fails when a pack-backed test is missing from test-no-pack.sh
     ├── oracle/                        # Quarantined offline Lua oracle runner

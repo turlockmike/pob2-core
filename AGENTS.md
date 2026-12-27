@@ -1,6 +1,6 @@
 # pob2-core Agent & Contributor Guidelines
 
-See also `CONTRIBUTING.md` and `docs/ARCHITECTURE.md`.
+See also `CONTRIBUTING.md` and `docs/ARCHITECTURE.md` (section 4 maps each concern to its code and tests).
 
 ## Core vs. UI Boundary (Read First!)
 
@@ -26,6 +26,9 @@ See also `CONTRIBUTING.md` and `docs/ARCHITECTURE.md`.
 ## Fast Verification Commands
 
 ```powershell
+# Everything CI runs, in one command (needs packs/poe2-1_0.pack for the pack-backed part)
+python tools/ci/check.py
+
 # Fast core unit tests (~1-3s)
 cargo test -p pob2-model --lib
 cargo clippy --offline -p pob2-data -p pob2-model -p pob2-mods -p pob2-tree -p pob2-calc -p pob2-runtime -p pob2-cli --all-targets -- -D warnings

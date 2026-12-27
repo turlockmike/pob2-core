@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rust tests that run without the gitignored Data Pack (packs/poe2-1_0.pack). Used by
-# .github/workflows/ci.yml on every OS; run locally the same way:
-#   bash tools/ci/test-no-pack.sh
+# CI on every OS, through the `no-pack` check of tools/ci/check.py. To run only this:
+#   python tools/ci/check.py no-pack
 #
 # Pack-dependent tests fail loudly when packs/ is missing (CAP-12 parity must never silently
 # skip), so CI selects the pack-free set instead of running the whole workspace:
@@ -12,6 +12,7 @@
 # To check the selection, move packs/ aside and run this script.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+PYTHON=${PYTHON:-python}
 
 # A new test that opens a pack goes into PACK_UNIT_TESTS; tools/ci/check_pack_tests.py fails until
 # it does. The `pack-tests` CI job runs the whole workspace with the pack, these tests included.
@@ -52,8 +53,8 @@ PACK_UNIT_TESTS=(
 skips=()
 for t in "${PACK_UNIT_TESTS[@]}"; do skips+=(--skip "$t"); done
 
-python tools/ci/check_pack_tests.py --selftest
-python tools/ci/check_pack_tests.py
+"$PYTHON" tools/ci/check_pack_tests.py --selftest
+"$PYTHON" tools/ci/check_pack_tests.py
 cargo test --workspace --release --locked --lib --bins -- --exact "${skips[@]}"
 cargo test --release --locked -p pob2-model --test clipboard -- --skip every_fixture_base_is_in_the_pack
 cargo test --release --locked -p pob2-mods --test moddb

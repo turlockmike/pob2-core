@@ -57,7 +57,7 @@ See [apps/pob-redux/README.md](apps/pob-redux/README.md) for platform prerequisi
 
 ### Documentation & Core Invariants
 
-- **[Architecture & File Map](docs/ARCHITECTURE.md)** — Crate dependency graph, Static Parity vs. PoE2-Native Realism/Combo modes, C1–C3 invariants, and the modular directory map.
+- **[Architecture & File Map](docs/ARCHITECTURE.md)** — Crate dependency graph, Static Parity vs. PoE2-Native Realism/Combo modes, C1–C3 invariants, and where to find each concern, with its tests.
 - **[Performance Report](docs/PERFORMANCE.md)** — Release benchmarks (measured before the move to 1.0) for single evaluations, `BaseSnapshot`, full 3,270-node tree sweeps, and 50-item upgrade sweeps.
 - **[Accuracy, Parity & Coverage](docs/ACCURACY.md)** — What each check proves, parity with PoB2, coverage of the game text, and the registered divergences.
 - **[Divergences Ledger](docs/divergences.json)** — Machine-checked registry of every intentional `oracle_bug` fix and `beyond_pob` PoE2 mechanic.
@@ -79,47 +79,30 @@ See [apps/pob-redux/README.md](apps/pob-redux/README.md) for platform prerequisi
 | `cargo coverage` | Run the pack-wide modifier, hook, and flag coverage audit |
 | `cargo profile-calc` | Run the `--release` stage and sweep micro-profiler |
 
-### Linux / macOS
+### Every Check CI Runs
 
 ```bash
-# Lint (0 warnings enforced)
-cargo clippy --workspace --all-targets -- -D warnings
-
-# Build release binaries
-cargo build --release -p pob2-cli -p pob2-pack -p pob2-ggpk -p pob2-parity
-
-# Pack-free test suite (identical to GitHub Actions CI — works without packs/)
-bash tools/ci/test-no-pack.sh
-
-# Latency budgets (opt-in, on a quiet machine; the same tests only print timings without POB2_PERF=1)
-POB2_PERF=1 cargo test --release -p pob2-calc -p pob2-tree -p pob2-model -p pob2-runtime -p pob2-encyclopedia -p pob2-cli -- --test-threads=1
-
-# Full Rust tests (requires packs/poe2-1_0.pack)
-cargo test --release -p pob2-model -p pob2-mods -p pob2-calc -p pob2-sdk -p pob2-cli -p pob2-wasm -- --test-threads=1
-
-# Phase 5 parity & cross-platform determinism gate (requires packs/poe2-1_0.pack)
-cargo test --release -p pob2-parity --test phase5 -- --test-threads=1
-
-# CLI self-test
-./target/release/pob2 --selftest
-
-# TypeScript SDK & Reference UI tests
-node --test sdk/ts/test/*.test.js
-node --test ui/test/*.test.js
-
-# Opt-in PoB Redux desktop UI verification (requires Bun + packs/poe2-1_0.pack)
-(cd apps/pob-redux && bun test tests/ui-contracts.test.ts && bun run check && bun run build && cargo clippy --workspace --all-targets -- -D warnings && cargo test --release -p pob-engine -- --nocapture --test-threads=1)
+python tools/ci/check.py                 # everything; python3 where there is no python
+python tools/ci/check.py clippy no-pack  # only these
+python tools/ci/check.py --list          # the checks and the exact commands
 ```
 
-### Windows (PowerShell)
+The same command works on Windows, Linux and macOS, and `ci.yml` calls it too, so the two cannot drift apart. It runs every check even when one fails and ends with a summary. The `pack` check (CLI selftest, all Rust tests, wasm against native, Phase 0-6 parity) needs `packs/poe2-1_0.pack`; without one it reports `NOT RUN`. One machine covers one OS: CI adds the others.
 
-```powershell
-cargo clippy --workspace --all-targets -- -D warnings
-cargo build --release -p pob2-cli -p pob2-pack -p pob2-ggpk -p pob2-parity
-# Pack-free unit/integration tests (or run tools/ci/test-no-pack.sh in Git Bash / WSL)
-cargo test --release -p pob2-mods --test moddb
-cargo test --release -p pob2-encyclopedia
-.\target\release\pob2.exe --selftest
+While you work, scope to the crate you changed:
+
+```bash
+cargo test --release -p pob2-calc
+```
+
+Not part of CI:
+
+```bash
+# Latency budgets, on a quiet machine. Without POB2_PERF=1 the same tests only print timings.
+POB2_PERF=1 cargo test --release -p pob2-calc -p pob2-tree -p pob2-model -p pob2-runtime -p pob2-encyclopedia -p pob2-cli -- --test-threads=1
+
+# Desktop app. Run it after changing a public item of a crate: it builds against them. Needs Bun and the pack.
+(cd apps/pob-redux && bun test tests/ui-contracts.test.ts && bun run check && bun run build && cargo clippy --workspace --all-targets -- -D warnings && cargo test --release -p pob-engine -- --nocapture --test-threads=1)
 ```
 
 > **Line Endings:** `.gitattributes` pins fixture/snapshot text files to `LF` so SHA-256 determinism fingerprints match across Windows and Unix. Do not override `eol=lf` on `fixtures/**`.
@@ -158,17 +141,9 @@ Legacy PoB2 still carries stale PoE1 branches, missing `statMap` entries, and pr
 2. Quote the exact PoE2 gem/item description and any modelling assumption in a doc comment right above the function or table entry.
 3. Add co-located unit tests in the module (fast, pack-free whenever possible) **plus** an end-to-end integration test in `crates/pob2-calc/tests/` exercising the real pack. If you add a unit test under `crates/*/src` that opens `packs/poe2-1_0.pack`, also add its path to `PACK_UNIT_TESTS` in `tools/ci/test-no-pack.sh` (`python tools/ci/check_pack_tests.py` names the ones that are missing). Never assert on wall-clock time in a test that runs by default: count work instead, or put the budget behind `POB2_PERF=1`.
 
-### Step 3: Run Every Verification Gate
+### Step 3: Run Every Check
 
-Before opening a PR or pushing, all of the following must pass with **0 warnings and 0 failures**:
-
-1. `cargo clippy --workspace --all-targets -- -D warnings`
-2. `cargo build --release --target wasm32-unknown-unknown -p pob2-wasm`
-3. `bash tools/ci/test-no-pack.sh`
-4. `cargo test --release -p pob2-model -p pob2-mods -p pob2-calc -p pob2-sdk -p pob2-cli -p pob2-wasm -- --test-threads=1`
-5. `cargo test --release -p pob2-parity --test phase5 -- --test-threads=1`
-6. `./target/release/pob2 --selftest`
-7. `node --test sdk/ts/test/*.test.js && node --test ui/test/*.test.js`
+Before opening a PR or pushing, `python tools/ci/check.py` must pass with **0 warnings and 0 failures**, and `pack` must have run.
 
 ## 4. `docs/divergences.json` Policy
 
