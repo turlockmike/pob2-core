@@ -14,15 +14,16 @@
 //!    identical trees.
 //! 3. Minion `Minion.Life` (PlagueBringer, group 4), `IL`, `FullDPS` over groups {4, 8},
 //!    `TotalEHP`, and an unknown key (`calc.output_unavailable`).
-//! 4. Breakdown off (CAP-08 §10.8): `evaluate_build_phase2` builds no breakdown row and is not
-//!    slower than the breakdown-on evaluation.
+//! 4. Breakdown off (CAP-08 §10.8): `evaluate_build_phase2` builds no breakdown row and
+//!    allocates less than the breakdown-on evaluation (counted, not timed).
 //!
 //! Only expected values come from the oracle; every compared number is computed by the engine.
 mod common;
 
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
 
 use common::*;
 use pob2_calc::breakdown::{breakdown, reset_rows_built, rows_built, BreakdownEval, BreakdownNode, BreakdownRow, BreakdownSource, BreakdownSourceKind, BucketValue};
@@ -38,7 +39,7 @@ const MOONLAIF_IL_IGNITE: f64 = 207688.32;
 const MOONLAIF_FULL_DPS_4_8: f64 = 289312.36818375153;
 const MOONLAIF_TOTAL_EHP: f64 = 30655.75203249933;
 
-/// Serialises the tests of this binary so the §10.8 timing runs on a quiet machine.
+/// Serialises the tests of this binary (they share the warm fixtures the §10.8 check counts on).
 static SERIAL: Mutex<()> = Mutex::new(());
 
 fn catalog() -> &'static SkillCatalog {
@@ -427,15 +428,46 @@ impl BaseNonZero for BreakdownNode {
     }
 }
 
-/// Fastest of `n` runs of `f`, in seconds.
-fn fastest(n: usize, mut f: impl FnMut()) -> f64 {
-    (0..n)
-        .map(|_| {
-            let t = Instant::now();
-            f();
-            t.elapsed().as_secs_f64()
-        })
-        .fold(f64::INFINITY, f64::min)
+/// The system allocator, counting the current thread's allocations.
+struct CountingAlloc;
+
+thread_local! {
+    static ALLOCS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Count one allocation (`try_with`: the allocator also runs while a thread shuts down).
+fn count_alloc() {
+    let _ = ALLOCS.try_with(|c| c.set(c.get() + 1));
+}
+
+// SAFETY: every call is forwarded unchanged to `System`; the counter is a `const` thread-local
+// `Cell` without a destructor, so touching it never allocates.
+unsafe impl GlobalAlloc for CountingAlloc {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        count_alloc();
+        unsafe { System.alloc(l) }
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        count_alloc();
+        unsafe { System.alloc_zeroed(l) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+        count_alloc();
+        unsafe { System.realloc(p, l, n) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        unsafe { System.dealloc(p, l) }
+    }
+}
+
+#[global_allocator]
+static ALLOC: CountingAlloc = CountingAlloc;
+
+/// Allocations `f` makes on this thread.
+fn allocations<R>(f: impl FnOnce() -> R) -> u64 {
+    let before = ALLOCS.with(Cell::get);
+    std::hint::black_box(f());
+    ALLOCS.with(Cell::get) - before
 }
 
 #[test]
@@ -456,14 +488,14 @@ fn breakdown_off_builds_no_rows_and_adds_no_overhead() {
     assert_eq!(on.value, off.output("Life"));
     reset_rows_built();
 
-    // Warm timing: the off path (no probe) is never slower than the on path (CAP-08 §10.8 ≤ 3 %).
-    let t_off = fastest(7, || {
-        std::hint::black_box(evaluate_build_phase2(pack(), game(), parser(), tree_data(), catalog(), doc, &opts));
-    });
+    // Overhead (CAP-08 §10.8) as work, not time: the off path (no probe) allocates the same on
+    // every warm run and strictly less than the on path, whose only extra work is the probe.
+    let off_run = || allocations(|| evaluate_build_phase2(pack(), game(), parser(), tree_data(), catalog(), doc, &opts));
+    let (off_1, off_2) = (off_run(), off_run());
     assert_eq!(rows_built(), 0, "warm breakdown-off runs built rows");
-    let t_on = fastest(7, || {
-        std::hint::black_box(run(doc, &opts, "Life", None));
-    });
-    eprintln!("warm moonlaif evaluate_build_phase2: off {:.3} ms, breakdown(Life) on {:.3} ms", t_off * 1e3, t_on * 1e3);
-    assert!(t_off <= t_on * 1.03, "breakdown-off {t_off}s exceeds breakdown-on {t_on}s by more than 3 %");
+    let on = allocations(|| run(doc, &opts, "Life", None));
+    let rows = rows_built();
+    eprintln!("warm moonlaif evaluate_build_phase2 allocations: off {off_1}, breakdown(Life) on {on} ({rows} rows)");
+    assert_eq!(off_1, off_2, "breakdown-off work is deterministic");
+    assert!(off_1 + rows <= on, "breakdown-off made {off_1} allocations, breakdown-on {on} for {rows} rows");
 }

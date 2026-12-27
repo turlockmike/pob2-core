@@ -284,3 +284,9 @@ pub fn oracle_moddb(probe: &J) -> BTreeMap<(String, String), J> {
 pub fn q() -> QueryConfig<'static> {
     QueryConfig::new()
 }
+
+/// `true` when latency budgets are enforced: `POB2_PERF=1`. Wall-clock limits depend on what else the
+/// machine is doing, so by default the timing tests only measure and print.
+pub fn enforce_budgets() -> bool {
+    std::env::var_os("POB2_PERF").is_some_and(|v| v == "1")
+}

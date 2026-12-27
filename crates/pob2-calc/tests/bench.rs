@@ -1,5 +1,5 @@
 //! Release-mode latency of the Phase 1 hot paths on the reference host (README §5.7: budgets
-//! gate on the N150). Debug builds get a 20x allowance so order-of-magnitude regressions still
+//! gate on the N150). The budgets are only enforced with `POB2_PERF=1`. Debug builds get a 20x allowance so order-of-magnitude regressions still
 //! fail without flaking.
 
 mod common;
@@ -48,6 +48,9 @@ fn moonlaif_equipment_state_and_phase1_are_fast() {
         pob2_calc::evaluate_phase1(g, &c.doc, &c.tree, &c.config, &eq, &PerformOptions::default())
     });
     eprintln!("moonlaif equipment_state_parsed {eq_us:.1} us, resolve_item (worst: {worst}) {resolve_us:.1} us, from-raw equipment_state + phase1 perform {full_us:.1} us (slack {slack}x)");
+    if !enforce_budgets() {
+        return;
+    }
     assert!(eq_us < 200.0 * slack, "equipment_state_parsed {eq_us:.1} us exceeds {} us", 200.0 * slack);
     assert!(resolve_us < 20.0 * slack, "resolve_item ({worst}) {resolve_us:.1} us exceeds {} us", 20.0 * slack);
     assert!(full_us < 5000.0 * slack, "equipment_state + phase 1 {full_us:.1} us exceeds {} us", 5000.0 * slack);
@@ -81,5 +84,8 @@ fn end_to_end_phase1_and_cold_start_costs() {
     let _ = pob2_calc::evaluate_build_phase1(pack(), &game, &parser, &tree, &c.doc, &opts);
     let e2e_us = best_us(20, || pob2_calc::evaluate_build_phase1(pack(), &game, &parser, &tree, &c.doc, &opts));
     eprintln!("cold start: parser rules {parser_ms:.1} ms, game data + config rules {game_ms:.1} ms, tree 0_5 context {tree_ms:.1} ms; moonlaif end-to-end evaluate_build_phase1 {e2e_us:.1} us (slack {slack}x)");
+    if !enforce_budgets() {
+        return;
+    }
     assert!(e2e_us < 50_000.0 * slack, "end-to-end {e2e_us:.1} us exceeds {} us", 50_000.0 * slack);
 }

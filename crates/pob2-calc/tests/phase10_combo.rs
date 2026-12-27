@@ -78,7 +78,7 @@ fn moonlaif_auto_combo_detects_frost_bomb_exposure_and_minion_uptime() {
     assert!(!r.apl_text.contains("Elemental Weakness"));
     assert!(r.sustained_dps > 0.9 * r.static_full_dps && r.sustained_dps <= r.static_full_dps + 1e-6);
     assert!(r.burst_dps >= r.sustained_dps);
-    assert!(r.memo.timeline_ms < 5.0, "timeline {} ms", r.memo.timeline_ms);
+    assert!(!enforce_budgets() || r.memo.timeline_ms < 5.0, "timeline {} ms", r.memo.timeline_ms);
 }
 
 #[test]
