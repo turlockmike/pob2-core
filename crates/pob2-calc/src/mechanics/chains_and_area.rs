@@ -2,7 +2,7 @@
 //! `output.AreaOfEffectMod` / `AreaOfEffectRadius` (`CalcOffence.lua` skill-type stats and
 //! `calcAreaOfEffect`), which the engine did not compute before Phase 11.
 //!
-//! PoE2 0.5.5 — Arc: "An arc of Lightning stretches from the caster to a targeted enemy and
+//! Gem text of Arc: "An arc of Lightning stretches from the caster to a targeted enemy and
 //! Chains on to additional nearby enemies. Each time the main beam Chains it also releases
 //! smaller Arcs which Chain to other nearby enemies. Deals more damage for each remaining Chain."
 //! Its `PerStat ChainRemaining` MORE multiplier and the Lightning-Infused `ChainCountMax` mods

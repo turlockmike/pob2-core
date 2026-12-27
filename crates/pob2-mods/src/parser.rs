@@ -126,7 +126,7 @@ pub struct LineContext {
 pub struct ModParser {
     rules: RuleSet,
     cache: RwLock<HashMap<String, Arc<ParseResult>>>,
-    /// When `true`, consults [`crate::poe2_ext`] as a fallback for PoE2 0.5.5 lines left
+    /// When `true`, consults [`crate::poe2_ext`] as a fallback for PoE2 lines left
     /// unparsed or partial by PoB2's extracted rules. Defaults to `false` (Static PoB2 parity).
     poe2_extensions: bool,
 }
@@ -229,7 +229,7 @@ impl ModParser {
         Ok(ModParser { rules: RuleSet::from_bytes(bytes)?, cache: RwLock::new(HashMap::new()), poe2_extensions: false })
     }
 
-    /// Enable or disable PoE2 0.5.5 native extension fallback rules ([`crate::poe2_ext`]).
+    /// Enable or disable PoE2 native extension fallback rules ([`crate::poe2_ext`]).
     /// Clears the parse cache so subsequent calls reflect the new mode.
     pub fn with_poe2_extensions(mut self, enabled: bool) -> Self {
         self.poe2_extensions = enabled;
@@ -237,7 +237,7 @@ impl ModParser {
         self
     }
 
-    /// Whether PoE2 0.5.5 native extension fallback rules are active.
+    /// Whether PoE2 native extension fallback rules are active.
     pub fn poe2_extensions_enabled(&self) -> bool {
         self.poe2_extensions
     }

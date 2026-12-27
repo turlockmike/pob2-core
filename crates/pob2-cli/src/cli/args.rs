@@ -21,7 +21,7 @@ usage:
   pob2 realism BUILD [--scenario single-boss|boss-adds|pack-clear] [--slam-interval S] [--slam-raw N]
                      [--pack-size N] [--main G] [--preset P] [--config k=v]... [--weapon-set 1|2]
                                                      Phase 10 PoE2 Realism Layer (CAP-08 §6.11): 4-Profile Survival
-                                                     Matrix, Resource Economy / 0.5.5 Remnants, HitGeometry & Ailments
+                                                     Matrix, Resource Economy / Remnants, HitGeometry & Ailments
   pob2 breakdown BUILD STAT [--tree] [--actor player|minion] [--main G] [--preset P] [--config k=v]...
                                                      CAP-08 breakdown of one output (--tree: the full formula tree)
   pob2 export BUILD [--format xml|code|build]        re-export the build as PoB2 XML (default), a share code or

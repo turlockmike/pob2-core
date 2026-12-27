@@ -4,7 +4,7 @@ use pob2_mods::{Mod, ModFlags, ModKind};
 
 use crate::offence::Off;
 
-/// PoE2 0.5.5: "Teleport to an enemy and Strike them. Consumes Power Charges to perform
+/// Gem text: "Teleport to an enemy and Strike them. Consumes Power Charges to perform
 /// additional teleporting Strikes on nearby enemies."
 ///
 /// `FlickerStrikePlayer.preDamageFunc`: `averageBurstHits = 1 + Σ BASE AdditionalFlickersPerPowerCharge`.
@@ -19,13 +19,13 @@ pub fn flicker_strike_pre_damage(off: &mut Off<'_, '_>) {
     }
 }
 
-/// Shield Charge's distance bonus at 0.5.5 (`base_additional_damage_from_distance_+%_final`,
+/// Shield Charge's distance bonus (`base_additional_damage_from_distance_+%_final`,
 /// "up to 100% more damage based on distance travelled"). Not a hook: PoB2 has no stat map entry
 /// for it, so [`crate::mechanics::native_stat_mods`] maps it (divergence
 /// `beyond_pob.distance_more_damage`).
 pub const SHIELD_CHARGE_DISTANCE_MORE: f64 = 100.0;
 
-/// PoE2 0.5.5: "Channel to charge in the target direction. You will crash into enemies on your
+/// Gem text: "Channel to charge in the target direction. You will crash into enemies on your
 /// path, stopping your charge and dealing damage to enemies in an area, and extra damage to the
 /// enemies you collided with. While charging, your Shield is raised and you will Block all
 /// incoming Blockable hits."

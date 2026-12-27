@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 const USAGE: &str = "\
 usage: pob2-parity --phase N --corpus fixtures/corpus.json --snapshots fixtures/snapshots
-                   --pack packs/poe2-0_5.pack [--out packs/phaseN.parity.json] [--threads N]
+                   --pack packs/poe2-1_0.pack [--out packs/phaseN.parity.json] [--threads N]
                    [--adversarial fixtures/adversarial/phase1_adversarial.oracle.json]
                    [--adversarial2 fixtures/adversarial/phase2_adversarial.oracle.json]
                    [--adversarial3 fixtures/adversarial/phase3_adversarial.oracle.json]

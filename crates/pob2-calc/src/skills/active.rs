@@ -68,9 +68,8 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     }
     let stat_set = eff.stat_sets.get(ss.saturating_sub(1));
     let mut flags: BTreeSet<String> = stat_set.map(|s| s.base_flags.iter().cloned().collect()).unwrap_or_default();
-    // PoE2 1.0 GGPK-native skills (e.g. Duelist Sword skills like Eviscerate/Cyclone and Shadow
-    // Dagger/Trap skills like Whirling Blades/Viper Strike) have no legacy 0.5.5 Lua `baseFlags`
-    // overlay; derive core flags from canonical `skill_types` while leaving 0.5.5 skills untouched.
+    // Skills PathOfBuilding does not list have no `baseFlags`; derive the core flags from their
+    // `skill_types`.
     if flags.is_empty() {
         for (st, flag) in [
             ("Attack", "attack"),

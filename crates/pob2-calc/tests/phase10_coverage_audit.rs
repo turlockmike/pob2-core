@@ -147,7 +147,7 @@ fn is_non_combat_line(line: &str) -> bool {
         || l.starts_with("allocates nothing")
         || l.starts_with("right click ")
         || l.starts_with("shift click ")
-        // PoE2 0.5.5 crafting-only rune/soul-core meta lines (no in-combat stat effect)
+        // PoE2 crafting-only rune/soul-core meta lines (no in-combat stat effect)
         || l == "corrupting will always result in change"
         || l.starts_with("can have ") && l.ends_with(" additional crafted modifier")
         || l == "upgrades a socketed rune"
@@ -387,7 +387,6 @@ fn phase10_pack_wide_coverage_audit() {
         )
     };
     let cat = SkillCatalog::from_pack(pack).expect("skill catalog");
-    let syms = pack.symbols();
 
     let (base_tree, base_uniques, base_runes) = scan_pack_domains(pack, &base_parser);
     let (ext_tree, ext_uniques, ext_runes) = scan_pack_domains(pack, &ext_parser);
@@ -659,11 +658,11 @@ fn batch1_pre_damage_hooks_fire_without_unsupported_warnings() {
     let ct1 = fb1.output("ChannelTime").expect("Flameblast ChannelTime at 1 stage");
     let ct10 = fb10.output("ChannelTime").expect("Flameblast ChannelTime at 10 stages");
     assert!(ct10 > ct1 * 5.0, "Flameblast 10-stage ChannelTime ({ct10}) >> 1-stage ({ct1})");
-    // PoE2 0.5.5 Flameblast: +75% MORE Spell Damage per stage => 10-stage / 1-stage ≈ 8.5 / 1.75 (rounded per min/max hit)
+    // PoE2 Flameblast: +75% MORE Spell Damage per stage => 10-stage / 1-stage ≈ 8.5 / 1.75 (rounded per min/max hit)
     let avg_ratio = fb10.output("AverageDamage").unwrap_or(0.0) / fb1.output("AverageDamage").unwrap_or(1.0);
     assert!((avg_ratio - (8.5 / 1.75)).abs() < 1e-2, "expected ~8.5/1.75 stage damage ratio, got {avg_ratio}");
 
-    // 3. Incinerate (0.5.5 fuel rework: max_stages = 1, minChannelTime = 600ms -> ChannelTime = 0.6s, 0 unsupported_hooks)
+    // 3. Incinerate (fuel rework: max_stages = 1, minChannelTime = 600ms -> ChannelTime = 0.6s, 0 unsupported_hooks)
     let inc_g = vec![xml_group("Incinerate", &[xml_gem_stages("Metadata/Items/Gems/SkillGemIncinerate", "IncineratePlayer", "Incinerate", 20, Some(1))], 1)];
     let inc = eval_xml(&inc_g, &[], "", ConfigOverrides::default());
     assert!(inc.unsupported_hooks().is_empty());

@@ -222,7 +222,7 @@ impl SurvivalInputs {
             .or_else(|| eval.output("ManaRegenRecovery"))
             .unwrap_or(0.0)
             .max(0.0);
-        // PoE2 0.5 Runic Ward continuous regen: 5%/s (300%/min) base, never interrupted by hits.
+        // PoE2 Runic Ward continuous regen: 5%/s (300%/min) base, never interrupted by hits.
         let ward_regen = eval
             .output("NetWardRegen")
             .or_else(|| eval.output("WardRegenRecovery"))

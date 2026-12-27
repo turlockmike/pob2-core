@@ -1,5 +1,5 @@
-//! Flagship active-skill stats PoB2 leaves unmapped (PoE2 0.5.5, CAP-06 §6.5). Every entry quotes
-//! the 0.5.5 gem text. Effects that depend on runtime state the calculator does not simulate are
+//! Flagship active-skill stats PoB2 leaves unmapped (CAP-06 §6.5). Every entry quotes
+//! the gem text. Effects that depend on runtime state the calculator does not simulate are
 //! gated on existing PoB2 config (enemy boss type, "# of times Skill has Pierced / Chained",
 //! Warcry Power) or on a PoE2-native config var that defaults off, so a build is never credited
 //! with a state it did not configure:
@@ -30,13 +30,13 @@ pub const CFG_TOTEM_POWER: &str = "multiplierSpellTotemPowerChargesConsumed";
 /// The config vars this module reads.
 pub const CONFIG_VARS: &[&str] = &[CFG_HEAT, CFG_EMPOWERED, CFG_VOLCANO_STAGES, CFG_TOTEM_POWER];
 
-/// Spell Totem consumes 3 charges at 0.5.5 (`active_skill_requires_X_power_or_endurance_charges`).
+/// Spell Totem consumes 3 charges (`active_skill_requires_X_power_or_endurance_charges`).
 pub const SPELL_TOTEM_CHARGES: f64 = 3.0;
 /// Multiplier holding Volcano's Stages past the first, capped by [`VOLCANO_STAGE_CAP`].
 pub const VOLCANO_STAGES: &str = "VolcanoStageAfterFirst";
 /// Multiplier read as the cap: `volcano_maximum_number_of_stages` − 1, from the gem itself.
 pub const VOLCANO_STAGE_CAP: &str = "VolcanoStageAfterFirstMax";
-/// Arctic Howl 0.5.5 `warcry_empowers_per_X_monster_power_mp_cap` (Warcry Power counted up to 50)
+/// Arctic Howl `warcry_empowers_per_X_monster_power_mp_cap` (Warcry Power counted up to 50)
 /// and `warcry_empowers_per_X_monster_power` (per 5): the "up to cap" of its buff stats. PoB2 maps
 /// the cap stat to `WarcryPowerCap` BASE (its own `statMap` wins), so the buff tag carries the
 /// resulting block cap 50 / 5 = 10.
@@ -89,7 +89,7 @@ fn holyflame_link_buff(m: Mod) -> Mod {
 
 /// Active-skill stats.
 pub const STATS: &[NativeStat] = &[
-    // High Velocity Rounds / Frostbolt 0.5.5: "N% more Projectile Damage after Piercing an Enemy".
+    // High Velocity Rounds / Frostbolt: "N% more Projectile Damage after Piercing an Enemy".
     // PoB2's pattern for "after piercing" stats (SkillStatMap: StatThreshold PiercedCount >= 1,
     // from the "# of times Skill has Pierced" config).
     NativeStat {
@@ -101,7 +101,7 @@ pub const STATS: &[NativeStat] = &[
                 .tag(Tag::new(TagKind::StatThreshold).with("stat", "PiercedCount").with("threshold", 1.0))]
         },
     },
-    // Cluster Grenade 0.5.5: "Gains 50% of damage as Fire damage if Heat is Consumed".
+    // Cluster Grenade: "Gains 50% of damage as Fire damage if Heat is Consumed".
     NativeStat {
         stat: "active_skill_all_damage_%_as_fire_if_heat_is_consumed",
         gems: &["Cluster Grenade"],
@@ -114,7 +114,7 @@ pub const STATS: &[NativeStat] = &[
         gems: &["Rolling Magma"],
         map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(Tag::new(TagKind::PerStat).with("stat", "Chain"))],
     },
-    // Volcano 0.5.5: "150% more Eruption damage per additional Stage", "Channelling ends when
+    // Volcano: "150% more Eruption damage per additional Stage", "Channelling ends when
     // reaching 4 Stages". The initial Eruption is the skill's hit; stages past the first come from
     // the `volcanoStages` config, capped by the gem's own `volcano_maximum_number_of_stages` − 1
     // (`limitVar`, read from the skill, not hardcoded).
@@ -128,8 +128,8 @@ pub const STATS: &[NativeStat] = &[
         gems: &["Volcano"],
         map: |v| vec![skill_data("volcanoMaxStages", v), Mod::num(&format!("Multiplier:{VOLCANO_STAGE_CAP}"), ModKind::Base, (v - 1.0).max(0.0))],
     },
-    // Spell Totem 0.5.5: "Socketed Skills deal 10% more damage per Power Charge Consumed".
-    // KNOWN GAP: the 0.5 pack puts this stat on the totem skill (`SummonMetaTotemSpellTotemPlayer`),
+    // Spell Totem: "Socketed Skills deal N% more damage per Power Charge Consumed".
+    // KNOWN GAP: the client puts this stat on the totem skill (`SummonMetaTotemSpellTotemPlayer`),
     // not on its support half, so the mod lands on a skill that deals no damage and does not yet
     // reach the socketed Spells (no numeric effect today; needs cross-skill propagation).
     NativeStat {
@@ -137,17 +137,17 @@ pub const STATS: &[NativeStat] = &[
         gems: &["Spell Totem"],
         map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(multiplier("SpellTotemPowerChargeConsumed", SPELL_TOTEM_CHARGES))],
     },
-    // Flame Breath 0.5.5: "Empowered Flame Breath Gains 50% of damage as Lightning damage".
+    // Flame Breath: "Empowered Flame Breath Gains 50% of damage as Lightning damage".
     NativeStat {
         stat: "wyvern_devour_empowered_flame_breath_base_all_damage_%_to_gain_as_lightning",
         gems: &["Flame Breath"],
         map: |v| vec![Mod::num("DamageGainAsLightning", ModKind::Base, v).tag(Tag::condition("SkillEmpowered"))],
     },
-    // Arctic Howl 0.5.5: "Buff grants Allies (min) to (max) added Cold damage to Attacks" per 5
+    // Arctic Howl: "Buff grants Allies (min) to (max) added Cold damage to Attacks" per 5
     // Warcry Power up to the cap, while the enemy is Frozen (the buff's trigger). Allies only.
     NativeStat { stat: "wolf_warcry_buff_cold_damage_min_per_5_power_up_to_cap", gems: &["Arctic Howl"], map: |v| arctic_howl("ColdMin", v) },
     NativeStat { stat: "wolf_warcry_buff_cold_damage_max_per_5_power_up_to_cap", gems: &["Arctic Howl"], map: |v| arctic_howl("ColdMax", v) },
-    // Blood Hunt 0.5.5: "Enemies lose Life equal to 25% of Consumed Blood Loss". Blood Loss is not
+    // Blood Hunt: "Enemies lose Life equal to 25% of Consumed Blood Loss". Blood Loss is not
     // simulated; the ratio is published as `BloodHuntExplosionPctBloodLoss`.
     NativeStat { stat: "blood_hunt_explosion_%_blood_loss_to_deal_as_life_loss", gems: &["Blood Hunt"], map: |v| vec![skill_data(BLOOD_HUNT_KEY, v)] },
     // Holyflame Link 1.0 (`HolyflameLinkPlayer`): linked Minions/Companions take less damage and
@@ -206,7 +206,7 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
             out.push(Mod::num(&format!("Multiplier:{name}"), ModKind::Base, v));
         }
     }
-    out.into_iter().map(|m| crate::perform::sourced(m, "PoE2 0.5.5 skill state")).collect()
+    out.into_iter().map(|m| crate::perform::sourced(m, "skill state")).collect()
 }
 
 /// Pre-damage: `PiercedCount` actor stat (PoB2 `output.PiercedCount`) from the "# of times Skill

@@ -1,4 +1,4 @@
-//! PoE2 0.5.5 item modifier rules: uniques, runes / soul cores / idols / abyssal eyes, base
+//! PoE2 item modifier rules: uniques, runes / soul cores / idols / abyssal eyes, base
 //! implicits, flask / charm and affix lines (Phase 10 coverage blitz, CAP-03 §6.2).
 //!
 //! Called from [`crate::poe2_ext::try_parse`] as the last fallback, so it only ever runs when the
@@ -219,7 +219,7 @@ fn families(t: &str, n: &[f64], s: &str) -> Option<Vec<Mod>> {
 
 // ----------------------------------------------------------------------------- unique item rules
 
-/// Unique item lines (443 uniques in `poe2-0_5.pack`).
+/// Unique item lines (every unique in the pack).
 fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
     let a = nv(n, 0);
     let d = nv(n, 1);

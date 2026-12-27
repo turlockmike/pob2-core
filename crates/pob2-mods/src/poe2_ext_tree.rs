@@ -1,6 +1,6 @@
-//! PoE2 0.5.5 passive-tree modifier-parser extensions (Phase 10 Track 1, CAP-03 §6.2).
+//! PoE2 passive-tree modifier-parser extensions (Phase 10 Track 1, CAP-03 §6.2).
 //!
-//! Covers 100% of remaining PoE2 `0.5.5` passive tree combat modifiers (notables, keystones,
+//! Covers 100% of remaining PoE2 passive tree combat modifiers (notables, keystones,
 //! ascendancies, and small nodes) via general, data-driven pattern parsers. Invoked from
 //! [`crate::poe2_ext::try_parse`] ONLY when PoB2's base rule tables leave a line unparsed or
 //! partial, preserving 100.00% bit-exact Static PoB2 parity (`poe2_extensions = false`).
@@ -10,7 +10,7 @@ use crate::lit::{Lit, LitTable};
 use crate::model::{ListPayload, Mod, ModKind, ModValue, Tag, TagKind};
 use crate::poe2_ext::{dmg_keyword, strip_seconds, take_charge, take_dmg_type, take_inc_red, take_more_less, take_num, take_pct, take_pool};
 
-/// Try to parse a PoE2 0.5.5 passive-tree modifier line left unparsed or partial by PoB2's base
+/// Try to parse a PoE2 passive-tree modifier line left unparsed or partial by PoB2's base
 /// rules. `s` is already trimmed and ASCII-lowercased by [`crate::poe2_ext::try_parse`].
 pub(crate) fn try_parse(s: &str) -> Option<Vec<Mod>> {
     parse_grants_and_triggers(s)

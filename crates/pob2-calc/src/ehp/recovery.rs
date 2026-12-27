@@ -91,7 +91,7 @@ pub fn number_of_hits_to_die(ctx: &PoolCtx, din: &mut DamageIn, misc_speed_up: f
     }
     num_hits = 0.0;
     // PoB2 (`CalcDefence.lua` numberOfHitsToDie, inherited from PoE1 breaking Ward) zeroes Ward
-    // for the accelerated multi-hit passes (`DamageIn.cycles > 1`). PoE2 0.5 Runic Ward never
+    // for the accelerated multi-hit passes (`DamageIn.cycles > 1`). PoE2 Runic Ward never
     // breaks on hit: it stays a pool consumed by damage in every pass. Registered divergence
     // `oracle_bug.runic_ward_multihit` (docs/divergences.json); continuous 5%/s Ward regen is
     // Phase 10 (CAP-08 §6.11 survival matrix).

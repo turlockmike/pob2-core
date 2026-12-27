@@ -1,4 +1,4 @@
-//! Banners and Glory (PoE2 0.5.5, CAP-06 §6.5). PoB2 maps War Banner's Attack damage / Accuracy
+//! Banners and Glory (CAP-06 §6.5). PoB2 maps War Banner's Attack damage / Accuracy
 //! and Dread Banner's flask charges / stun threshold as Banner Auras (`Condition:BannerPlanted`,
 //! `GlobalEffect` Aura) but leaves three of their Aura stats unmapped; this module maps them the
 //! same way, so they apply exactly when the "Banner planted" config is on. It also reads
@@ -22,19 +22,19 @@ pub fn banner_aura(m: Mod) -> Mod {
 
 /// Banner and Glory stats.
 pub const STATS: &[NativeStat] = &[
-    // War Banner 0.5.5: "Aura grants 15% increased Attack Speed".
+    // War Banner: "Aura grants N% increased Attack Speed".
     NativeStat {
         stat: "base_skill_buff_banner_attack_speed_+%_to_apply",
         gems: &["War Banner"],
         map: |v| vec![banner_aura(Mod::num("Speed", ModKind::Inc, v).with_flags(ModFlags::ATTACK))],
     },
-    // Dread Banner 0.5.5: "Aura grants +N% to all Maximum Elemental Resistances" (N = 4 at every level).
+    // Dread Banner: "Aura grants +N% to all Maximum Elemental Resistances" (N = 4 at every level).
     NativeStat {
         stat: "base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply",
         gems: &["Dread Banner"],
         map: |v| vec![banner_aura(Mod::num("ElementalResistMax", ModKind::Base, v))],
     },
-    // Dread Banner 0.5.5: "Aura grants N% more Elemental Ailment Threshold" (N = 60 at every level).
+    // Dread Banner: "Aura grants N% more Elemental Ailment Threshold" (N = 60 at every level).
     NativeStat {
         stat: "base_skill_buff_ailment_threshold_+%_final_to_apply",
         gems: &["Dread Banner"],
@@ -69,7 +69,7 @@ pub const STATS: &[NativeStat] = &[
         gems: &["Enduring Legacy"],
         map: |v| vec![Mod::num("EnduringLegacyAuraEffect", ModKind::More, v)],
     },
-    // The 12 Glory skills 0.5.5: "Requires N Glory".
+    // The 12 Glory skills: "Requires N Glory".
     NativeStat {
         stat: "active_skill_requires_X_glory",
         gems: &[
@@ -78,7 +78,7 @@ pub const STATS: &[NativeStat] = &[
         ],
         map: |v| vec![skill_data(GLORY_KEY, v)],
     },
-    // Daresso's Passion 0.5.5 (support): "Supported Skills require 50% less Glory to use"
+    // Daresso's Passion (support): "Supported Skills require 50% less Glory to use"
     // (`support_glory_required_+%_final` = -50). Scales `GloryRequired` of the supported skill.
     NativeStat { stat: "support_glory_required_+%_final", gems: &["Daresso's Passion"], map: |v| vec![skill_data(GLORY_MORE_KEY, v)] },
     // Glory generation itself ("Attack Hits generate 1 Glory") is runtime state.

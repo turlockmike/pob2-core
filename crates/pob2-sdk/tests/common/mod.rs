@@ -1,4 +1,4 @@
-//! Shared helpers: repo paths, the real 0.5 pack, and a small JSON Schema validator covering
+//! Shared helpers: repo paths, the real Data Pack, and a small JSON Schema validator covering
 //! the keywords `generate_schema` emits ($ref, type, properties, required,
 //! additionalProperties, items, anyOf, oneOf, enum, const, minimum, maximum).
 #![allow(dead_code)]

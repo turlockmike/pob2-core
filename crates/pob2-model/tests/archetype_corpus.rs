@@ -1,4 +1,4 @@
-//! Phase 7 curated PoE2 0.5 archetype corpus & structural round-trip parity tests
+//! Phase 7 curated PoE2 archetype corpus & structural round-trip parity tests
 //! (CAP-02 §5 / §6.2 / §7 / §11.2 / §11.4, CAP-12 §6.1 / §9).
 
 mod common;

@@ -323,7 +323,7 @@ pub fn effective_hits_per_use(scenario: TargetScenario, geom: &HitGeometry) -> f
     }
 }
 
-/// Cumulative PoE2 `0.5.5` Flammability & Ignite ramp report (`POE2-BEYOND-POB-AUDIT.md §1.1.A`).
+/// Cumulative PoE2 Flammability & Ignite ramp report (`POE2-BEYOND-POB-AUDIT.md §1.1.A`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlammabilityReport {
     pub per_hit_flammability_pct: f64,
@@ -415,7 +415,7 @@ pub fn evaluate_flammability(
     }
 }
 
-/// PoE2 `0.5.5` Light Stun interrupt chance (`min 15%`, `ratioScale 58`, `+50%` melee/phys).
+/// PoE2 Light Stun interrupt chance (`min 15%`, `ratioScale 58`, `+50%` melee/phys).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LightStunReport {
     pub raw_chance_pct: f64,

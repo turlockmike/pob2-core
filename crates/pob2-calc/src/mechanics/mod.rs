@@ -1,6 +1,6 @@
-//! Native PoE2 0.5.5 mechanics registry (Phase 11 Track 2, CAP-08 §6.3, CAP-06 §6.5): the
+//! Native PoE2 mechanics registry (Phase 11 Track 2, CAP-08 §6.3, CAP-06 §6.5): the
 //! "zero-trust" layer for mechanics PoB2 leaves unmodelled. Each module owns one responsibility,
-//! carries the 0.5.5 description it implements and its own tests:
+//! quotes the client text it implements and its own tests:
 //!
 //! - [`chains_and_area`]: `ChainMax` / `ChainRemaining` and `AreaOfEffectRadius`;
 //! - [`conditions`]: PoE2 `Condition:` / `Multiplier:` vars no PoB2 module sets;

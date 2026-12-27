@@ -5,7 +5,7 @@
 //! [`crate::offence`] runs it at the same point of `calcs.offence` as `runSkillFunc(kind)`.
 //!
 //! Modules: [`channeling`] (stage-scaled channelled skills), [`explode`] (explosions) and
-//! [`combat`] (melee mobility). Every hook carries its PoE2 0.5.5 gem description.
+//! [`combat`] (melee mobility). Every hook quotes its gem text.
 
 pub mod channeling;
 pub mod combat;

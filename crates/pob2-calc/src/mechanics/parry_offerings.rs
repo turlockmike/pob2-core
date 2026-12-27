@@ -1,4 +1,4 @@
-//! Parry and Offerings (PoE2 0.5.5, CAP-06 §6.5).
+//! Parry and Offerings (CAP-06 §6.5).
 //!
 //! - **Parry**: PoB2 already applies Parry's debuff in full. `base_parry_buff_damage_taken_+%_final_to_apply`
 //!   (`SkillStatMap.lua`) maps to enemy `DamageTaken` MORE (Attack) as a `GlobalEffect` Debuff

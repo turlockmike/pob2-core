@@ -11,7 +11,7 @@ use crate::offence::Off;
 /// Pack hook id of Doedre's Undoing's Dark Consequences (`ChaosFrogExplosionPlayer`).
 pub const DARK_CONSEQUENCES_HOOK: &str = "skills:skills.ChaosFrogExplosionPlayer.preDamageFunc";
 
-/// PoE2 0.5.5 (Dark Consequences, granted by Doedre's Undoing): "Explodes a Witchtoad to deal
+/// Dark Consequences, granted by Doedre's Undoing: "Explodes a Witchtoad to deal
 /// spell damage in an area."
 ///
 /// `ChaosFrogExplosionPlayer.preDamageFunc` (Doedre's Undoing → Dark Consequences): with
@@ -28,7 +28,7 @@ pub fn dark_consequences_pre_damage(off: &mut Off<'_, '_>) {
     }
 }
 
-/// PoE2 0.5.5 (Minion Instability): minions explode on reaching Low Life, dealing Fire damage
+/// Minion Instability: minions explode on reaching Low Life, dealing Fire damage
 /// equal to a share of their maximum Life.
 ///
 /// `MinionInstability.preDamageFunc`: `FireBonusMin = FireBonusMax = output.Life ×
@@ -41,7 +41,7 @@ pub fn minion_instability_pre_damage(off: &mut Off<'_, '_>) {
     off.data.insert("FireBonusMax".into(), base);
 }
 
-/// PoE2 0.5.5 (On Kill Monster Explosion): enemies killed explode, dealing a percentage of their
+/// On Kill Monster Explosion: enemies killed explode, dealing a percentage of their
 /// maximum Life as damage of the listed type.
 ///
 /// Extract `(type, amount, value)` from a `LIST ExplodeMod` custom payload.

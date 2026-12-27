@@ -1,4 +1,4 @@
-//! PoE2 0.5.5 condition and multiplier wiring (CAP-08 §6.1, CAP-03 §4.2): the `Condition:` /
+//! PoE2 condition and multiplier wiring (CAP-08 §6.1, CAP-03 §4.2): the `Condition:` /
 //! `Multiplier:` vars the PoE2 parser extensions (`pob2_mods::poe2_ext*`) attach to mods but no
 //! PoB2 calc module or config option ever sets, so the mods carrying them were dead.
 //!

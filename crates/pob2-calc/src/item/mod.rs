@@ -32,8 +32,7 @@ use pob2_mods::{Mod, ModValue, ParseResult};
 
 use crate::constants::BaseInfo;
 
-/// `true` when `t` is any shield base item class (PoE2 0.5 `Shield`, 1.0 `Tower Shield` /
-/// `Targe` / `Crest Shield` / `Buckler`).
+/// `true` when `t` is any shield base item class.
 #[inline]
 pub fn is_shield_type(t: &str) -> bool {
     matches!(t, "Shield" | "Tower Shield" | "Targe" | "Crest Shield" | "Buckler")

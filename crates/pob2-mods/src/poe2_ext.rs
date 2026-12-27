@@ -1,4 +1,4 @@
-//! PoE2 0.5.5 native modifier-parser extensions (Phase 10 Track C, CAP-03 §6.2).
+//! PoE2 native modifier-parser extensions (Phase 10 Track C, CAP-03 §6.2).
 //!
 //! These general, data-driven pattern rules run as an opt-in fallback (`ModParser::with_poe2_extensions`)
 //! ONLY when PoB2's extracted `parser-rules.json` leaves a line unparsed or partial. Static PoB2
@@ -8,7 +8,7 @@
 use crate::flags::{KeywordFlags, ModFlags};
 use crate::model::{Mod, ModKind, Tag, TagKind};
 
-/// Try to parse a PoE2 0.5.5 modifier line that PoB2's base rule tables left unparsed or partial.
+/// Try to parse a PoE2 modifier line that PoB2's base rule tables left unparsed or partial.
 /// Returns `Some(mods)` only on an exact full-line match; never emits partial remainders.
 pub fn try_parse(line: &str) -> Option<Vec<Mod>> {
     let trimmed = line.trim();
