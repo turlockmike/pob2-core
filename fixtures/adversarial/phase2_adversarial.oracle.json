@@ -163434,19 +163434,20 @@
       }
     }
   },
-  "capture_time": "2026-12-27T12:31:43Z",
-  "content_sha256": "8b74a412a9ac2faca20b0e9fbdfa7323a8b3bd34d8fa70e4ac934ad7f32eaccf",
+  "capture_time": "2026-12-27T13:27:13Z",
+  "content_sha256": "48fa519dde30b12c7414f88e48ca8db648183e69b93d83ac1b6d8b8bb043cea5",
   "fork_commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "kind": "adversarial",
   "oracle": {
     "corrections": [
+      "fully_broken_armour_once",
       "minion_hidden_damage_stat",
       "minion_hidden_level_scaling",
       "socketed_jewel_effect_wording",
       "spectre_life_regeneration",
       "spectre_reservation_discount"
     ],
-    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
+    "corrections_lua_sha256": "0242ac31a53dbaa155f2945417f8847f01b3d91d437d50397f76811d2cc52a30",
     "engine": "pob2core-v0 + phase1_probe + phase2_probe",
     "float_digits": 17,
     "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
@@ -163493,17 +163494,17 @@
   "schema": "pob2-oracle-phase2/1",
   "timing": {
     "builds_ms": {
-      "p2_01_2h_melee_phys": 892.29579991661012,
-      "p2_02_bow_conversion": 1241.1478001158684,
-      "p2_03_dual_wield": 655.42809991165996,
-      "p2_04_spell_crit_pen_exposure": 873.73739993199706,
-      "p2_05_ignite": 1185.7540002092719,
-      "p2_06_bleed_poison": 1124.7622999362648,
-      "p2_07_ailment_buildup": 1118.7150001060218,
-      "p2_08_support_traps": 955.20259998738766
+      "p2_01_2h_melee_phys": 1029.7407999169081,
+      "p2_02_bow_conversion": 1216.8530998751521,
+      "p2_03_dual_wield": 658.57159998267889,
+      "p2_04_spell_crit_pen_exposure": 823.95350001752377,
+      "p2_05_ignite": 1278.7677999585867,
+      "p2_06_bleed_poison": 1267.9983000271022,
+      "p2_07_ailment_buildup": 871.44279992207885,
+      "p2_08_support_traps": 1304.5002000872046
     },
     "generated_xml": [],
-    "oracle_boot_s": 1.634024899918586,
-    "oracle_wall_ms": 8069.433799944818
+    "oracle_boot_s": 1.4897058000788093,
+    "oracle_wall_ms": 8480.2419999614358
   }
 }

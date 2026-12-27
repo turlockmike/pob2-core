@@ -1,0 +1,111 @@
+{
+  "id": "p5_08_states_from_skills_and_gems",
+  "log": [
+    {
+      "op": "base",
+      "steps": 7
+    },
+    {
+      "id": 9988,
+      "mode": 0,
+      "name": "Smith's Masterwork",
+      "op": "alloc"
+    },
+    {
+      "id": 110,
+      "mode": 0,
+      "name": "Internal Layer",
+      "op": "alloc"
+    },
+    {
+      "id": 8525,
+      "mode": 0,
+      "name": "Leather Bindings",
+      "op": "alloc"
+    },
+    {
+      "base": "Iron Cuirass",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Wooden Club",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Splintered Tower Shield",
+      "id": 3,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Emerald Ring",
+      "id": 4,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Boneshatter",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Brutality I",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Heavy Swing",
+          "quality": 0
+        }
+      ],
+      "label": "Boneshatter",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 15,
+          "nameSpec": "Herald of Ash",
+          "quality": 0
+        }
+      ],
+      "label": "Herald of Ash",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 16,
+          "nameSpec": "Companion: Cerberic Bat",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Feeding Frenzy I",
+          "quality": 0
+        }
+      ],
+      "label": "Cerberic Bat",
+      "op": "group"
+    },
+    {
+      "group": 3,
+      "labels": [
+        "",
+        "",
+        "Boneshatter",
+        "Herald of Ash",
+        "Cerberic Bat"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "8883c6e054eb1f2be4cbe50f177e03f7c10f6943da438f1d04eb22da9b57dad3"
+}

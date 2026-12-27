@@ -202644,20 +202644,21 @@
       }
     }
   },
-  "capture_time": "2026-12-27T12:32:09Z",
-  "content_sha256": "73c3e0e0c376aceb5353f5673382501ed93b4f4336bb5c6fe76f253af3e6fb81",
+  "capture_time": "2026-12-27T13:27:38Z",
+  "content_sha256": "7ab8f4502847b352970b68ef0f15fa0723a72c07991c78b55a00d7307f494607",
   "fork_commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "invariant_failures": [],
   "kind": "adversarial",
   "oracle": {
     "corrections": [
+      "fully_broken_armour_once",
       "minion_hidden_damage_stat",
       "minion_hidden_level_scaling",
       "socketed_jewel_effect_wording",
       "spectre_life_regeneration",
       "spectre_reservation_discount"
     ],
-    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
+    "corrections_lua_sha256": "0242ac31a53dbaa155f2945417f8847f01b3d91d437d50397f76811d2cc52a30",
     "engine": "pob2core-v0 + phase1_probe + phase2_probe + phase3_probe",
     "float_digits": 17,
     "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
@@ -202707,18 +202708,18 @@
   "schema": "pob2-oracle-phase3/1",
   "timing": {
     "builds_ms": {
-      "p3_01_spirit_reservation_stacking": 3276.7959998454899,
-      "p3_02_blasphemy_multi_curse": 1845.1822998467833,
-      "p3_03_selfcast_curses_marks": 3977.9137999285012,
-      "p3_04_heralds_cross_weapon_set": 2977.3128000088036,
-      "p3_05_power_frenzy_endurance_charges": 2707.7689999714494,
-      "p3_06_flasks_charms_in_combat": 1310.2607000619173,
-      "p3_07_life_reservation_rounding": 2821.8650000635535,
-      "p3_08_full_debuff_stack": 1636.5185000468045
+      "p3_01_spirit_reservation_stacking": 3274.7350998688489,
+      "p3_02_blasphemy_multi_curse": 1940.159099875018,
+      "p3_03_selfcast_curses_marks": 3204.2070999741554,
+      "p3_04_heralds_cross_weapon_set": 2593.2277999818325,
+      "p3_05_power_frenzy_endurance_charges": 2937.0627000462264,
+      "p3_06_flasks_charms_in_combat": 1424.5324998628348,
+      "p3_07_life_reservation_rounding": 2969.0896000247449,
+      "p3_08_full_debuff_stack": 1651.352999964729
     },
     "generated_xml": [],
-    "oracle_boot_s": 5.4521538999397308,
+    "oracle_boot_s": 5.4685180997475982,
     "oracle_processes": 4,
-    "oracle_wall_ms": 20576.535400003195
+    "oracle_wall_ms": 20023.1431000866
   }
 }

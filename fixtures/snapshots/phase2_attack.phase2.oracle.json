@@ -1,6 +1,6 @@
 {
-  "capture_time": "2026-12-27T12:31:32Z",
-  "content_sha256": "a3a565b5c1d67e94437a9ae4fc35f713596c8ef86e9931f9eee2b64741b0b9ed",
+  "capture_time": "2026-12-27T13:27:01Z",
+  "content_sha256": "53b09d335cb499ff445e49c9de12a526e8dc6b5aab00b20c5e80723bc56dac3a",
   "corpus_id": "phase2_attack",
   "evaluate": [
     "Lightning Arrow",
@@ -17,13 +17,14 @@
   "main": "Lightning Arrow",
   "oracle": {
     "corrections": [
+      "fully_broken_armour_once",
       "minion_hidden_damage_stat",
       "minion_hidden_level_scaling",
       "socketed_jewel_effect_wording",
       "spectre_life_regeneration",
       "spectre_reservation_discount"
     ],
-    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
+    "corrections_lua_sha256": "0242ac31a53dbaa155f2945417f8847f01b3d91d437d50397f76811d2cc52a30",
     "engine": "pob2core-v0 + phase1_probe + phase2_probe",
     "float_digits": 17,
     "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
@@ -71,13 +72,13 @@
   "schema": "pob2-oracle-phase2/1",
   "timing": {
     "generated_xml": false,
-    "oracle_boot_s": 1.4825679999776185,
-    "oracle_wall_ms": 846.61250002682209,
+    "oracle_boot_s": 1.4874446000903845,
+    "oracle_wall_ms": 889.00359999388456,
     "variants_ms": {
-      "mapping": 171.1196000687778,
-      "pinnacle": 156.75610001198947,
-      "saved": 245.19889988005161,
-      "uber": 250.42679999023676
+      "mapping": 188.22659994475543,
+      "pinnacle": 152.41379989311099,
+      "saved": 293.25619991868734,
+      "uber": 229.31930003687739
     }
   },
   "traps": [

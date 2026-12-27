@@ -53,8 +53,8 @@
       "TotalEHP": 27073.53037600662
     }
   },
-  "capture_time": "2026-12-27T12:33:27Z",
-  "content_sha256": "1091e818afa1fa2010b756a81db59138adce55f17a448c4fdcd362b12d3b1665",
+  "capture_time": "2026-12-27T13:28:57Z",
+  "content_sha256": "e682c3d3aa99235d2117c26c00401c386c6de01a5177ce82f374e7917a031dfc",
   "corpus_id": "moonlaif",
   "evaluate": {
     "breakdowns": [
@@ -114,13 +114,14 @@
   "kind": "moonlaif",
   "oracle": {
     "corrections": [
+      "fully_broken_armour_once",
       "minion_hidden_damage_stat",
       "minion_hidden_level_scaling",
       "socketed_jewel_effect_wording",
       "spectre_life_regeneration",
       "spectre_reservation_discount"
     ],
-    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
+    "corrections_lua_sha256": "0242ac31a53dbaa155f2945417f8847f01b3d91d437d50397f76811d2cc52a30",
     "engine": "pob2core-v0 + phase1_probe + phase2_probe + phase4_probe + phase5_probe",
     "float_digits": 17,
     "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
@@ -167,14 +168,14 @@
   "precision": 17,
   "schema": "pob2-oracle-phase5/1",
   "timing": {
-    "oracle_boot_s": 2.7696629001293331,
+    "oracle_boot_s": 2.8044934999197721,
     "oracle_processes": 2,
-    "oracle_wall_ms": 10355.228899978101,
+    "oracle_wall_ms": 10336.989300092682,
     "variants_ms": {
-      "mapping": 1698.0509001296014,
-      "pinnacle": 3472.8830000385642,
-      "saved": 3515.4138999059796,
-      "uber": 1644.0942001063377
+      "mapping": 1557.4198001995683,
+      "pinnacle": 3706.5022001042962,
+      "saved": 3306.4573998562992,
+      "uber": 1741.8176000937819
     }
   },
   "variant_order": [

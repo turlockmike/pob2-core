@@ -900,10 +900,21 @@
     ]
    },
    "variants": [
-    {"id": "saved"},
-    {"id": "mapping", "preset": "mapping"},
-    {"id": "pinnacle", "preset": "pinnacle"},
-    {"id": "uber", "preset": "uber"},
+    {
+     "id": "saved"
+    },
+    {
+     "id": "mapping",
+     "preset": "mapping"
+    },
+    {
+     "id": "pinnacle",
+     "preset": "pinnacle"
+    },
+    {
+     "id": "uber",
+     "preset": "uber"
+    },
     {
      "id": "uber_crit_pen",
      "preset": "uber",
@@ -912,6 +923,140 @@
       "enemyCritChance": 25,
       "enemyCritDamage": 70,
       "enemyLightningPen": 15
+     }
+    }
+   ]
+  },
+  {
+   "id": "p5_08_states_from_skills_and_gems",
+   "intent": "Lines whose condition or multiplier the engine sets itself from the build's skills, support gems, tree and enemy: a Companion in your Presence, active Heralds, the support gem colours of Gem Studded and Crystallised Immunity, notables connected to Smith's Masterwork, excess chance to Hit, Slowed enemies, a default attack that grows with the character, and a partial amount of Broken Armour. A line that reads a state nobody sets parses fine and does nothing, so only the numbers show it.",
+   "traps": [
+    "'while your Companion is in your Presence' needs HaveCompanion, set by the skill that creates the Companion",
+    "the 'Grants Skill: Raise Shield' line names no level: level 20 at character level 90",
+    "a Chill slows the enemy's attacks in the survival time, halved by a Unique's lower Slowing Potency",
+    "'# of Broken Armour' subtracts from the enemy's Armour instead of assuming Fully Broken Armour",
+    "tied support colours: Most Numerous holds for each tied colour, Majority for none"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Warrior",
+     "ascendancy": "Smith of Kitava",
+     "level": 90,
+     "steps": [
+      {
+       "op": "alloc",
+       "match": "connected notable",
+       "ascendancy": "Smith of Kitava",
+       "count": 1,
+       "attribute": 1
+      },
+      {
+       "op": "alloc",
+       "match": "body armour grants",
+       "ascendancy": "Smith of Kitava",
+       "count": 2,
+       "attribute": 1
+      },
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: NORMAL\nIron Cuirass\nQuality: 20\nImplicits: 0"
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 1",
+       "raw": "Rarity: RARE\nRed Beak\nWooden Club\nQuality: 0\nImplicits: 0\nAdds 60 to 110 Physical Damage\n+900 to Accuracy Rating"
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 2",
+       "raw": "Rarity: RARE\nRed Wall\nSplintered Tower Shield\nQuality: 20\nImplicits: 1\nGrants Skill: Raise Shield\n+300 to Armour"
+      },
+      {
+       "op": "item",
+       "slot": "Ring 1",
+       "raw": "Rarity: RARE\nPyre Loop\nEmerald Ring\nQuality: 0\nImplicits: 0\n+300 to all Attributes\n+200 to Spirit\n30% chance to Poison on Hit"
+      },
+      {
+       "op": "custom_mods",
+       "text": "10% increased Armour, Evasion and Energy Shield while your Companion is in your Presence\n12% increased Damage while affected by a Herald\n35% chance to avoid being Stunned for each Herald Buff affecting you\nRed: Hits against you have no Critical Damage Bonus\nBlue: Skills have 30% less cost\nGreen: 40% less Movement Speed Penalty from using Skills while Moving\nRed: Ignite\nBlue: Chill\nGreen: Shock\nChance to Hit with Attacks can exceed 100%\nGain additional Critical Hit Chance equal to 25% of excess chance to Hit with Attacks\n40% increased Duration of Poisons you inflict against Slowed Enemies"
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "Boneshatter",
+      "includeInFullDPS": true,
+      "text": "Boneshatter 20/0  1\nBrutality I 1/0  1\nHeavy Swing 1/0  1"
+     },
+     {
+      "label": "Herald of Ash",
+      "includeInFullDPS": false,
+      "text": "Herald of Ash 15/0  1"
+     },
+     {
+      "label": "Cerberic Bat",
+      "includeInFullDPS": false,
+      "text": "Companion: Cerberic Bat 16/0  1\nFeeding Frenzy I 1/0  1"
+     }
+    ],
+    "main": "Boneshatter"
+   },
+   "evaluate": {
+    "fulldps": [
+     {
+      "id": "saved",
+      "mode": "saved"
+     },
+     {
+      "id": "all",
+      "mode": "all"
+     }
+    ],
+    "breakdowns": [
+     {
+      "id": "Life",
+      "kind": "pool",
+      "stat": "Life"
+     }
+    ]
+   },
+   "variants": [
+    {
+     "id": "saved"
+    },
+    {
+     "id": "mapping",
+     "preset": "mapping"
+    },
+    {
+     "id": "pinnacle",
+     "preset": "pinnacle"
+    },
+    {
+     "id": "uber",
+     "preset": "uber"
+    },
+    {
+     "id": "chilled",
+     "preset": "pinnacle",
+     "config": {
+      "conditionEnemyChilled": true
+     }
+    },
+    {
+     "id": "armour_broken_500",
+     "preset": "pinnacle",
+     "config": {
+      "conditionEnemyArmourBroken": true,
+      "multiplierArmourBreak": 500
+     }
+    },
+    {
+     "id": "armour_fully_broken",
+     "preset": "pinnacle",
+     "config": {
+      "conditionEnemyArmourBroken": true
      }
     }
    ]

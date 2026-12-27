@@ -1,8 +1,8 @@
 {
   "anchor_failures": [],
   "build_failures": [],
-  "capture_time": "2026-12-27T12:34:33Z",
-  "content_sha256": "25165123a0205b97a3d0ad5d8680516cd576997fb81757a7cfcaea1ebe11dc48",
+  "capture_time": "2026-12-27T13:30:07Z",
+  "content_sha256": "7f91c7caabe3dbe7a333438cafdf4dbbcde5d42c9a40130b4368e78bf2b2a254",
   "corpus_id": "moonlaif",
   "fork_commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "input": {
@@ -14,13 +14,14 @@
   "kind": "moonlaif",
   "oracle": {
     "corrections": [
+      "fully_broken_armour_once",
       "minion_hidden_damage_stat",
       "minion_hidden_level_scaling",
       "socketed_jewel_effect_wording",
       "spectre_life_regeneration",
       "spectre_reservation_discount"
     ],
-    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
+    "corrections_lua_sha256": "0242ac31a53dbaa155f2945417f8847f01b3d91d437d50397f76811d2cc52a30",
     "engine": "pob2core-v0 + phase1_probe + phase2_probe + phase4_probe + phase6_probe",
     "float_digits": 17,
     "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
@@ -66,53 +67,53 @@
   "precision": 17,
   "schema": "pob2-oracle-phase6/1",
   "timing": {
-    "oracle_boot_s": 4.2246173999737948,
+    "oracle_boot_s": 4.3216096002142876,
     "oracle_processes": 3,
-    "oracle_wall_ms": 35111.917700152844,
+    "oracle_wall_ms": 35330.217899987474,
     "units_ms": {
       "g4_fd48": {
         "ops": {
-          "invariants": 1080.0616999622434,
-          "np_d2_fulldps": 1069.3294999655336,
-          "whatif_top": 92.064599972218275
+          "invariants": 1063.3473999332637,
+          "np_d2_fulldps": 1157.8417001292109,
+          "whatif_top": 100.08200001902878
         },
-        "total": 3068.5823999810964
+        "total": 3360.7714001554996
       },
       "g4_full": {
         "ops": {
-          "np_full": 9001.3765001203865
+          "np_full": 8951.8373000901192
         },
-        "total": 9831.6407999955118
+        "total": 9608.3671001251787
       },
       "g4_sweeps": {
         "ops": {
-          "anoint_current": 9.377199923619628,
-          "anoint_sweep": 238.82990004494786,
-          "config_sweep": 121.47879996336997,
-          "errors": 2.6124999858438969,
-          "invariants": 684.37889986671507,
-          "path_power": 393.91819993034005,
-          "support_sweep": 1973.8719000015408
+          "anoint_current": 7.1069998666644096,
+          "anoint_sweep": 132.69320013932884,
+          "config_sweep": 99.828399950638413,
+          "errors": 2.6350999251008034,
+          "invariants": 704.38049989752471,
+          "path_power": 477.45279991067946,
+          "support_sweep": 1857.65550006181
         },
-        "total": 4428.4302000887692
+        "total": 4118.7236998230219
       },
       "g4_whatif": {
         "ops": {
-          "candidates": 33.174100099131465,
-          "candidates_alloc": 30.219699954614043,
-          "np_d2_alldps": 730.20000010728836,
-          "np_d2_pair": 781.15699999034405,
-          "whatif_alloc": 27.161900186911225,
-          "whatif_unalloc": 325.30730008147657
+          "candidates": 30.379200121387839,
+          "candidates_alloc": 29.14749993942678,
+          "np_d2_alldps": 710.98179998807609,
+          "np_d2_pair": 1005.5923999752849,
+          "whatif_alloc": 28.419600101187825,
+          "whatif_unalloc": 227.0031999796629
         },
-        "total": 2835.6141000986099
+        "total": 2943.9673000015318
       },
       "g8": {
         "ops": {
-          "np_d2_alldps": 840.42249992489815,
-          "np_full_il": 9154.088000068441
+          "np_d2_alldps": 1056.7112001590431,
+          "np_full_il": 9258.2586000207812
         },
-        "total": 10595.825199969113
+        "total": 10849.501599790528
       }
     }
   },

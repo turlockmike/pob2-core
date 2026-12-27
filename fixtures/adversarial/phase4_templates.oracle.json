@@ -1,5 +1,5 @@
 {
-  "capture_time": "2026-12-27T12:33:16Z",
+  "capture_time": "2026-12-27T13:28:46Z",
   "companion_selection": {
     "candidates": 144,
     "ids": [
@@ -26,7 +26,7 @@
     ],
     "rule": "monsterCategory Beast, display name unique among Spectres.lua, name not in ['Porcupine Crab'], sorted by id, 20 picked at round(k x (n - 1) / 19)"
   },
-  "content_sha256": "fcdc57cb562f45f9eb59de3145dfd82f5ac28a230eeca2b0fd3a0459e12066d2",
+  "content_sha256": "7f49ec6d2fbaa3b1a1818026b38c3f89b9733c980838361a3c5d75acab138a2e",
   "counts": {
     "companion": {
       "evaluations": 40,
@@ -111,13 +111,14 @@
   ],
   "oracle": {
     "corrections": [
+      "fully_broken_armour_once",
       "minion_hidden_damage_stat",
       "minion_hidden_level_scaling",
       "socketed_jewel_effect_wording",
       "spectre_life_regeneration",
       "spectre_reservation_discount"
     ],
-    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
+    "corrections_lua_sha256": "0242ac31a53dbaa155f2945417f8847f01b3d91d437d50397f76811d2cc52a30",
     "engine": "pob2core-v0 + phase1_probe + phase2_probe + phase4_probe",
     "float_digits": 17,
     "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
@@ -268322,26 +268323,26 @@
   },
   "timing": {
     "chunks_ms": {
-      "companion#0": 242.53590009175241,
-      "minion#0": 753.01090022549033,
-      "minion_exhausted#0": 1908.9921000413597,
-      "spectre#0": 2420.6685000099242,
-      "spectre#1": 822.52120017074049,
-      "spectre#10": 2742.24380007945,
-      "spectre#11": 862.24450008012354,
-      "spectre#12": 1907.2305001318455,
-      "spectre#2": 2464.9740001186728,
-      "spectre#3": 784.98380002565682,
-      "spectre#4": 2406.2240000348538,
-      "spectre#5": 758.65590013563633,
-      "spectre#6": 2461.7863998282701,
-      "spectre#7": 756.4265001565218,
-      "spectre#8": 2447.0702998805791,
-      "spectre#9": 858.01900015212595
+      "companion#0": 255.65229984931648,
+      "minion#0": 747.9060001205653,
+      "minion_exhausted#0": 1932.9944001510739,
+      "spectre#0": 2483.3213000092655,
+      "spectre#1": 888.22260010056198,
+      "spectre#10": 2434.5361001323909,
+      "spectre#11": 770.31129994429648,
+      "spectre#12": 1955.5508000776172,
+      "spectre#2": 2461.0234999563545,
+      "spectre#3": 864.00180007331073,
+      "spectre#4": 2496.9623000361025,
+      "spectre#5": 835.79529984854162,
+      "spectre#6": 2453.6972001660615,
+      "spectre#7": 770.08550008758903,
+      "spectre#8": 2484.2755000572652,
+      "spectre#9": 767.70369987934828
     },
     "generated_xml": [],
-    "oracle_boot_s": 12.282735999906436,
+    "oracle_boot_s": 12.362727999920025,
     "oracle_processes": 9,
-    "oracle_wall_ms": 26187.11379985325
+    "oracle_wall_ms": 26303.494600113481
   }
 }

@@ -53,6 +53,14 @@ M.list = {
 		replace = 'c["100% increased Effect of bonuses gained from Socketed Jewel"]=nil',
 	},
 	{
+		id = "fully_broken_armour_once",
+		file = "Modules/CalcPerform.lua",
+		confidence = "confirmed",
+		evidence = "doActorMisc runs for the player and again for the minion, and both runs add the 25% to the one shared enemy, so a build with a minion gets 50%. The 1.0 keyword text gives Fully Broken Armour one 25% increase.",
+		find = 'if enemyDB:Flag(nil, "Condition:ArmourFullyBroken") then',
+		replace = 'if actor ~= env.minion and enemyDB:Flag(nil, "Condition:ArmourFullyBroken") then',
+	},
+	{
 		id = "spectre_life_regeneration",
 		file = "Modules/CalcPerform.lua",
 		confidence = "estimate",
