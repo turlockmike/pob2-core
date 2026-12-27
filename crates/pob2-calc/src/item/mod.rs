@@ -18,7 +18,7 @@ mod runes;
 mod tests;
 mod weapon;
 
-pub use parse::{edit_item, parse_item, resolve_item, ItemEdit};
+pub use parse::{edit_item, parse_item, resolve_item, resolve_rolls, ItemEdit};
 pub use runes::{augment_categories, combine_rune_numbers, infer_runes};
 pub use weapon::{calc_local, calc_local_flag, calc_local_more, has_local_flag, scale_mod, scale_mods};
 

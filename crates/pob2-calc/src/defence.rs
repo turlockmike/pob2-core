@@ -144,7 +144,9 @@ pub(crate) fn life_mana_spirit_pools(env: &mut Env<'_>, pools: [bool; 3]) {
         let conv = f64::min(env.sum(ModKind::Base, POOL_CONV_NAMES[pi]), 100.0);
         let ov = env.override_num(&[res]);
         env.out(POOL_HAS_OVERRIDE[pi], if ov.is_some() { 1.0 } else { 0.0 });
-        let v = ov.unwrap_or_else(|| f64::max(round0((base * (1.0 - conv / 100.0) + extra) * (1.0 + inc / 100.0) * more + total), 1.0));
+        // Life and Mana never drop below 1; Spirit can be 0.
+        let min = if *res == "Spirit" { 0.0 } else { 1.0 };
+        let v = ov.unwrap_or_else(|| f64::max(round0((base * (1.0 - conv / 100.0) + extra) * (1.0 + inc / 100.0) * more + total), min));
         env.out(*res, v);
     }
     if ci {

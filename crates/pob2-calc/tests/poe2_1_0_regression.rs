@@ -2913,7 +2913,8 @@ fn poe2_1_0_1_reconciled_bases_bat_idol_verisium_weapons_lineage_supports_and_ra
         ("Runeforged Shortsword", "One Hand Sword", "PhysicalMax", 110.0, 5.0),
         ("Runeforged Sanctuary Sword", "One Hand Sword", "PhysicalMax", 95.0, 5.0),
         ("Runeforged Glass Shank", "Dagger", "ColdMax", 56.0, 15.0),
-        ("Runeforged Crone Knife", "Dagger", "ColdMax", 14.0, 17.0),
+        // 25% of 27-55 rounded down, as upstream PathOfBuilding-PoE2 exports it.
+        ("Runeforged Crone Knife", "Dagger", "ColdMax", 13.0, 17.0),
         ("Runeforged Bloodletting Dagger", "Dagger", "PhysicalMax", 53.0, 16.0),
     ] {
         let b = game.base(name).unwrap_or_else(|| panic!("missing Verisium base {name}"));

@@ -166,18 +166,16 @@ pub(super) fn merge_flasks(env: &mut Env<'_>) {
     }
 }
 
-/// `mergeCharms(env.charms)` with `CharmLimit = min(Override or (base_free + Σ BASE), max_charms)`.
-/// In PoE2 1.0.0 every character gets 1 free baseline charm slot without a belt (cap 6);
-/// in 0.5.5 `base_free = 0` (cap 3).
+/// `mergeCharms(env.charms)` with `CharmLimit = min(Override or Σ BASE, 6)`. No slot is innate: the
+/// extra one characters end up with is a quest reward passive (`+1 Charm Slot`).
 pub(super) fn merge_charms(env: &mut Env<'_>) {
     let q_player = QueryConfig { actor: Some("player"), ..env.q() };
     let effect_inc = env.player.sum(ModKind::Inc, &q_player, &["CharmEffect"]);
     let effect_inc_magic = env.player.sum(ModKind::Inc, &q_player, &["MagicCharmEffect"]);
     let max_charms = if env.rules.is_1_0() { 6.0 } else { 3.0 };
-    let base_free = if env.rules.is_1_0() { 1.0 } else { 0.0 };
     let mut limit = f64::min(
         env.override_num(&["CharmLimit"])
-            .unwrap_or_else(|| base_free + env.sum(ModKind::Base, &["CharmLimit"])),
+            .unwrap_or_else(|| env.sum(ModKind::Base, &["CharmLimit"])),
         max_charms,
     );
     env.out("CharmEffect", effect_inc);

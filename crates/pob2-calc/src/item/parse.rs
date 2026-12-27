@@ -373,6 +373,11 @@ pub fn edit_item(item: &Item, edit: &ItemEdit) -> Result<Item, Diagnostic> {
     Ok(out)
 }
 
+/// Resolve every `(min-max)` roll in `text` at `roll` (0 = worst, 1 = best).
+pub fn resolve_rolls(text: &str, roll: f64) -> String {
+    apply_range(text, &[format!("range:{roll}")]).into_owned()
+}
+
 /// PoB2 `Item:ApplyRange`: resolve `(min-max)` rolls in a mod line when a `{range:...}` prefix is
 /// present (`{range:0.85}`, `{range:0.59,0.06}`). Lines without a `{range:...}` prefix are left
 /// untouched so raw unrolled templates still emit `parse.unresolved_range` (C3).
