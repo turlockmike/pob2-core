@@ -105,7 +105,7 @@ fn phase2_gate_is_green_complete_and_schema_valid() {
     assert_eq!(per_build.iter().map(|(k, v)| (k.as_str(), *v)).collect::<Vec<_>>(), want);
 
     // moonlaif Frost Bomb (group 5) under every preset; the oracle's numbers, compared as float.
-    for (v, dps) in [("saved", 575.6031666666668), ("mapping", 986.6171250000001), ("pinnacle", 575.6031666666668), ("uber", 172.68095000000002)] {
+    for (v, dps) in [("saved", 541.2278554778554), ("mapping", 905.3828671328672), ("pinnacle", 541.2278554778554), ("uber", 162.36835664335663)] {
         for k in ["TotalDPS", "CombinedDPS"] {
             let m = offence(a, "moonlaif", v, 5, &format!("offence.{k}"));
             assert_eq!((m.rust.as_ref().and_then(Value::as_f64), m.verdict, m.class), (Some(dps), MetricVerdict::Pass, Some(ToleranceClass::Float)), "{v} {k}");

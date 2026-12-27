@@ -113,18 +113,18 @@ fn phase3_gate_is_green_complete_and_schema_valid() {
     ];
     assert_eq!(per_build.iter().map(|(k, v)| (k.as_str(), *v)).collect::<Vec<_>>(), want);
 
-    // moonlaif: Spirit 451 / reserved 219 / unreserved 232 on every evaluated group and preset,
+    // moonlaif: Spirit 462 / reserved 207 / unreserved 255 on every evaluated group and preset,
     // seven Spirit-reserving groups as the oracle counts them.
     for v in ["saved", "mapping", "pinnacle", "uber"] {
         for (g, skill) in [(2, "ElementalWeaknessPlayer"), (5, "FrostBombPlayer"), (9, "BlasphemyPlayer")] {
-            for (k, want) in [("player.Spirit", 451.0), ("player.SpiritReserved", 219.0), ("player.SpiritUnreserved", 232.0), ("pool.Spirit", 451.0)] {
+            for (k, want) in [("player.Spirit", 462.0), ("player.SpiritReserved", 207.0), ("player.SpiritUnreserved", 255.0), ("pool.Spirit", 462.0)] {
                 let m = output(a, "moonlaif", v, g, k);
                 assert_eq!((m.rust.as_ref().and_then(Value::as_f64), m.verdict, m.class), (Some(want), MetricVerdict::Pass, Some(ToleranceClass::Float)), "{v} g{g} {k}");
             }
             assert_eq!(output(a, "moonlaif", v, g, "main_skill.id").rust, Some(json!(skill)), "{v} g{g}");
         }
     }
-    let spirit: f64 = [(1, 0.0), (3, 12.0), (4, 54.0), (7, 26.0), (8, 35.0), (9, 74.0), (10, 18.0)]
+    let spirit: f64 = [(1, 0.0), (3, 12.0), (4, 54.0), (7, 26.0), (8, 23.0), (9, 74.0), (10, 18.0)]
         .iter()
         .map(|&(g, s)| {
             let m = output(a, "moonlaif", "saved", 5, &format!("reservation.g{g}.Spirit"));
@@ -132,7 +132,7 @@ fn phase3_gate_is_green_complete_and_schema_valid() {
             s
         })
         .sum();
-    assert_eq!(spirit, 219.0);
+    assert_eq!(spirit, 207.0);
     assert_eq!(output(a, "moonlaif", "saved", 5, "reservation.Spirit.groups_not_in_oracle").rust, Some(json!([])));
     // The enemy regeneration and stun duration outputs (CalcOffence.lua:4558-4561, 5867-5896) and
     // the incoming enemy hit's crit chance / effect (CalcDefence.lua:2283-2289) are compared.
@@ -168,7 +168,7 @@ fn nudged_phase3_float_outputs_turn_the_gate_red() {
     assert!(!out.green());
     assert!(codes(&out).contains(&"parity.value_mismatch".to_owned()), "{:?}", codes(&out));
     assert_eq!(failures(&out), vec!["moonlaif/saved g5 enemy.EnemyStunDuration", "moonlaif/saved g5 named.ManaRegenRecovery"]);
-    for (path, rust) in [("named.ManaRegenRecovery", 110.9), ("enemy.EnemyStunDuration", 0.35)] {
+    for (path, rust) in [("named.ManaRegenRecovery", 115.30000000000001), ("enemy.EnemyStunDuration", 0.35)] {
         let m = output(&out, "moonlaif", "saved", 5, path);
         assert_eq!((m.verdict, m.rust.as_ref().and_then(Value::as_f64)), (MetricVerdict::Fail, Some(rust)), "{path}");
         assert!(m.rel_err.unwrap() > 1e-9);

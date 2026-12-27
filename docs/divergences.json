@@ -409,6 +409,9 @@
         "corpus": [
           "moonlaif"
         ],
+        "query": {
+          "selection": "all"
+        },
         "metrics": [
           "fulldps.FullDPS",
           "fulldps.skills[Dark Consequences]#0.dps"
@@ -487,7 +490,9 @@
         "corpus": [
           "phase4_sweep_host"
         ],
-        "template": "Metadata/Monsters/LeagueAbyss/Fodder/PaleWalker3/KulemaksClutch_Strongbox_",
+        "query": {
+          "template": "Metadata/Monsters/LeagueAbyss/Fodder/PaleWalker3/KulemaksClutch_Strongbox_"
+        },
         "metrics": [
           "@1.minion",
           "@40.minion",

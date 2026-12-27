@@ -93,7 +93,7 @@ fn phase1_gate_is_green_complete_and_schema_valid() {
         assert_eq!(metric(a, "moonlaif", "saved", q, p).verdict, MetricVerdict::Pass, "{p}");
     }
     let m = |q: &str, p: &str| metric(a, "moonlaif", "saved", q, p);
-    for (k, v) in [("Str", 82), ("Dex", 49), ("Int", 157), ("Life", 1747), ("Mana", 912), ("EnergyShield", 10404), ("Spirit", 451), ("Armour", 0), ("Evasion", 229),
+    for (k, v) in [("Str", 87), ("Dex", 54), ("Int", 178), ("Life", 1837), ("Mana", 1002), ("EnergyShield", 9712), ("Spirit", 462), ("Armour", 0), ("Evasion", 229),
         ("FireResist", 75), ("ColdResist", 75), ("LightningResist", 75), ("ChaosResist", 75), ("BlockChance", 0), ("SpellBlockChance", 0), ("FireResistTotal", 89), ("ChaosResistTotal", 88)]
     {
         let x = m("phase1.player", &format!("player.{k}"));
@@ -101,21 +101,21 @@ fn phase1_gate_is_green_complete_and_schema_valid() {
     }
     let ms = m("phase1.player", "player.EffectiveMovementSpeedMod");
     assert_eq!((ms.class, ms.verdict), (Some(ToleranceClass::Float), MetricVerdict::Pass));
-    assert_eq!(m("phase1.tree", "tree.allocated_count").rust, Some(128.into()));
-    assert_eq!(m("phase1.tree", "tree.granted").rust.as_ref().and_then(Value::as_array).map(Vec::len), Some(3));
-    assert_eq!(m("phase1.tree", "tree.pathDist.count").rust, Some(3799.into()));
+    assert_eq!(m("phase1.tree", "tree.allocated_count").rust, Some(148.into()));
+    assert_eq!(m("phase1.tree", "tree.granted").rust.as_ref().and_then(Value::as_array).map(Vec::len), Some(1));
+    assert_eq!(m("phase1.tree", "tree.pathDist.count").rust, Some(4165.into()));
     assert_eq!(m("phase1.tree", "tree.pathDist.mismatches").rust, Some(0.into()));
-    assert_eq!(m("phase1.tree", "tree.depends.count").rust, Some(128.into()));
+    assert_eq!(m("phase1.tree", "tree.depends.count").rust, Some(148.into()));
     for k in ["normal", "ascendancy", "ws1", "ws2"] {
         assert_eq!(m("phase1.tree", &format!("tree.points.{k}")).verdict, MetricVerdict::Pass);
     }
     let depends = a.report.entries.iter().filter(|e| e.corpus_id.as_deref() == Some("moonlaif")).flat_map(|e| &e.metrics).filter(|x| x.path.starts_with("tree.depends[")).count();
-    assert_eq!(depends, 128, "one exact metric per allocated node's depends set");
+    assert_eq!(depends, 148, "one exact metric per allocated node's depends set");
     assert_eq!(m("phase1.equipment", "equipment.slots").rust.as_ref().and_then(Value::as_array).map(Vec::len), Some(20), "15 slots + 5 jewels");
     assert_eq!(m("phase1.equipment", "equipment.Weapon 1.Spirit").rust, Some(180.into()));
     assert_eq!(m("phase1.equipment", "equipment.Weapon 2.EnergyShield").rust, Some(433.into()));
     assert_eq!(m("phase1.equipment", "equipment.Body Armour.ReqInt").rust, Some(121.into()));
-    assert_eq!(m("phase1.equipment", "equipment.Weapon 2.IntRequirementsOn").rust, Some(115.into()));
+    assert_eq!(m("phase1.equipment", "equipment.Weapon 2.IntRequirementsOn").rust, Some(0.into()));
     assert_eq!(m("phase1.equipment", "equipment.Belt.CharmLimit").rust, Some(2.into()));
     assert_eq!(m("phase1.coverage", "coverage.calc_errors").rust, Some(0.into()));
 
@@ -124,8 +124,8 @@ fn phase1_gate_is_green_complete_and_schema_valid() {
     assert_eq!(players.len(), 20);
     let ws2 = metric(a, "adv05_dual_weapon_sets", "ws2", "phase1.weapon_set", "equipment.weapon_set");
     assert_eq!(ws2.rust, Some(2.into()));
-    assert_eq!(metric(a, "adv05_dual_weapon_sets", "ws2", "phase1.player", "player.Spirit").rust, Some(251.into()));
-    assert_eq!(metric(a, "adv05_dual_weapon_sets", "ws1", "phase1.player", "player.Spirit").rust, Some(248.into()));
+    assert_eq!(metric(a, "adv05_dual_weapon_sets", "ws2", "phase1.player", "player.Spirit").rust, Some(147.into()));
+    assert_eq!(metric(a, "adv05_dual_weapon_sets", "ws1", "phase1.player", "player.Spirit").rust, Some(144.into()));
     let pen0 = metric(a, "adv06_resist_cap_stress", "penalty_0", "phase1.player", "player.FireResistTotal");
     let pen30 = metric(a, "adv06_resist_cap_stress", "penalty_30_no_override", "phase1.player", "player.FireResistTotal");
     assert_ne!(pen0.rust, pen30.rust, "the resistance-penalty override reaches the evaluation");
@@ -160,7 +160,7 @@ fn phase1_reports_are_identical_outside_timing() {
 
 #[test]
 fn mutated_player_stat_turns_the_gate_red() {
-    let dir = mutated_snapshots("life", |s| s["probe"]["player"]["Life"] = 1748.into());
+    let dir = mutated_snapshots("life", |s| s["probe"]["player"]["Life"] = 1838.into());
     let out = run(&opts(dir, None)).unwrap();
     assert!(out.validation.is_ok());
     assert_eq!(out.report.verdict.status(), VerdictStatus::Red);
@@ -168,14 +168,14 @@ fn mutated_player_stat_turns_the_gate_red() {
     assert!(codes(&out).contains(&"parity.value_mismatch".to_owned()), "{:?}", codes(&out));
     assert_eq!(failures(&out), vec!["moonlaif/saved player.Life"], "exactly the injected fault fails");
     let m = metric(&out, "moonlaif", "saved", "phase1.player", "player.Life");
-    assert_eq!((m.verdict, m.abs_err), (MetricVerdict::Fail, Some(89.0)));
+    assert_eq!((m.verdict, m.abs_err), (MetricVerdict::Fail, Some(1.0)));
     assert_eq!(m.explain.as_ref().unwrap().build, "moonlaif/saved", "non-pass numeric metrics carry explain");
     assert_eq!(m.explain.as_ref().unwrap().stat, "player.Life");
 }
 
 #[test]
 fn float_class_tolerates_1e10_and_fails_2e9() {
-    let base = 1.484f64;
+    let base = 1.397f64;
     let dir = mutated_snapshots("float-ok", |s| s["probe"]["player"]["EffectiveMovementSpeedMod"] = (base * (1.0 + 1e-10)).into());
     let out = run(&opts(dir, None)).unwrap();
     assert_eq!(out.report.verdict.status(), VerdictStatus::Green, "{:?}", failures(&out));

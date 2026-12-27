@@ -151,16 +151,18 @@ fn phase5_gate_is_green_complete_deterministic_and_schema_valid() {
     let m = metric(a, "phase5.fulldps", "moonlaif", "saved", "selection", "il_4_8", "fulldps.FullDPS");
     assert_eq!((m.oracle.as_ref().and_then(Value::as_f64), m.verdict, m.class), (Some(78166.76305682182), MetricVerdict::Pass, Some(ToleranceClass::Float)));
     let m = metric(a, "phase5.fulldps", "moonlaif", "saved", "selection", "il_4_8", "fulldps.best.IgniteDPS.source");
-    assert_eq!((m.rust.clone(), m.verdict), (Some(json!("Spectre: Gargantuan Wasp (Infernal Legion)")), MetricVerdict::Pass));
+    assert_eq!((m.rust.clone(), m.verdict), (Some(json!("Spectre: Bogfelled Commoner")), MetricVerdict::Pass));
     let m = metric(a, "phase5.defence", "moonlaif", "saved", "", "", "defence.named.TotalEHP");
-    assert_eq!((m.oracle.as_ref().and_then(Value::as_f64), m.verdict, m.class), (Some(30655.75203249933), MetricVerdict::Pass, Some(ToleranceClass::Iterative)));
+    assert_eq!((m.oracle.as_ref().and_then(Value::as_f64), m.verdict, m.class), (Some(29212.54634060557), MetricVerdict::Pass, Some(ToleranceClass::Iterative)));
     let m = metric(a, "phase5.defence", "moonlaif", "uber", "", "", "defence.maximum_hit.PhysicalMaximumHitTaken");
-    assert_eq!((m.rust.as_ref().and_then(Value::as_f64), m.verdict), (Some(13987.0), MetricVerdict::Pass));
+    assert_eq!((m.rust.as_ref().and_then(Value::as_f64), m.verdict), (Some(13263.0), MetricVerdict::Pass));
     for p in ["breakdown.value", "breakdown.reconstruct", "breakdown.Life.BASE", "breakdown.Life.rows.BASE", "breakdown.Life.sources.BASE"] {
         let m = metric(a, "phase5.breakdown", "moonlaif", "saved", "breakdown", "Life", p);
-        assert_eq!(m.verdict, MetricVerdict::Pass, "{p}");
+        // The two Life lines of one pair of gloves are one row here (docs/divergences.json).
+        let want = if p == "breakdown.Life.rows.BASE" { MetricVerdict::Divergence } else { MetricVerdict::Pass };
+        assert_eq!(m.verdict, want, "{p}");
     }
-    assert_eq!(metric(a, "phase5.breakdown", "moonlaif", "saved", "breakdown", "Life", "breakdown.reconstruct").rust, Some(json!(1747)));
+    assert_eq!(metric(a, "phase5.breakdown", "moonlaif", "saved", "breakdown", "Life", "breakdown.reconstruct").rust, Some(json!(1837)));
     // Every breakdown anchor of p5_06 is compared.
     for id in ["Life", "Spirit", "EnergyShield", "CombinedDPS", "IgniteDPS"] {
         assert_eq!(metric(a, "phase5.breakdown", "p5_06_breakdowns_multi_source", "saved", "breakdown", id, "breakdown.reconstruct").verdict, MetricVerdict::Pass, "{id}");

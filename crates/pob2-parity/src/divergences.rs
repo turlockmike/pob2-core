@@ -18,8 +18,9 @@ pub struct RegistryEntry {
 pub struct RegistryScope {
     pub corpus: Vec<String>,
     pub metrics: Vec<String>,
-    /// Limits the entry to one monster template of the template sweep (`query.template`).
-    pub template: Option<String>,
+    /// Limits the entry to the report queries carrying these values, e.g. one monster template of
+    /// the template sweep or one Full DPS selection (empty = any query).
+    pub query: serde_json::Map<String, Value>,
 }
 
 fn str_list(v: &Value) -> Vec<String> {
@@ -56,7 +57,7 @@ pub fn load_for_corpus(corpus: &Path) -> Vec<RegistryEntry> {
                 scope: RegistryScope {
                     corpus: str_list(scope.get("corpus")?),
                     metrics: str_list(scope.get("metrics")?),
-                    template: scope.get("template").and_then(Value::as_str).map(str::to_owned),
+                    query: scope.get("query").and_then(Value::as_object).cloned().unwrap_or_default(),
                 },
             })
         })
@@ -108,14 +109,14 @@ pub fn apply(report: &mut ParityReport, entries: &[RegistryEntry]) {
     let mut counts: BTreeMap<String, (&RegistryEntry, u64)> = BTreeMap::new();
     for entry in &mut report.entries {
         let Some(cid) = entry.corpus_id.as_deref() else { continue };
-        let template = entry.query.as_ref().and_then(|q| q["template"].as_str());
+        let query = entry.query.as_ref();
         for metric in &mut entry.metrics {
             if metric.verdict != MetricVerdict::Fail {
                 continue;
             }
             let Some(matched) = eligible
                 .iter()
-                .find(|e| e.scope.template.as_deref().is_none_or(|t| Some(t) == template) && e.scope.corpus.iter().any(|c| c == cid) && e.scope.metrics.iter().any(|pat| glob_match(pat, &metric.path)))
+                .find(|e| e.scope.query.iter().all(|(k, v)| query.and_then(|q| q.get(k)) == Some(v)) && e.scope.corpus.iter().any(|c| c == cid) && e.scope.metrics.iter().any(|pat| glob_match(pat, &metric.path)))
             else {
                 continue;
             };
@@ -149,7 +150,7 @@ mod tests {
             scope: RegistryScope {
                 corpus: corpus.iter().map(|s| (*s).into()).collect(),
                 metrics: metrics.iter().map(|s| (*s).into()).collect(),
-                template: None,
+                query: Default::default(),
             },
         }
     }
@@ -196,6 +197,28 @@ mod tests {
     }
 
     #[test]
+    fn a_query_scope_leaves_other_queries_alone() {
+        let e = |selection: &str| ParityEntry {
+            corpus_id: Some("b1".into()),
+            file_hash: None,
+            variant: None,
+            query: Some(serde_json::json!({ "id": "phase5.fulldps", "selection": selection })),
+            input: None,
+            metrics: vec![fail_metric("fulldps.FullDPS")],
+            rust_diagnostics: Vec::new(),
+            oracle_diagnostics: Vec::new(),
+        };
+        let mut report = ParityReport::new(ParityHeader::default(), vec![e("all"), e("il_4_8")]);
+        let mut gap = entry("known_gap.rate", "known_gap", &["b1"], &["fulldps.FullDPS"]);
+        gap.scope.query = serde_json::json!({ "selection": "all" }).as_object().cloned().unwrap();
+        apply(&mut report, &[gap]);
+        for entry in &report.entries {
+            let all = entry.query.as_ref().unwrap()["selection"] == "all";
+            assert_eq!(entry.metrics[0].verdict, if all { MetricVerdict::Divergence } else { MetricVerdict::Fail });
+        }
+    }
+
+    #[test]
     fn beyond_pob_needs_exact_metric_names() {
         let mut report = ParityReport::new(
             ParityHeader::default(),
@@ -217,7 +240,8 @@ mod tests {
         ];
         apply(&mut report, &reg);
         let verdicts: Vec<MetricVerdict> = report.entries[0].metrics.iter().map(|m| m.verdict).collect();
-        assert_eq!(verdicts, [MetricVerdict::Divergence, MetricVerdict::Fail, MetricVerdict::Divergence]);
+        // The report sorts metrics by path: equipment.slots, fulldps.FullDPS, player.Life.
+        assert_eq!(verdicts, [MetricVerdict::Divergence, MetricVerdict::Divergence, MetricVerdict::Fail]);
     }
 
     #[test]

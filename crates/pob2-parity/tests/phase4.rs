@@ -178,13 +178,13 @@ fn phase4_gate_is_green_complete_deterministic_and_schema_valid() {
     }
     assert!(p4["oracle_values"].as_u64().unwrap() > 10_000, "{p4}");
 
-    // The template sweep: 701 templates, 3,317 swept (template, level) evaluations.
+    // The template sweep: 695 templates, 3,283 swept (template, level) evaluations.
     let t = &p4["templates"];
     assert_eq!((t["templates"].as_u64(), t["evaluations"].as_u64()), (Some(695), Some(3283)), "{t}");
-    for (sec, n, e) in [("minion", 32, 160), ("spectre", 617, 3085), ("companion", 20, 40), ("minion_exhausted", 32, 32)] {
+    for (sec, n, e) in [("minion", 33, 165), ("spectre", 609, 3045), ("companion", 20, 40), ("minion_exhausted", 33, 33)] {
         assert_eq!(t["sections"][sec], json!({ "templates": n, "evaluations": e }), "{sec}");
     }
-    assert_eq!(entries_of(a, "phase4.templates").count(), 701);
+    assert_eq!(entries_of(a, "phase4.templates").count(), 695);
     let cov = entries_of(a, "phase4.templates_coverage").next().expect("templates coverage");
     assert!(cov.metrics.iter().all(|m| m.verdict == MetricVerdict::Pass));
     assert!(p4["comparisons"].as_u64().unwrap() > 200_000, "{p4}");
@@ -194,16 +194,16 @@ fn phase4_gate_is_green_complete_deterministic_and_schema_valid() {
     let m = minion_metric(a, "moonlaif", "saved", 4, "minion.type");
     assert_eq!(m.rust, Some(json!("Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer")));
     let m = minion_metric(a, "moonlaif", "saved", 4, "minion.output.Life");
-    assert_eq!((m.rust.as_ref().and_then(Value::as_f64), m.verdict, m.class), (Some(81173.0), MetricVerdict::Pass, Some(ToleranceClass::Float)));
+    assert_eq!((m.rust.as_ref().and_then(Value::as_f64), m.verdict, m.class), (Some(78256.0), MetricVerdict::Pass, Some(ToleranceClass::Float)));
     let m = minion_metric(a, "moonlaif", "saved", 4, "derived[0].IL_IgniteDPS");
-    assert_eq!((m.oracle.as_ref().and_then(Value::as_f64), m.verdict), (Some(207688.31999999998), MetricVerdict::Pass));
+    assert_eq!((m.oracle.as_ref().and_then(Value::as_f64), m.verdict), (Some(2834.9685), MetricVerdict::Pass));
     assert_eq!(minion_metric(a, "moonlaif", "saved", 8, "minion.type").rust, Some(json!("Metadata/Monsters/BogBodies/BogCorpseOneHandAxe")));
-    assert_eq!(minion_metric(a, "moonlaif", "saved", 8, "minion.output.Life").rust.as_ref().and_then(Value::as_f64), Some(38144.0));
+    assert_eq!(minion_metric(a, "moonlaif", "saved", 8, "minion.output.Life").rust.as_ref().and_then(Value::as_f64), Some(36718.0));
     for (g, ty) in [(1, "RaisedSkeletonWarriors"), (3, "RaisedSkeletonCleric"), (7, "RaisedSkeletonStormMage"), (10, "RaisedSkeletonReaver")] {
         assert_eq!(minion_metric(a, "moonlaif", "uber", g, "minion.type").rust, Some(json!(ty)), "g{g}");
     }
-    // p4_03: the Infernal Legion tiers of a skeleton, a spectre and a companion owner.
-    for (g, id) in [(2, "Skeletal Warrior Minion (Infernal Legion)"), (5, "Spectre: Lightless Moray (Infernal Legion)"), (8, "Companion: Brine Maiden (Infernal Legion)")] {
+    // p4_03: the Infernal Legion tiers of two skeletons and a spectre; in 1.0 the companion group has none (PoB2 agrees).
+    for (g, id) in [(2, "Skeletal Warrior Minion (Infernal Legion)"), (3, "Skeletal Brute Minion (Infernal Legion)"), (5, "Spectre: Lightless Moray (Infernal Legion)")] {
         assert_eq!(minion_metric(a, "p4_03_infernal_legion_tiers", "saved", g, "derived[0].id").rust, Some(json!(id)), "g{g}");
     }
     // Phase 5 keys are never compared.
@@ -218,7 +218,7 @@ fn phase4_gate_is_green_complete_deterministic_and_schema_valid() {
     assert!(det.metrics.iter().all(|m| m.verdict == MetricVerdict::Pass && m.kind.as_deref() == Some("hash")), "{:?}", det.metrics);
     assert_eq!(det.metrics[0].oracle, Some(p4["facts_sha256"].clone()));
     let q = det.query.as_ref().unwrap();
-    assert_eq!((q["evaluations"].as_u64(), q["threads"].as_u64()), (Some(p4["evaluations"].as_u64().unwrap() + 3317), Some(4)), "{q}");
+    assert_eq!((q["evaluations"].as_u64(), q["threads"].as_u64()), (Some(p4["evaluations"].as_u64().unwrap() + 3283), Some(4)), "{q}");
     assert_eq!(a.json["platforms"][0]["verdict"], "green");
 }
 

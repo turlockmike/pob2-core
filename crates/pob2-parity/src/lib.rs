@@ -1096,7 +1096,7 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
 
     // -- Phase 5: Full DPS, EHP / maximum hit and breakdowns end to end, determinism --------
     let mut phase5_summary = Value::Null;
-    if let (Some(full), Some(pob)) = (&calc, &calc_pob) {
+    if let (Some(full), Some(pob), true) = (&calc, &calc_pob, o.phase >= 5) {
         let calc = phase5::Data { full, pob };
         let t5 = Instant::now();
         let adv_path = o.adversarial5.clone().or_else(|| Some(o.corpus.parent().unwrap_or(Path::new(".")).join(phase5::ADVERSARIAL5_FILE)).filter(|p| p.is_file()));

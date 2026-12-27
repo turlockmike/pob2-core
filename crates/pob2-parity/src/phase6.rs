@@ -8,8 +8,7 @@
 //! [`pob2_cli::Engine`]:
 //!
 //! - `phase6.candidates`: `(candidates, modKeys, cache keys)`, the dist histogram and every
-//!   reported row (`modKey` text, cache-key suffix, dist, alloc, type, name, ascendancy) `exact`;
-//!   moonlaif's `anchor` counts `exact`.
+//!   reported row (`modKey` text, cache-key suffix, dist, alloc, type, name, ascendancy) `exact`.
 //! - `phase6.nodepower`: counts and evals `exact`; every ranked table row's `value` / `perPoint`
 //!   (and for `offence/defence` the `offence` / `defence` / `defencePerPoint`) at `float`
 //!   rel 1e-9 (`iterative` rel 1e-6 for EHP / maximum-hit selectors), the ranked order (same id,
@@ -93,8 +92,6 @@ pub struct Unit {
     pub oracle: Value,
     /// Build expectations (`expect.min_split_differs`).
     pub expect: Value,
-    /// moonlaif's `anchor` counts (first unit only).
-    pub anchor: Value,
     /// Oracle-side failures of the file (`build_failures`, `anchor_failures`, `invariant_failures`).
     pub oracle_failures: usize,
     pub oracle_fork: String,
@@ -831,13 +828,10 @@ fn entry_id(kind: &str) -> &'static str {
     }
 }
 
-/// `candidates` op metrics (moonlaif's `anchor` counts on its unallocated candidate op).
-fn compare_candidates(acc: &mut Acc, u: &Unit, op: &Value, r: &Value, res: &Value) {
+/// `candidates` op metrics.
+fn compare_candidates(acc: &mut Acc, r: &Value, res: &Value) {
     let want = json!([res["candidates"], res["unique_keys"], res["unique_cache_keys"]]);
     acc.exact("candidates.counts", &r["counts"], &want);
-    if u.anchor.is_object() && op["allocated"] != true {
-        acc.exact("candidates.anchor", &r["counts"], &json!([u.anchor["candidates"], u.anchor["unique_keys"], u.anchor["unique_cache_keys"]]));
-    }
     acc.exact("candidates.dist_histogram", &r["dist_histogram"], &res["dist_histogram"]);
     for t in res["rows"].as_array().into_iter().flatten() {
         let id = t["id"].as_u64().unwrap_or_default();
@@ -1042,7 +1036,7 @@ pub fn compare_unit(u: &Unit, pack_fork: &str, facts: &Value) -> UnitOutput {
         } else {
             let rows = res.as_array().map_or(&[][..], Vec::as_slice);
             match kind {
-                "candidates" => compare_candidates(&mut acc, u, op, &r, res),
+                "candidates" => compare_candidates(&mut acc, &r, res),
                 "nodepower" => compare_nodepower(&mut acc, u, op, &r, res),
                 "path_power" => compare_path_power(&mut acc, op, &r, rows),
                 "whatif_batch" => compare_whatif(&mut acc, &r, rows),
@@ -1332,10 +1326,10 @@ fn oracle_failures(file: &Value) -> usize {
 
 /// Units of one Phase 6 build (`unit_order` × `units`) whose input text was already read.
 #[allow(clippy::too_many_arguments)]
-pub fn build_units(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: Option<String>, fork: &str, failures: usize, anchor: &Value, pack: &Pack) -> Result<Vec<Unit>, String> {
+pub fn build_units(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: Option<String>, fork: &str, failures: usize, pack: &Pack) -> Result<Vec<Unit>, String> {
     let doc = Arc::new(pob2_model::import(text, Some(pack), &Default::default()).map_err(|e| Diagnostic::error(e.code.clone(), "CAP-02", id, e.to_string())));
     let mut out = Vec::new();
-    for (i, u) in b.get("unit_order").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).enumerate() {
+    for u in b.get("unit_order").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
         let ud = &b["units"][u];
         if !ud["setup"].is_object() || !ud.pointer("/unit/ops").is_some_and(Value::is_array) {
             return Err(format!("phase 6 oracle {id}: unit {u} listed but has no setup / ops"));
@@ -1348,7 +1342,6 @@ pub fn build_units(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: 
             doc: doc.clone(),
             oracle: ud.clone(),
             expect: b.get("expect").cloned().unwrap_or(Value::Null),
-            anchor: if i == 0 { anchor.clone() } else { Value::Null },
             oracle_failures: failures,
             oracle_fork: fork.to_owned(),
         });
@@ -1362,7 +1355,7 @@ pub fn build_units(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: 
 /// Units of a corpus Phase 6 snapshot (`pob2-oracle-phase6/1`, one build).
 pub fn corpus_units(id: &str, p6: &Value, text: &str, file_hash: &str, want_hash: Option<String>, pack: &Pack) -> Result<Vec<Unit>, String> {
     let fork = p6.get("fork_commit").and_then(Value::as_str).unwrap_or_default();
-    build_units(id, p6, text, file_hash, want_hash, fork, oracle_failures(p6), &p6["anchor"], pack)
+    build_units(id, p6, text, file_hash, want_hash, fork, oracle_failures(p6), pack)
 }
 
 /// Units of a `pob2-oracle-phase6/1` adversarial file, in `build_order` × `unit_order`. Input
@@ -1382,7 +1375,7 @@ pub fn adversarial_units(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Op
         let hash = sha256_hex(&bytes);
         let text = String::from_utf8(bytes).map_err(|_| format!("{}: not UTF-8", p.display()))?;
         let want = bd.pointer("/input/sha256").and_then(Value::as_str).map(str::to_owned);
-        out.extend(build_units(b, bd, &text, &hash, want, &fork, failures, &Value::Null, pack)?);
+        out.extend(build_units(b, bd, &text, &hash, want, &fork, failures, pack)?);
     }
     Ok(out)
 }

@@ -143,15 +143,15 @@ fn phase6_gate_is_green_complete_deterministic_and_schema_valid() {
     }
     assert!(p6["comparisons"]["phase6.nodepower"].as_u64().unwrap() > 50_000, "{p6}");
 
-    // moonlaif anchors: 3,270 candidates / 1,439 modKeys / 1,453 cache keys; the depth-1 top
-    // candidate 11376 with whatif == nodepower bit for bit; 0 cache.reuse_mismatch on the 45 rows.
-    let m = metric(a, "phase6.candidates", "moonlaif", "g4_whatif", "candidates", "candidates.anchor");
-    assert_eq!((m.rust.clone(), m.verdict), (Some(json!([3270, 1439, 1453])), MetricVerdict::Pass));
+    // moonlaif: 3,447 candidates / 1,494 modKeys / 1,500 cache keys; the depth-1 top candidate 95
+    // with whatif == nodepower bit for bit; 0 cache.reuse_mismatch on the 45 rows.
+    let m = metric(a, "phase6.candidates", "moonlaif", "g4_whatif", "candidates", "candidates.counts");
+    assert_eq!((m.rust.clone(), m.verdict), (Some(json!([3447, 1494, 1500])), MetricVerdict::Pass));
     let m = metric(a, "phase6.invariants", "moonlaif", "g4_sweeps", "invariants", "invariants.top");
-    assert_eq!((m.rust.clone(), m.verdict), (Some(json!(11376)), MetricVerdict::Pass));
+    assert_eq!((m.rust.clone(), m.verdict), (Some(json!(95)), MetricVerdict::Pass));
     assert_eq!(metric(a, "phase6.invariants", "moonlaif", "g4_sweeps", "invariants", "invariants.whatif_equals_nodepower").verdict, MetricVerdict::Pass);
     let m = metric(a, "phase6.nodepower", "moonlaif", "g4_full", "np_full", "nodepower.counts");
-    assert_eq!((m.rust.clone(), m.verdict), (Some(json!([3270, 1439, 1453, 1453])), MetricVerdict::Pass));
+    assert_eq!((m.rust.clone(), m.verdict), (Some(json!([3447, 1494, 1500, 1500])), MetricVerdict::Pass));
     let m = metric(a, "phase6.whatif", "moonlaif", "g4_whatif", "whatif_unalloc", "whatif.cache.reuse_mismatch");
     assert_eq!((m.rust.clone(), m.verdict), (Some(json!(0)), MetricVerdict::Pass));
     let m = metric(a, "phase6.whatif", "moonlaif", "g4_whatif", "whatif_alloc", "whatif[116].EnergyShield.delta");
@@ -159,9 +159,9 @@ fn phase6_gate_is_green_complete_deterministic_and_schema_valid() {
     let m = metric(a, "phase6.errors", "moonlaif", "g4_sweeps", "errors", "errors.unknown_stat.code");
     assert_eq!((m.rust.clone(), m.verdict), (Some(json!("sweep.unknown_stat")), MetricVerdict::Pass));
 
-    // Radius-jewel split keys (p6_01): 15 of 20 split effect keys differ, radius indices in keys.
+    // Radius-jewel split keys (p6_01): 6 of 12 split effect keys differ, radius indices in keys.
     let m = metric(a, "phase6.nodepower", "p6_01_radius_jewel_cache_key", "spark", "np_full", "nodepower.split_counts");
-    assert_eq!((m.rust.clone(), m.verdict), (Some(json!([20, 15])), MetricVerdict::Pass));
+    assert_eq!((m.rust.clone(), m.verdict), (Some(json!([12, 6])), MetricVerdict::Pass));
     assert_eq!(metric(a, "phase6.nodepower", "p6_01_radius_jewel_cache_key", "spark", "np_full", "nodepower.split_differs_min").verdict, MetricVerdict::Pass);
     assert_eq!(metric(a, "phase6.nodepower", "p6_01_radius_jewel_cache_key", "spark", "np_full", "nodepower.radius_cache_keys").verdict, MetricVerdict::Pass);
 
@@ -235,13 +235,13 @@ fn nudged_node_power_value_turns_the_gate_red() {
 fn nudged_upgrade_value_turns_the_gate_red() {
     let adv = mutated_adversarial("upgrade", |a| {
         let row = &mut a["builds"]["p6_03_item_rune_support_upgrades"]["units"]["spark"]["results"]["support_sweep"]["rows"][0];
-        assert_eq!(row["id"], "Rakiata's Flow");
+        assert_eq!(row["id"], "Esh's Radiance");
         nudge(&mut row["stats"]["AllDPS"]["after"], 1e-6);
     });
     let out = run(&opts(repo().join("fixtures/snapshots"), Some(adv.clone()), 2)).unwrap();
     std::fs::remove_file(&adv).ok();
     assert_red_value_mismatch(&out);
-    assert_eq!(failures(&out), vec!["p6_03_item_rune_support_upgrades/spark support_sweep[Rakiata's Flow].AllDPS.after"]);
-    let m = metric(&out, "phase6.upgrade", "p6_03_item_rune_support_upgrades", "spark", "support_sweep", "support_sweep[Rakiata's Flow].AllDPS.after");
+    assert_eq!(failures(&out), vec!["p6_03_item_rune_support_upgrades/spark support_sweep[Esh's Radiance].AllDPS.after"]);
+    let m = metric(&out, "phase6.upgrade", "p6_03_item_rune_support_upgrades", "spark", "support_sweep", "support_sweep[Esh's Radiance].AllDPS.after");
     assert_eq!((m.verdict, m.class), (MetricVerdict::Fail, Some(ToleranceClass::Float)));
 }
