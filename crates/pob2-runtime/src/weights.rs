@@ -493,6 +493,14 @@ struct RawScore {
     unit: f64,
 }
 
+/// What the probes of one slot measured.
+struct ProbeRun {
+    probes: Vec<ProbeEntry>,
+    raw_scores: BTreeMap<&'static str, RawScore>,
+    /// Raw numeric `(stat_key, mod_line, score_total)` for `linearity_check` synthetic pairs.
+    totals: Vec<(&'static str, &'static str, f64)>,
+}
+
 struct WeightsCtx<'a> {
     pack: &'a pob2_data::Pack,
     pack_hash: String,
@@ -792,18 +800,10 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToke
         let base_cold = ctx.base_cold;
         let base_light = ctx.base_light;
         let base_chaos = ctx.base_chaos;
-        let base_fire_over = ctx.base_fire_over;
-        let base_cold_over = ctx.base_cold_over;
-        let base_light_over = ctx.base_light_over;
         let base_minion_life = ctx.base_minion_life;
-        let base_minion_fire = ctx.base_minion_fire;
-        let base_minion_cold = ctx.base_minion_cold;
-        let base_minion_light = ctx.base_minion_light;
         let is_ci = ctx.traits.is_ci;
         let uses_squire = ctx.traits.uses_squire;
         let uses_minions = ctx.traits.uses_minions;
-        let has_banner_gem = ctx.traits.has_banner_gem;
-        let has_blasphemy_gem = ctx.traits.has_blasphemy_gem;
         let dps_stat = ctx.dps_stat;
         let snap = ctx.snap;
         let eng = &ctx.eng;
@@ -818,192 +818,8 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToke
         let defs = probe_defs(meta, &ctx.traits);
         let is_defensive_slot = matches!(meta.archetype, SlotArchetype::Armour | SlotArchetype::Jewellery);
 
-        // Spirit marginal value per +1 Spirit: scales down smoothly when build already has lots
-        // of unreserved Spirit headroom (e.g. +232 unreserved Spirit doesn't starve for Spirit).
-        let spirit_dps_pct_per_pt = if uses_minions && base_spirit_res > 0.0 {
-            if base_spirit_unres <= 40.0 {
-                0.35
-            } else if base_spirit_unres <= 100.0 {
-                0.20
-            } else {
-                0.08
-            }
-        } else if base_spirit_res > 0.0 && base_spirit_unres <= 40.0 {
-            0.12
-        } else {
-            0.0
-        };
-
-        let mut probes = Vec::with_capacity(defs.len());
-        let mut raw_scores: BTreeMap<&'static str, RawScore> = BTreeMap::new();
-        // Keep raw numeric `(score_total, mod_line, stat_key)` for `linearity_check` synthetic pairs.
-        let mut raw_probe_totals: Vec<(&'static str, &'static str, f64)> = Vec::new();
-
-        for d in &defs {
-            token.check("weights")?;
-            let edits = if meta.archetype == SlotArchetype::Jewel {
-                [OverlayEdit::AddCustomMod {
-                    line: d.mod_line.to_owned(),
-                }]
-            } else {
-                let modded_item = format!("{}\n{}\n", base_item_raw.trim_end(), d.mod_line);
-                [OverlayEdit::ReplaceItem {
-                    slot: meta.pob_slot.to_owned(),
-                    raw: modded_item,
-                }]
-            };
-            let Ok(res) = overlay::whatif(eng, snap, &edits, w_opts) else {
-                continue;
-            };
-            let dps_delta = res.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp.dps;
-            let dps_pct = if base_dps > 0.0 { (dps_delta / base_dps) * 100.0 } else { 0.0 };
-            let ehp_delta = res.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp.ehp;
-            let ehp_pct = (ehp_delta / base_ehp) * 100.0;
-            let life_delta = res.delta.get("Life").copied().flatten().unwrap_or(0.0) - zp.life;
-            let es_delta = res.delta.get("EnergyShield").copied().flatten().unwrap_or(0.0) - zp.es;
-            let mana_delta = res.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp.mana;
-            let spirit_delta = res.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp.spirit;
-            let minion_life_delta = if meta.is_squire {
-                res.delta.get("Minion.Life").copied().flatten().unwrap_or(0.0) - zp.minion_life
-            } else {
-                0.0
-            };
-
-            let effective_dps_pct = dps_pct + spirit_delta.max(0.0) * spirit_dps_pct_per_pt;
-
-            let mana_sustain_bonus = if mana_delta > 0.5 && base_mana > 0.0 {
-                (mana_delta / base_mana.max(400.0)) * 100.0 * 0.14
-            } else {
-                0.0
-            };
-            let squire_surv_bonus = if meta.is_squire && minion_life_delta > 0.5 && base_minion_life > 0.0 {
-                (minion_life_delta / base_minion_life.max(1000.0)) * 100.0 * 0.65 * w_ehp
-            } else {
-                0.0
-            };
-
-            let mut score_total = (effective_dps_pct * w_dps) + (ehp_pct * w_ehp) + mana_sustain_bonus + squire_surv_bonus;
-            if d.stat_key == "ms" {
-                score_total = score_total.max(if meta.archetype == SlotArchetype::Jewel {
-                    3.0
-                } else if meta.is_squire {
-                    4.5
-                } else {
-                    6.0
-                });
-            }
-            if matches!(d.stat_key, "minion_aoe" | "desec_minion_aoe") && uses_minions {
-                score_total = score_total.max(if meta.archetype == SlotArchetype::Jewel {
-                    (d.unit / 8.0) * 4.2 * w_dps
-                } else {
-                    3.5 * w_dps
-                });
-            }
-            if d.stat_key == "presence_aoe" && (uses_minions || has_banner_gem) {
-                score_total = score_total.max(1.8);
-            }
-            if d.stat_key == "banner_aoe" && has_banner_gem {
-                score_total = score_total.max(2.0);
-            }
-            if d.stat_key == "curse_aoe" && has_blasphemy_gem {
-                score_total = score_total.max(1.6);
-            }
-            if d.stat_key == "parried_dur" && uses_squire {
-                score_total = score_total.max(1.2);
-            }
-            if matches!(d.stat_key, "fire_res" | "cold_res" | "light_res") {
-                if meta.is_squire {
-                    let cur = match d.stat_key {
-                        "fire_res" => base_minion_fire,
-                        "cold_res" => base_minion_cold,
-                        _ => base_minion_light,
-                    };
-                    if cur < 75.0 {
-                        score_total = score_total.max((75.0 - cur).min(30.0) * 0.20 * w_ehp);
-                    } else {
-                        score_total = score_total.max(1.8 * w_ehp);
-                    }
-                } else {
-                    let (cur, over) = match d.stat_key {
-                        "fire_res" => (base_fire, base_fire_over),
-                        "cold_res" => (base_cold, base_cold_over),
-                        _ => (base_light, base_light_over),
-                    };
-                    if cur < 75.0 {
-                        score_total = score_total.max((75.0 - cur).min(35.0) * 0.28 * w_ehp);
-                    } else if over < 25.0 {
-                        score_total = score_total.max(4.5 * w_ehp);
-                    } else {
-                        score_total = score_total.max(2.5 * w_ehp);
-                    }
-                }
-            }
-            if d.stat_key == "chaos_res" && !is_ci && !meta.is_squire && base_chaos < 75.0 {
-                score_total = score_total.max(5.5 * w_ehp);
-            }
-
-            let per_unit = (score_total / d.unit).max(0.0);
-            if score_total > 0.05 && (dps_pct.abs() > 0.02 || ehp_pct.abs() > 0.02) {
-                raw_probe_totals.push((d.stat_key, d.mod_line, score_total));
-            }
-            let reason = if matches!(d.stat_key, "spirit" | "inc_spirit" | "local_flat_spirit") && spirit_delta > 0.5 {
-                format!("+{:.0} Spirit -> +{:.1}% est. army DPS", spirit_delta, effective_dps_pct)
-            } else if d.stat_key == "life" && spirit_delta > 0.5 && es_delta > 1.0 {
-                format!("+{:.0} Life -> +{:.0} ES & +{:.1} Spirit (Beidat double-dip!)", d.unit, es_delta, spirit_delta)
-            } else if meta.is_squire && d.stat_key == "life" && minion_life_delta > 0.5 {
-                format!("+{:.0} Squire Life ({:+.2}% DPS)", minion_life_delta, dps_pct)
-            } else if d.stat_key == "ms" {
-                "Clear speed & dodge mobility".to_owned()
-            } else if matches!(d.stat_key, "minion_aoe" | "desec_minion_aoe") && dps_pct.abs() < 0.05 {
-                "Minion clear speed & AoE overlap".to_owned()
-            } else if d.stat_key == "presence_aoe" && dps_pct.abs() < 0.05 {
-                "Aura / Banner / Squire presence reach".to_owned()
-            } else if d.stat_key == "banner_aoe" && dps_pct.abs() < 0.05 {
-                "Banner zone coverage".to_owned()
-            } else if d.stat_key == "curse_aoe" && dps_pct.abs() < 0.05 {
-                "Blasphemy curse radius".to_owned()
-            } else if d.stat_key == "parried_dur" && dps_pct.abs() < 0.05 {
-                "Longer Parried debuff uptime".to_owned()
-            } else if es_delta > 1.0 && dps_pct.abs() < 0.05 {
-                format!("+{:.0} ES ({:+.2}% EHP)", es_delta, ehp_pct)
-            } else if dps_pct.abs() >= 0.05 {
-                format!("{:+.2}% DPS, {:+.2}% EHP", dps_pct, ehp_pct)
-            } else if mana_delta > 1.0 {
-                format!("+{:.0} Mana sustain", mana_delta)
-            } else if d.stat_key == "int" && mana_delta.abs() < 0.1 && es_delta.abs() < 0.1 && dps_pct.abs() < 0.05 {
-                "0 gain (Enfolding Dawn / no Int scaling)".to_owned()
-            } else if ehp_pct.abs() >= 0.05 {
-                format!("{:+.2}% EHP", ehp_pct)
-            } else if meta.is_squire && matches!(d.stat_key, "fire_res" | "cold_res" | "light_res") {
-                "Squire resistance cap".to_owned()
-            } else {
-                "Resist swap headroom".to_owned()
-            };
-
-            probes.push(ProbeEntry {
-                stat_key: d.stat_key.to_owned(),
-                mod_line: d.mod_line.to_owned(),
-                unit: d.unit,
-                dps_pct: (dps_pct * 100.0).round() / 100.0,
-                ehp_pct: (ehp_pct * 100.0).round() / 100.0,
-                life_delta: life_delta.round(),
-                es_delta: es_delta.round(),
-                mana_delta: mana_delta.round(),
-                spirit_delta: (spirit_delta * 10.0).round() / 10.0,
-                per_unit_score: (per_unit * 1000.0).round() / 1000.0,
-            });
-            raw_scores.insert(
-                d.stat_key,
-                RawScore {
-                    per_unit,
-                    reason,
-                    label: d.label,
-                    trade_id: d.trade_id,
-                    max_weight: d.max_weight,
-                    unit: d.unit,
-                },
-            );
-        }
+        let ProbeRun { probes, raw_scores, totals: mut raw_probe_totals } = run_probes(ctx, &target, &defs, token)?;
+        let spirit_dps_pct_per_pt = ctx.spirit_dps_pct_per_pt();
 
         // Smooth continuous defensive/offensive scale normalization (no 0.005 cliff or ES/CI blowup).
         let life_raw = raw_scores.get("life").map(|x| x.per_unit).unwrap_or(0.0);
@@ -2124,6 +1940,264 @@ fn meta_for_equipped_weapon(mut meta: SlotMeta, game: &pob2_calc::GameData, item
         meta.can_roll_cast_speed = arch == SlotArchetype::CasterWeapon || cat_id == "armour.focus";
     }
     meta
+}
+
+impl WeightsCtx<'_> {
+    /// Spirit marginal value per +1 Spirit: scales down smoothly when build already has lots
+    /// of unreserved Spirit headroom (e.g. +232 unreserved Spirit doesn't starve for Spirit).
+    fn spirit_dps_pct_per_pt(&self) -> f64 {
+        if self.traits.uses_minions && self.base_spirit_res > 0.0 {
+            if self.base_spirit_unres <= 40.0 {
+                0.35
+            } else if self.base_spirit_unres <= 100.0 {
+                0.20
+            } else {
+                0.08
+            }
+        } else if self.base_spirit_res > 0.0 && self.base_spirit_unres <= 40.0 {
+            0.12
+        } else {
+            0.0
+        }
+    }
+}
+
+impl SlotTarget<'_> {
+    /// Overlay edits that put `lines` on the build: global jewel mods, or the slot's item with
+    /// the lines appended.
+    fn edits_with(&self, lines: &[&str]) -> Vec<OverlayEdit> {
+        if self.meta.archetype == SlotArchetype::Jewel {
+            return lines.iter().map(|l| OverlayEdit::AddCustomMod { line: (*l).to_owned() }).collect();
+        }
+        let mut raw = format!("{}\n", self.base_item_raw.trim_end());
+        for l in lines {
+            raw.push_str(l);
+            raw.push('\n');
+        }
+        vec![OverlayEdit::ReplaceItem { slot: self.meta.pob_slot.to_owned(), raw }]
+    }
+
+    /// Deltas of `res` over the zero-mod baseline.
+    fn deltas(&self, ctx: &WeightsCtx<'_>, res: &pob2_calc::WhatifResult) -> StatDeltas {
+        let d = StatDeltas::read(ctx, res);
+        let zp = self.zero.after_swap;
+        StatDeltas {
+            dps: d.dps - zp.dps,
+            ehp: d.ehp - zp.ehp,
+            life: d.life - zp.life,
+            es: d.es - zp.es,
+            mana: d.mana - zp.mana,
+            spirit: d.spirit - zp.spirit,
+            minion_life: d.minion_life - zp.minion_life,
+        }
+    }
+
+    fn dps_pct(&self, delta: &StatDeltas) -> f64 {
+        let base_dps = self.zero.base_dps;
+        if base_dps > 0.0 { (delta.dps / base_dps) * 100.0 } else { 0.0 }
+    }
+
+    fn ehp_pct(&self, delta: &StatDeltas) -> f64 {
+        (delta.ehp / self.zero.base_ehp) * 100.0
+    }
+
+    fn score(&self, ctx: &WeightsCtx<'_>, delta: &StatDeltas) -> SlotScore {
+        let dps_pct = self.dps_pct(delta);
+        let ehp_pct = self.ehp_pct(delta);
+        let effective_dps_pct = dps_pct + delta.spirit.max(0.0) * ctx.spirit_dps_pct_per_pt();
+        let mana_sustain_bonus = if delta.mana > 0.5 && ctx.base_mana > 0.0 {
+            (delta.mana / ctx.base_mana.max(400.0)) * 100.0 * 0.14
+        } else {
+            0.0
+        };
+        let squire_surv_bonus = if self.meta.is_squire && delta.minion_life > 0.5 && ctx.base_minion_life > 0.0 {
+            (delta.minion_life / ctx.base_minion_life.max(1000.0)) * 100.0 * 0.65 * ctx.w_ehp
+        } else {
+            0.0
+        };
+        SlotScore {
+            dps_pct,
+            ehp_pct,
+            effective_dps_pct,
+            player: (effective_dps_pct * ctx.w_dps) + (ehp_pct * ctx.w_ehp) + mana_sustain_bonus,
+            squire_surv_bonus,
+        }
+    }
+}
+
+/// Mode-weighted value of a set of [`StatDeltas`].
+struct SlotScore {
+    dps_pct: f64,
+    ehp_pct: f64,
+    /// `dps_pct` plus the DPS the gained Spirit is worth.
+    effective_dps_pct: f64,
+    /// Weighted DPS, EHP and mana sustain.
+    player: f64,
+    squire_surv_bonus: f64,
+}
+
+impl SlotScore {
+    fn total(&self) -> f64 {
+        self.player + self.squire_surv_bonus
+    }
+}
+
+/// Evaluate every candidate probe on the slot. A probe the overlay rejects is skipped.
+fn run_probes(
+    ctx: &WeightsCtx<'_>,
+    target: &SlotTarget<'_>,
+    defs: &[ProbeDef],
+    token: &CancelToken,
+) -> Result<ProbeRun, ErrorObject> {
+    let mut run = ProbeRun {
+        probes: Vec::with_capacity(defs.len()),
+        raw_scores: BTreeMap::new(),
+        totals: Vec::new(),
+    };
+    for d in defs {
+        token.check("weights")?;
+        let Ok(res) = overlay::whatif(&ctx.eng, ctx.snap, &target.edits_with(&[d.mod_line]), &target.w_opts) else {
+            continue;
+        };
+        let delta = target.deltas(ctx, &res);
+        let score = target.score(ctx, &delta);
+        let score_total = with_score_floors(ctx, &target.meta, d, score.total());
+
+        let per_unit = (score_total / d.unit).max(0.0);
+        if score_total > 0.05 && (score.dps_pct.abs() > 0.02 || score.ehp_pct.abs() > 0.02) {
+            run.totals.push((d.stat_key, d.mod_line, score_total));
+        }
+        run.probes.push(ProbeEntry {
+            stat_key: d.stat_key.to_owned(),
+            mod_line: d.mod_line.to_owned(),
+            unit: d.unit,
+            dps_pct: (score.dps_pct * 100.0).round() / 100.0,
+            ehp_pct: (score.ehp_pct * 100.0).round() / 100.0,
+            life_delta: delta.life.round(),
+            es_delta: delta.es.round(),
+            mana_delta: delta.mana.round(),
+            spirit_delta: (delta.spirit * 10.0).round() / 10.0,
+            per_unit_score: (per_unit * 1000.0).round() / 1000.0,
+        });
+        run.raw_scores.insert(
+            d.stat_key,
+            RawScore {
+                per_unit,
+                reason: probe_reason(&target.meta, d, &delta, &score),
+                label: d.label,
+                trade_id: d.trade_id,
+                max_weight: d.max_weight,
+                unit: d.unit,
+            },
+        );
+    }
+    Ok(run)
+}
+
+/// Raise `score_total` to the minimum value of stats the calculator scores low or not at all:
+/// movement speed, area of effect and resistances below or near the cap.
+fn with_score_floors(ctx: &WeightsCtx<'_>, meta: &SlotMeta, d: &ProbeDef, mut score_total: f64) -> f64 {
+    if d.stat_key == "ms" {
+        score_total = score_total.max(if meta.archetype == SlotArchetype::Jewel {
+            3.0
+        } else if meta.is_squire {
+            4.5
+        } else {
+            6.0
+        });
+    }
+    if matches!(d.stat_key, "minion_aoe" | "desec_minion_aoe") && ctx.traits.uses_minions {
+        score_total = score_total.max(if meta.archetype == SlotArchetype::Jewel {
+            (d.unit / 8.0) * 4.2 * ctx.w_dps
+        } else {
+            3.5 * ctx.w_dps
+        });
+    }
+    if d.stat_key == "presence_aoe" && (ctx.traits.uses_minions || ctx.traits.has_banner_gem) {
+        score_total = score_total.max(1.8);
+    }
+    if d.stat_key == "banner_aoe" && ctx.traits.has_banner_gem {
+        score_total = score_total.max(2.0);
+    }
+    if d.stat_key == "curse_aoe" && ctx.traits.has_blasphemy_gem {
+        score_total = score_total.max(1.6);
+    }
+    if d.stat_key == "parried_dur" && ctx.traits.uses_squire {
+        score_total = score_total.max(1.2);
+    }
+    if matches!(d.stat_key, "fire_res" | "cold_res" | "light_res") {
+        score_total = score_total.max(resist_score_floor(ctx, meta, d.stat_key));
+    }
+    if d.stat_key == "chaos_res" && !ctx.traits.is_ci && !meta.is_squire && ctx.base_chaos < 75.0 {
+        score_total = score_total.max(5.5 * ctx.w_ehp);
+    }
+    score_total
+}
+
+/// Minimum score of an elemental resistance probe, from the current resistance and its overcap.
+fn resist_score_floor(ctx: &WeightsCtx<'_>, meta: &SlotMeta, stat_key: &str) -> f64 {
+    if meta.is_squire {
+        let cur = match stat_key {
+            "fire_res" => ctx.base_minion_fire,
+            "cold_res" => ctx.base_minion_cold,
+            _ => ctx.base_minion_light,
+        };
+        if cur < 75.0 {
+            (75.0 - cur).min(30.0) * 0.20 * ctx.w_ehp
+        } else {
+            1.8 * ctx.w_ehp
+        }
+    } else {
+        let (cur, over) = match stat_key {
+            "fire_res" => (ctx.base_fire, ctx.base_fire_over),
+            "cold_res" => (ctx.base_cold, ctx.base_cold_over),
+            _ => (ctx.base_light, ctx.base_light_over),
+        };
+        if cur < 75.0 {
+            (75.0 - cur).min(35.0) * 0.28 * ctx.w_ehp
+        } else if over < 25.0 {
+            4.5 * ctx.w_ehp
+        } else {
+            2.5 * ctx.w_ehp
+        }
+    }
+}
+
+/// One-line explanation of a probe's score.
+fn probe_reason(meta: &SlotMeta, d: &ProbeDef, delta: &StatDeltas, score: &SlotScore) -> String {
+    if matches!(d.stat_key, "spirit" | "inc_spirit" | "local_flat_spirit") && delta.spirit > 0.5 {
+        format!("+{:.0} Spirit -> +{:.1}% est. army DPS", delta.spirit, score.effective_dps_pct)
+    } else if d.stat_key == "life" && delta.spirit > 0.5 && delta.es > 1.0 {
+        format!("+{:.0} Life -> +{:.0} ES & +{:.1} Spirit (Beidat double-dip!)", d.unit, delta.es, delta.spirit)
+    } else if meta.is_squire && d.stat_key == "life" && delta.minion_life > 0.5 {
+        format!("+{:.0} Squire Life ({:+.2}% DPS)", delta.minion_life, score.dps_pct)
+    } else if d.stat_key == "ms" {
+        "Clear speed & dodge mobility".to_owned()
+    } else if matches!(d.stat_key, "minion_aoe" | "desec_minion_aoe") && score.dps_pct.abs() < 0.05 {
+        "Minion clear speed & AoE overlap".to_owned()
+    } else if d.stat_key == "presence_aoe" && score.dps_pct.abs() < 0.05 {
+        "Aura / Banner / Squire presence reach".to_owned()
+    } else if d.stat_key == "banner_aoe" && score.dps_pct.abs() < 0.05 {
+        "Banner zone coverage".to_owned()
+    } else if d.stat_key == "curse_aoe" && score.dps_pct.abs() < 0.05 {
+        "Blasphemy curse radius".to_owned()
+    } else if d.stat_key == "parried_dur" && score.dps_pct.abs() < 0.05 {
+        "Longer Parried debuff uptime".to_owned()
+    } else if delta.es > 1.0 && score.dps_pct.abs() < 0.05 {
+        format!("+{:.0} ES ({:+.2}% EHP)", delta.es, score.ehp_pct)
+    } else if score.dps_pct.abs() >= 0.05 {
+        format!("{:+.2}% DPS, {:+.2}% EHP", score.dps_pct, score.ehp_pct)
+    } else if delta.mana > 1.0 {
+        format!("+{:.0} Mana sustain", delta.mana)
+    } else if d.stat_key == "int" && delta.mana.abs() < 0.1 && delta.es.abs() < 0.1 && score.dps_pct.abs() < 0.05 {
+        "0 gain (Enfolding Dawn / no Int scaling)".to_owned()
+    } else if score.ehp_pct.abs() >= 0.05 {
+        format!("{:+.2}% EHP", score.ehp_pct)
+    } else if meta.is_squire && matches!(d.stat_key, "fire_res" | "cold_res" | "light_res") {
+        "Squire resistance cap".to_owned()
+    } else {
+        "Resist swap headroom".to_owned()
+    }
 }
 
 /// Strip leading PoB `{variant:...}`, `{tags:...}`, `{range:...}` tags from a Unique mod line.
