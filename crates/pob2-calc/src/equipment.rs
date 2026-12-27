@@ -28,8 +28,9 @@ pub const SLOT_ORDER: [&str; 22] = [
 
 /// Every stat `equipment_state` reads from the tree / config mod lists: the flag DBs hold only
 /// these (plus the `Condition:` / `Multiplier:` mods their tags may read).
-const QUERIED_STATS: [&str; 11] = [
+const QUERIED_STATS: [&str; 13] = [
     "AdditionalRingSlot", "GiantsBlood", "InstrumentsOfPower", "LordOfTheWilds", "CanUseBonded", "SocketRunesOnCharacter", "CannotGainSpiritFromEquipment", "CanNotUseHelm", "CanNotUseBody", "CanNotUseOtherRings", "EffectOfBonusesFromFocus",
+    "EffectOfBonusesFromWand", "WildwoodEmpowermentsFromCharms",
 ];
 
 /// Item hooks the engine implements natively (CAP-05 §6.4).
@@ -602,6 +603,10 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
         let more = tree_db.more(&QueryConfig::new(), &["EffectOfBonusesFromFocus"]);
         (1.0 + inc / 100.0) * more
     };
+    let wand_effect = {
+        let q = QueryConfig::new();
+        (1.0 + tree_db.sum(ModKind::Inc, &q, &["EffectOfBonusesFromWand"]) / 100.0) * tree_db.more(&q, &["EffectOfBonusesFromWand"])
+    };
     for (ChosenSlot { env_slot: slot, source_slot, slot_num: num, parsed, active }, resolved) in chosen.iter().cloned().zip(resolved) {
         let item_type = parsed.base.item_type.clone();
         if item_type == "Flask" {
@@ -677,6 +682,12 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
                 }
                 st.item_mods.push(scaled);
             }
+        } else if item_type == "Wand" && wand_effect != 1.0 {
+            let mut combined: Vec<Mod> = Vec::new();
+            for m in src_list.iter() {
+                merge_mod(&mut combined, m.clone());
+            }
+            st.item_mods.extend(scale_mods(&combined, scale * wand_effect));
         } else if item_type == "Focus" && focus_effect != 1.0 {
             let mut combined: Vec<Mod> = Vec::new();
             for m in src_list.iter() {
@@ -717,10 +728,10 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
             st.conditions.insert(t.replace(' ', ""), true);
         }
         if let Some(cl) = resolved.charm_limit {
-            st.player_mods.push(with_source(&Mod::num("CharmLimit", ModKind::Base, cl), resolved.title.as_deref().unwrap_or(&resolved.name)));
+            st.item_mods.push(with_source(&Mod::num("CharmLimit", ModKind::Base, cl), &resolved.mod_source));
         }
         if let (Some(sv), false) = (resolved.spirit_value, no_spirit) {
-            st.player_mods.push(with_source(&Mod::num("Spirit", ModKind::Base, sv), resolved.title.as_deref().unwrap_or(&resolved.name)));
+            st.item_mods.push(with_source(&Mod::num("Spirit", ModKind::Base, sv), &resolved.mod_source));
         }
         if item_type != "Jewel" {
             let key = match resolved.rarity {
@@ -782,14 +793,37 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
     if doc.squire_item_set().is_some() {
         st.squire_gear = Some(crate::squire::extract_squire_gear_with_cap(game, Some(parser), Some(doc), opts.quality_cap));
     }
-    // Lazy PoE2 1.0 Affinity Engine (`Pale Sovereign's Demand` / equipped-item tag thresholds).
-    if crate::affinity::needs_affinity(&st.items, config) {
-        let aff = crate::affinity::resolve_affinities(parser, &st.items, config);
-        st.item_mods.extend(aff.mods);
-        st.multipliers.extend(aff.multipliers);
-        st.conditions.extend(aff.conditions);
+    let (tag_counts, inferred) = crate::affinity::item_tag_multipliers(&st.items);
+    let reads_tags = |m: &Mod| m.tags.iter().any(|t| t.str("var").is_some_and(|v| v.starts_with("AffinityItem")));
+    if !inferred.is_empty() && st.item_mods.iter().any(reads_tags) {
+        st.diagnostics.push(Diagnostic::info(crate::affinity::INFERRED_TAGS, CAP05, &inferred.join(", "), "these items carry no modifier tags, so their Affinity count is an estimate from their wording"));
     }
+    st.multipliers.extend(tag_counts);
+    wildwood_empowerments(game, parser, &tree_db, &mut st);
     st
+}
+
+/// `Grants Wildwood Empowerment bonuses based on your Charms`: the client's bonus lines of every
+/// equipped charm, by unique name or base type, each once.
+fn wildwood_empowerments(game: &GameData, parser: &ModParser, tree_db: &ModDB<'_>, st: &mut EquipmentState) {
+    let granted = st.item_mods.iter().any(|m| m.name == "WildwoodEmpowermentsFromCharms") || tree_db.flag(&QueryConfig::new(), &["WildwoodEmpowermentsFromCharms"]);
+    if !granted {
+        return;
+    }
+    let names: std::collections::BTreeSet<String> = st
+        .charms
+        .iter()
+        .map(|c| match &c.item.title {
+            Some(title) if c.item.rarity.is_unique() => title.to_lowercase(),
+            _ => c.parsed.base_name.to_lowercase(),
+        })
+        .collect();
+    for line in names.iter().filter_map(|n| game.charm_empowerments.get(n)).flatten() {
+        let r = parser.parse(line);
+        if r.is_parsed() && r.extra.is_none() {
+            st.item_mods.extend(r.mods.iter().map(|m| with_source(m, "Wildwood Empowerment")));
+        }
+    }
 }
 
 /// Remove `slot` from a toggle list, returning whether it was present.

@@ -2297,25 +2297,6 @@ fn resolve_range_at(line: &str, roll: f64) -> (String, bool, f64) {
     (out, had_range, first_span)
 }
 
-/// Built-in PoE2 1.0 Unique templates for newly added 1.0 Uniques not yet present in older packs.
-fn builtin_poe2_1_0_unique(query_low: &str) -> Option<(&'static str, &'static str, Vec<&'static str>)> {
-    if query_low.contains("pale sovereign") {
-        return Some((
-            "Pale Sovereign's Demand",
-            "Diamond",
-            vec![
-                "{variant:1}Lesser Leadership Affinity",
-                "{variant:2}Moderate Leadership Affinity",
-                "{variant:3}Greater Leadership Affinity",
-                "{variant:4}Lesser Horde Affinity",
-                "{variant:5}Moderate Horde Affinity",
-                "{variant:6}Greater Horde Affinity",
-            ],
-        ));
-    }
-    None
-}
-
 /// Natural equipment slot for a Unique base item type.
 fn natural_slot_for_base(game: &pob2_calc::GameData, base_name: &str) -> (&'static str, bool) {
     let Some(base) = game.base(base_name) else {
@@ -2338,7 +2319,7 @@ fn natural_slot_for_base(game: &pob2_calc::GameData, base_name: &str) -> (&'stat
     }
 }
 
-/// A Unique as the pack, or [`builtin_poe2_1_0_unique`], describes it.
+/// A Unique as the pack describes it.
 struct UniqueItem {
     name: String,
     base: String,
@@ -2365,12 +2346,6 @@ fn find_unique(pack: &pob2_data::Pack, unique_query: &str) -> Result<UniqueItem,
             name: pack.str(u.name).to_owned(),
             base: pack.str(u.base).to_owned(),
             lines: u.lines.iter().map(|&s| pack.str(s).to_owned()).collect(),
-        })
-    } else if let Some((name, base, lines)) = builtin_poe2_1_0_unique(&q_low) {
-        Ok(UniqueItem {
-            name: name.to_owned(),
-            base: base.to_owned(),
-            lines: lines.into_iter().map(str::to_owned).collect(),
         })
     } else {
         Err(ErrorObject::not_found(format!(
@@ -2510,8 +2485,7 @@ impl UniqueProbe<'_> {
         for (idx, clean) in self.lines.variants.iter().take(40) {
             token.check("weights")?;
             let (line_max, _, _) = resolve_range_at(clean, 1.0);
-            let eval_line = if self.is_jewel { affinity_effect_line(&line_max) } else { &line_max };
-            let Some(at_max) = self.eval(*idx, eval_line) else {
+            let Some(at_max) = self.eval(*idx, &line_max) else {
                 continue;
             };
             rows.push((
@@ -2528,23 +2502,6 @@ impl UniqueProbe<'_> {
             ));
         }
         Ok(())
-    }
-}
-
-/// For Pale Sovereign's Demand Affinity variants, the mod line of the resolved effect
-/// (e.g. Greater Leadership Affinity -> Gigantic); any other line as it is.
-fn affinity_effect_line(line: &str) -> &str {
-    let low = line.to_ascii_lowercase();
-    if low.contains("greater leadership affinity") {
-        "Your Minions are Gigantic"
-    } else if low.contains("moderate leadership affinity") {
-        "Minions have 10% increased Attack and Cast Speed"
-    } else if low.contains("lesser leadership affinity") {
-        "Minions deal 15% increased Damage"
-    } else if low.contains("greater horde affinity") {
-        "Minions deal 25% increased Damage"
-    } else {
-        line
     }
 }
 

@@ -884,10 +884,7 @@ pub fn collect_effects_ex(
     }
     fx.player_multipliers.push(("CurseOnEnemy".into(), final_slots.iter().filter(|c| !c.is_mark).count() as f64));
     for c in final_slots {
-        fx.enemy_conditions.push("Cursed".into());
-        if c.is_mark {
-            fx.enemy_conditions.push("Marked".into());
-        }
+        fx.enemy_conditions.push(if c.is_mark { "Marked" } else { "Cursed" }.into());
         fx.enemy_mods.extend(c.mods);
     }
     fx
@@ -997,6 +994,7 @@ pub(crate) fn apply_effects_wither(env: &mut Env<'_>, fx: &SkillEffects) {
         if fx.own_wither_player || (fx.has_player_skill && player_can) {
             let effect = libm::floor(5.0 * (1.0 + env.sum(ModKind::Inc, &["WitherEffect"]) / 100.0));
             env.player.add_mod(Mod::num("WitherEffectStack", ModKind::Max, effect));
+            env.player.add_mod(Mod::num("WitherPlayerEffectStack", ModKind::Max, effect));
         }
         if fx.own_wither_minion || (fx.has_minion_skill && player_can) {
             env.player.add_mod(Mod::num("WitherEffectStack", ModKind::Max, 5.0));

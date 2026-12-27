@@ -1,7 +1,7 @@
 //! Player recovery (docs/specs/CAP-08 §6.1 stages 4 and 18, CAP-05 §6.5): the recovery step of
 //! `mergeFlasks(env.flasks, true, …)` (`calcFlaskRecovery`: gradual Life / Mana flask recovery
 //! for flasks whose effect is not removed at full) and the part of `calcs.defence` after the
-//! pools — Darkness, Arcane Surge, recovery rate modifiers, leech caps and per-resource
+//! pools — Nightguard, Arcane Surge, recovery rate modifiers, leech caps and per-resource
 //! regeneration (`<Resource>Regen`, `<Resource>Degen`, `<Resource>Recovery` and
 //! `<Resource>RegenRecovery` for Mana, Life, Energy Shield, Rage and Ward).
 
@@ -131,13 +131,13 @@ pub fn merge_flask_recovery(env: &mut Env<'_>) {
     }
 }
 
-/// `calcs.doActorDarkness`: `Darkness = BASE × (1 + INC/100)`, reserved capped by it.
-pub fn darkness(env: &mut Env<'_>) {
-    let d = env.sum(ModKind::Base, &["Darkness"]) * (1.0 + env.sum(ModKind::Inc, &["Darkness"]) / 100.0);
-    env.out("Darkness", d);
-    let reserved = f64::min(env.sum(ModKind::Base, &["ReservedDarkness"]), d);
-    env.out("ReservedDarkness", reserved);
-    env.out("UnreservedDarkness", d - reserved);
+/// `calcs.doActorNightguard`: `Nightguard = BASE × (1 + INC/100)`, reserved capped by it.
+pub fn nightguard(env: &mut Env<'_>) {
+    let n = env.sum(ModKind::Base, &["Nightguard"]) * (1.0 + env.sum(ModKind::Inc, &["Nightguard"]) / 100.0);
+    env.out("Nightguard", n);
+    let reserved = f64::min(env.sum(ModKind::Base, &["ReservedNightguard"]), n);
+    env.out("ReservedNightguard", reserved);
+    env.out("UnreservedNightguard", n - reserved);
 }
 
 /// Arcane Surge (`AffectedByArcaneSurge` / `Condition:ArcaneSurge`): Mana (or Life) regeneration
@@ -321,12 +321,12 @@ fn energy_shield_recharge_conversions(env: &mut Env<'_>) {
 
 /// Energy Shield recharge of `calcs.defence`: `pool × EnergyShieldRechargeBase × (1 + INC/100)
 /// × MORE × <pool>RecoveryRateMod` rounded to 0.1 — as `LifeRecharge` when
-/// `EnergyShieldRechargeAppliesToLife`, else `EnergyShieldRecharge` (0 with
+/// `EnergyShieldRechargeAppliesToLife`, and as `EnergyShieldRecharge` (none with
 /// `NoEnergyShieldRecharge` / `CannotGainEnergyShield`) — and the recharge delay
 /// `(override or 4 + BASE EnergyShieldRechargeFaster) / (1 + INC EnergyShieldRechargeFaster/100)`.
 pub fn energy_shield_recharge(env: &mut Env<'_>) {
     let to_life = env.flag(&["EnergyShieldRechargeAppliesToLife"]) && !env.flag(&["CannotRecoverLifeOutsideLeech"]);
-    let to_es = !(env.flag(&["NoEnergyShieldRecharge"]) || env.flag(&["CannotGainEnergyShield"]) || to_life);
+    let to_es = !(env.flag(&["NoEnergyShieldRecharge"]) || env.flag(&["CannotGainEnergyShield"]));
     if !(to_life || to_es) {
         env.out("EnergyShieldRecharge", 0.0);
         return;
@@ -334,10 +334,12 @@ pub fn energy_shield_recharge(env: &mut Env<'_>) {
     let inc = env.sum(ModKind::Inc, &["EnergyShieldRecharge"]);
     let more = env.more(&["EnergyShieldRecharge"]);
     let base = env.game.misc("EnergyShieldRechargeBase");
-    let (pool, rate, key) = if to_life { ("Life", "LifeRecoveryRateMod", "LifeRecharge") } else { ("EnergyShield", "EnergyShieldRecoveryRateMod", "EnergyShieldRecharge") };
-    let recharge = env.output.num(pool) * base * (1.0 + inc / 100.0) * more;
-    let v = round(recharge * env.output.num(rate), 1);
-    env.out(key, v);
+    for (applies, pool, rate, key) in [(to_life, "Life", "LifeRecoveryRateMod", "LifeRecharge"), (to_es, "EnergyShield", "EnergyShieldRecoveryRateMod", "EnergyShieldRecharge")] {
+        if applies {
+            let recharge = env.output.num(pool) * base * (1.0 + inc / 100.0) * more;
+            env.out(key, round(recharge * env.output.num(rate), 1));
+        }
+    }
     let delay_base = env.override_num(&["EnergyShieldRechargeBase"]).unwrap_or_else(|| env.game.misc("EnergyShieldRechargeDelay") + env.sum(ModKind::Base, &["EnergyShieldRechargeFaster"]));
     let delay = delay_base / (1.0 + env.sum(ModKind::Inc, &["EnergyShieldRechargeFaster"]) / 100.0);
     env.out("EnergyShieldRechargeDelay", delay);
@@ -361,7 +363,7 @@ pub fn life_recoverable(env: &mut Env<'_>) {
 
 /// The recovery block of `calcs.defence` after the pools and reservation.
 pub fn recovery(env: &mut Env<'_>) {
-    darkness(env);
+    nightguard(env);
     arcane_surge(env);
     recovery_rates_and_leech(env);
     energy_shield_recharge_conversions(env);
@@ -402,7 +404,7 @@ pub(crate) fn recovery_offdef_after_arcane_surge(env: &mut Env<'_>) {
 /// Extra recovery outputs omitted by [`recovery_offdef`] (for separate tracing during snapshot
 /// backward-dataflow analysis).
 pub(crate) fn recovery_extra_after_offdef(env: &mut Env<'_>, ran_mana: bool) {
-    darkness(env);
+    nightguard(env);
     if !ran_mana {
         let mana_rate = env.calc_mod(&["ManaRecoveryRate"]);
         env.out("ManaRecoveryRateMod", mana_rate);

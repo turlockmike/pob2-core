@@ -169,13 +169,6 @@ impl<'r, 'a> Off<'r, 'a> {
         self.skill.skill_mod_db.flag(&q, names)
     }
 
-    /// `skillModList:More("MORE", cfg, names…)`: PoB passes the string `"MORE"` as cfg, so the
-    /// query runs with an empty cfg (no flags, keywords or skill facts).
-    pub fn more_quirk(&self, names: &[&str]) -> f64 {
-        let q = QueryConfig { actors: Self::actors(self.env), ..QueryConfig::new() };
-        self.skill.skill_mod_db.more(&q, names)
-    }
-
     /// `skillModList:Override(nil, names…)`.
     pub fn override_nil(&self, names: &[&str]) -> Option<f64> {
         let q = QueryConfig { actors: Self::actors(self.env), ..QueryConfig::new() };
@@ -379,8 +372,8 @@ impl<'r, 'a> Off<'r, 'a> {
                     (Some(m), Some(o)) => {
                         let max = f64::max(m, o);
                         let min = f64::min(m, o);
-                        let stack = format!("{}Stacks", stat.replace("DPS", ""));
-                        let stacks = self.o[0].get(&stack).unwrap_or(1.0);
+                        let stack = chance_key.unwrap_or("");
+                        let stacks = self.o[0].get(stack).unwrap_or(1.0);
                         let stacks_max = self.o[0].get(&format!("{stack}Max")).unwrap_or(1.0);
                         let s = f64::min(1.0, stacks / stacks_max);
                         Some(max * s + min * (1.0 - s))

@@ -51,6 +51,7 @@ fn offence_conv_group() -> &'static StatGroup {
             "LightRadiusAppliesToAccuracy",
             "LightRadiusAppliesToAreaOfEffect",
             "LightRadiusAppliesToDamage",
+            "LightRadiusAppliesToIgniteMagnitude",
             "CastSpeedAppliesToTrapThrowingSpeed",
             "SupportedByMomentum",
         ])
@@ -536,26 +537,29 @@ pub(super) fn apply_offence_conversions(off: &mut Off<'_, '_>) {
         off.new_mod(Mod::num("CritChance", ModKind::Inc, v), "CritChanceIncreasedByLightningRes");
     }
 
-    // LightRadiusAppliesToAccuracy / AreaOfEffect / Damage (CalcOffence.lua:1077-1097).
-    for (flag, target_stat, halve) in [
-        ("LightRadiusAppliesToAccuracy", "Accuracy", false),
-        ("LightRadiusAppliesToAreaOfEffect", "AreaOfEffect", true),
-        ("LightRadiusAppliesToDamage", "Damage", false),
-    ] {
-        if off.flag_nil(&[flag]) {
-            let rows: Vec<Mod> = {
-                let q = QueryConfig { actors: Off::actors(off.env), ..QueryConfig::new() };
-                off.skill
-                    .skill_mod_db
-                    .tabulate(Some(ModKind::Inc), &q, &["LightRadius"])
-                    .into_iter()
-                    .map(|r| r.modifier.clone())
-                    .collect()
-            };
-            for mut m in rows {
-                m.name = target_stat.into();
-                if halve {
-                    m.value = ModValue::from_lit(&pob2_mods::Lit::Num(libm::floor(m.number().unwrap_or(0.0) / 2.0)));
+    // Light Radius also applying to Accuracy, Damage, Ignite Magnitude (each in full) or to Area of
+    // Effect (at a percentage of its value).
+    bind_q!(sq = &scfg, Off::actors(off.env));
+    let to_area = off.skill.skill_mod_db.sum(ModKind::Base, &sq, &["LightRadiusAppliesToAreaOfEffect"]);
+    let applies = |flag: &str| off.skill.skill_mod_db.flag(&sq, &[flag]);
+    let targets: Vec<(&str, f64, KeywordFlags)> = [
+        ("Accuracy", if applies("LightRadiusAppliesToAccuracy") { 100.0 } else { 0.0 }, KeywordFlags::NONE),
+        ("Damage", if applies("LightRadiusAppliesToDamage") { 100.0 } else { 0.0 }, KeywordFlags::NONE),
+        ("AilmentMagnitude", if applies("LightRadiusAppliesToIgniteMagnitude") { 100.0 } else { 0.0 }, KeywordFlags::IGNITE),
+        ("AreaOfEffect", to_area, KeywordFlags::NONE),
+    ]
+    .into_iter()
+    .filter(|t| t.1 != 0.0)
+    .collect();
+    if !targets.is_empty() {
+        let rows: Vec<Mod> = off.skill.skill_mod_db.tabulate(Some(ModKind::Inc), &sq, &["LightRadius"]).into_iter().map(|r| r.modifier.clone()).collect();
+        for (stat, percent, keywords) in targets {
+            for row in &rows {
+                let mut m = row.clone();
+                m.name = stat.into();
+                m.keyword_flags = m.keyword_flags | keywords;
+                if percent != 100.0 {
+                    m.value = ModValue::from_lit(&pob2_mods::Lit::Num(libm::floor(m.number().unwrap_or(0.0) * percent / 100.0)));
                 }
                 off.skill.skill_mod_db.add_mod(m);
             }

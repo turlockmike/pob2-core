@@ -1,7 +1,8 @@
 //! Channelled skills' `preDamageFunc` hooks (CAP-08 §6.3): stage-scaled hit / channel time.
 
-use pob2_mods::ModKind;
+use pob2_mods::{Mod, ModKind};
 
+use crate::gem::{build_instance_stats, InstanceInput};
 use crate::offence::Off;
 
 /// PoE2 0.5.5: "Channel to conjure a swarm of bone spikes in the air, then release to fire them
@@ -34,7 +35,15 @@ pub const DETONATING_ARROW_FIRE_GAIN_PER_STAGE: f64 = 120.0;
 /// Σ BASE Multiplier:DetonatingArrowStage` (Fire gain: [`DETONATING_ARROW_FIRE_GAIN_PER_STAGE`]).
 pub fn detonating_arrow_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
-    let stage = off.sum(ModKind::Base, &scfg, &["Multiplier:DetonatingArrowStage"]);
+    let stage = if off.skill.stat_set_index <= 1 {
+        off.sum(ModKind::Base, &scfg, &["Multiplier:DetonatingArrowStage"])
+    } else {
+        // The explosion only occurs at full charge and has no stage cap of its own.
+        let input = InstanceInput { level: off.skill.level, quality: off.skill.quality, actor_level: None, include_alt_quality: false };
+        let max = off.skill.effect.stat_sets.first().map_or(0.0, |arrow| build_instance_stats(off.cat, off.skill.effect, arrow, input).get("detonating_arrow_max_number_of_stages").unwrap_or(0.0));
+        off.new_mod(Mod::num("Multiplier:DetonatingArrowStage", ModKind::Base, max), "Detonating Arrow");
+        max
+    };
     off.data.insert("hitTimeMultiplier".into(), stage);
     off.data.insert("channelTimeMultiplier".into(), stage);
 }
@@ -46,6 +55,7 @@ pub fn detonating_arrow_pre_damage(off: &mut Off<'_, '_>) {
 pub fn flameblast_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let stage = off.sum(ModKind::Base, &scfg, &["Multiplier:FlameblastStage"]);
+    off.data.insert("hitTimeMultiplier".into(), stage);
     off.data.insert("channelTimeMultiplier".into(), stage);
 }
 

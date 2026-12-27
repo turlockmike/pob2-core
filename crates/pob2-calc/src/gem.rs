@@ -199,6 +199,8 @@ pub struct StatMapEntry {
     pub div: Option<f64>,
     pub base: Option<f64>,
     pub skill_flag: Option<String>,
+    /// `fakeHitAilment`: the skill never hits; its damage only seeds this ailment.
+    pub fake_hit_ailment: Option<String>,
     /// Behavior hook id when the entry is Lua code (`{"$hook": id}`).
     pub hook: Option<String>,
 }
@@ -471,6 +473,7 @@ pub fn decode_stat_map_entry(v: &J, effect_id: &str) -> StatMapEntry {
             e.div = num(o.get("div"));
             e.base = num(o.get("base"));
             e.skill_flag = o.get("skillFlag").and_then(J::as_str).map(str::to_string);
+            e.fake_hit_ailment = o.get("fakeHitAilment").and_then(J::as_str).map(str::to_string);
             for x in crate::constants::jseq(Some(v)) {
                 item(&x, &mut e);
             }
@@ -492,7 +495,7 @@ fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>)
         (
             "infernal_familiar_minion_burns_for_%_max_life",
             serde_json::json!([
-                {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "MinionModifier", "tags": [], "type": "LIST", "value": {"mod": {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "Multiplier:InfernalLegionBaseDamage", "tags": [], "type": "BASE"}}},
+                {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "MinionModifier", "tags": [], "type": "LIST", "value": {"mod": {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "Multiplier:InfernalLegionBaseDamage", "tags": [{"type": "PercentStat", "stat": "Life", "percent": 1}], "type": "BASE"}}},
                 {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ExtraMinionSkill", "tags": [], "type": "LIST", "value": {"skillId": "InfernalLegion"}}
             ]),
         ),

@@ -102,7 +102,7 @@ pub(super) fn projectile_count(off: &mut Off<'_, '_>, scfg: &OCfg) {
         return;
     }
     let n = if off.flag_q(scfg, &["NoAdditionalProjectiles"]) {
-        1.0
+        1.0 + if off.sd_true("fixedProjectileCount") { off.sd("extraBaseProjectiles").unwrap_or(0.0) } else { 0.0 }
     } else {
         let base = off.sum(ModKind::Base, scfg, &["ProjectileCount"]) + 2.0 * off.sum(ModKind::Base, scfg, &["TwoAdditionalProjectilesChance"]) / 100.0 + off.sum(ModKind::Base, scfg, &["SurpassingProjectileChance"]) / 100.0;
         base * off.more(scfg, &["ProjectileCount"])
@@ -164,7 +164,7 @@ pub(super) fn crossbow_ammo_stats(off: &mut Off<'_, '_>) {
 
 /// Crossbow reload adjustment of one pass's speed (after the server-tick clamp): firing rate,
 /// effective bolt count, firing / reload times and the reload-averaged `Speed`; also the
-/// `Multiplier:BoltsReloadedPast{Six,Eight}Seconds` the Fresh Clip mods read.
+/// `Multiplier:BoltsReloadedPast{Four,Eight}Seconds` the Fresh Clip mods read.
 pub(super) fn crossbow_reload_speed(off: &mut Off<'_, '_>, p: usize, speed: f64) -> f64 {
     let reload = match off.sd("reloadTime") {
         Some(r) if r > 0.0 => r,
@@ -197,12 +197,12 @@ pub(super) fn crossbow_reload_speed(off: &mut Off<'_, '_>, p: usize, speed: f64)
     o.set("EffectiveReloadTime", effective_reload);
     let out = if not_consume >= 100.0 { speed } else { 1.0 / ((firing_time + effective_reload) / effective_bolts) };
     let name = off.skill.effect.name.clone();
-    for (stat, secs) in [("Multiplier:BoltsReloadedPastSixSeconds", 6.0), ("Multiplier:BoltsReloadedPastEightSeconds", 8.0)] {
+    for (stat, secs) in [("Multiplier:BoltsReloadedPastFourSeconds", 4.0), ("Multiplier:BoltsReloadedPastEightSeconds", 8.0)] {
         let mut q = QueryConfig::new();
         q.source = Some("Config");
         q.actors = Off::actors(off.env);
         let configured = off.skill.skill_mod_db.override_val(&q, &[stat]).and_then(|v| v.as_f64());
-        let v = configured.unwrap_or(if not_consume > 100.0 { 0.0 } else { bolts * secs / (firing_time + effective_reload) });
+        let v = configured.unwrap_or(if not_consume >= 100.0 { 0.0 } else { bolts * secs / (firing_time + effective_reload) });
         if v > 0.0 {
             let mut m = Mod::num(stat, ModKind::Base, v);
             m.source_label = Some(name.clone());
@@ -247,7 +247,7 @@ struct CostSpec {
 }
 
 /// `costs.order` with precomputed static keys (zero heap allocs in `costs` & `cost_per_second`).
-const COST_ORDER: [CostSpec; 16] = [
+const COST_ORDER: [CostSpec; 17] = [
     CostSpec { res: "Mana", kind: "Mana", upfront: true, percent: false, unaffected: false, mana_idx: None, override_key: "BaseManaCostOverride", no_mult_key: "ManaCostNoMult", cost_base_key: "ManaCostBase", cost_mod_key: "ManaCost", cost_mod_pair: &["ManaCost", "Cost"], out_has_cost: "ManaHasCost", out_cost: "ManaCost", out_cost_raw: "ManaCostRaw", per_sec_cost: "ManaPerSecondCost", per_sec_has_cost: "ManaPerSecondHasCost", kind_eff_pair: &["ManaCostEfficiency", "CostEfficiency"], kind_cost: "ManaCost", kind_cost_pair: &["ManaCost", "Cost"] },
     CostSpec { res: "Life", kind: "Life", upfront: true, percent: false, unaffected: false, mana_idx: Some(0), override_key: "BaseLifeCostOverride", no_mult_key: "LifeCostNoMult", cost_base_key: "LifeCostBase", cost_mod_key: "LifeCost", cost_mod_pair: &["LifeCost", "Cost"], out_has_cost: "LifeHasCost", out_cost: "LifeCost", out_cost_raw: "LifeCostRaw", per_sec_cost: "LifePerSecondCost", per_sec_has_cost: "LifePerSecondHasCost", kind_eff_pair: &["LifeCostEfficiency", "CostEfficiency"], kind_cost: "LifeCost", kind_cost_pair: &["LifeCost", "Cost"] },
     CostSpec { res: "ES", kind: "ES", upfront: true, percent: false, unaffected: false, mana_idx: Some(0), override_key: "BaseESCostOverride", no_mult_key: "ESCostNoMult", cost_base_key: "ESCostBase", cost_mod_key: "ESCost", cost_mod_pair: &["ESCost", "Cost"], out_has_cost: "ESHasCost", out_cost: "ESCost", out_cost_raw: "ESCostRaw", per_sec_cost: "ESPerSecondCost", per_sec_has_cost: "ESPerSecondHasCost", kind_eff_pair: &["ESCostEfficiency", "CostEfficiency"], kind_cost: "ESCost", kind_cost_pair: &["ESCost", "Cost"] },
@@ -255,15 +255,16 @@ const COST_ORDER: [CostSpec; 16] = [
     CostSpec { res: "Soul", kind: "Soul", upfront: true, percent: false, unaffected: true, mana_idx: None, override_key: "BaseSoulCostOverride", no_mult_key: "SoulCostNoMult", cost_base_key: "SoulCostBase", cost_mod_key: "SoulCost", cost_mod_pair: &["SoulCost", "Cost"], out_has_cost: "SoulHasCost", out_cost: "SoulCost", out_cost_raw: "SoulCostRaw", per_sec_cost: "SoulPerSecondCost", per_sec_has_cost: "SoulPerSecondHasCost", kind_eff_pair: &["SoulCostEfficiency", "CostEfficiency"], kind_cost: "SoulCost", kind_cost_pair: &["SoulCost", "Cost"] },
     CostSpec { res: "Rage", kind: "Rage", upfront: true, percent: false, unaffected: false, mana_idx: None, override_key: "BaseRageCostOverride", no_mult_key: "RageCostNoMult", cost_base_key: "RageCostBase", cost_mod_key: "RageCost", cost_mod_pair: &["RageCost", "Cost"], out_has_cost: "RageHasCost", out_cost: "RageCost", out_cost_raw: "RageCostRaw", per_sec_cost: "RagePerSecondCost", per_sec_has_cost: "RagePerSecondHasCost", kind_eff_pair: &["RageCostEfficiency", "CostEfficiency"], kind_cost: "RageCost", kind_cost_pair: &["RageCost", "Cost"] },
     CostSpec { res: "ManaPercent", kind: "Mana", upfront: true, percent: true, unaffected: false, mana_idx: None, override_key: "BaseManaPercentCostOverride", no_mult_key: "ManaPercentCostNoMult", cost_base_key: "ManaPercentCostBase", cost_mod_key: "ManaPercentCost", cost_mod_pair: &["ManaPercentCost", "Cost"], out_has_cost: "ManaPercentHasCost", out_cost: "ManaPercentCost", out_cost_raw: "ManaPercentCostRaw", per_sec_cost: "ManaPercentPerSecondCost", per_sec_has_cost: "ManaPercentPerSecondHasCost", kind_eff_pair: &["ManaCostEfficiency", "CostEfficiency"], kind_cost: "ManaCost", kind_cost_pair: &["ManaCost", "Cost"] },
+    CostSpec { res: "ESPercent", kind: "ES", upfront: true, percent: true, unaffected: false, mana_idx: Some(6), override_key: "BaseESPercentCostOverride", no_mult_key: "ESPercentCostNoMult", cost_base_key: "ESPercentCostBase", cost_mod_key: "ESPercentCost", cost_mod_pair: &["ESPercentCost", "Cost"], out_has_cost: "ESPercentHasCost", out_cost: "ESPercentCost", out_cost_raw: "ESPercentCostRaw", per_sec_cost: "ESPercentPerSecondCost", per_sec_has_cost: "ESPercentPerSecondHasCost", kind_eff_pair: &["ESCostEfficiency", "CostEfficiency"], kind_cost: "ESCost", kind_cost_pair: &["ESCost", "Cost"] },
     CostSpec { res: "LifePercent", kind: "Life", upfront: true, percent: true, unaffected: false, mana_idx: Some(6), override_key: "BaseLifePercentCostOverride", no_mult_key: "LifePercentCostNoMult", cost_base_key: "LifePercentCostBase", cost_mod_key: "LifePercentCost", cost_mod_pair: &["LifePercentCost", "Cost"], out_has_cost: "LifePercentHasCost", out_cost: "LifePercentCost", out_cost_raw: "LifePercentCostRaw", per_sec_cost: "LifePercentPerSecondCost", per_sec_has_cost: "LifePercentPerSecondHasCost", kind_eff_pair: &["LifeCostEfficiency", "CostEfficiency"], kind_cost: "LifeCost", kind_cost_pair: &["LifeCost", "Cost"] },
     CostSpec { res: "WardPercent", kind: "Ward", upfront: true, percent: true, unaffected: false, mana_idx: None, override_key: "BaseWardPercentCostOverride", no_mult_key: "WardPercentCostNoMult", cost_base_key: "WardPercentCostBase", cost_mod_key: "WardPercentCost", cost_mod_pair: &["WardPercentCost", "Cost"], out_has_cost: "WardPercentHasCost", out_cost: "WardPercentCost", out_cost_raw: "WardPercentCostRaw", per_sec_cost: "WardPercentPerSecondCost", per_sec_has_cost: "WardPercentPerSecondHasCost", kind_eff_pair: &["WardCostEfficiency", "CostEfficiency"], kind_cost: "WardCost", kind_cost_pair: &["WardCost", "Cost"] },
     CostSpec { res: "ManaPerMinute", kind: "Mana", upfront: false, percent: false, unaffected: false, mana_idx: None, override_key: "BaseManaPerMinuteCostOverride", no_mult_key: "ManaPerMinuteCostNoMult", cost_base_key: "ManaPerMinuteCostBase", cost_mod_key: "ManaPerMinuteCost", cost_mod_pair: &["ManaPerMinuteCost", "Cost"], out_has_cost: "ManaPerSecondHasCost", out_cost: "ManaPerSecondCost", out_cost_raw: "ManaPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["ManaCostEfficiency", "CostEfficiency"], kind_cost: "ManaCost", kind_cost_pair: &["ManaCost", "Cost"] },
-    CostSpec { res: "LifePerMinute", kind: "Life", upfront: false, percent: false, unaffected: false, mana_idx: Some(9), override_key: "BaseLifePerMinuteCostOverride", no_mult_key: "LifePerMinuteCostNoMult", cost_base_key: "LifePerMinuteCostBase", cost_mod_key: "LifePerMinuteCost", cost_mod_pair: &["LifePerMinuteCost", "Cost"], out_has_cost: "LifePerSecondHasCost", out_cost: "LifePerSecondCost", out_cost_raw: "LifePerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["LifeCostEfficiency", "CostEfficiency"], kind_cost: "LifeCost", kind_cost_pair: &["LifeCost", "Cost"] },
+    CostSpec { res: "ESPerMinute", kind: "ES", upfront: false, percent: false, unaffected: false, mana_idx: Some(10), override_key: "BaseESPerMinuteCostOverride", no_mult_key: "ESPerMinuteCostNoMult", cost_base_key: "ESPerMinuteCostBase", cost_mod_key: "ESPerMinuteCost", cost_mod_pair: &["ESPerMinuteCost", "Cost"], out_has_cost: "ESPerSecondHasCost", out_cost: "ESPerSecondCost", out_cost_raw: "ESPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["ESCostEfficiency", "CostEfficiency"], kind_cost: "ESCost", kind_cost_pair: &["ESCost", "Cost"] },
+    CostSpec { res: "LifePerMinute", kind: "Life", upfront: false, percent: false, unaffected: false, mana_idx: Some(10), override_key: "BaseLifePerMinuteCostOverride", no_mult_key: "LifePerMinuteCostNoMult", cost_base_key: "LifePerMinuteCostBase", cost_mod_key: "LifePerMinuteCost", cost_mod_pair: &["LifePerMinuteCost", "Cost"], out_has_cost: "LifePerSecondHasCost", out_cost: "LifePerSecondCost", out_cost_raw: "LifePerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["LifeCostEfficiency", "CostEfficiency"], kind_cost: "LifeCost", kind_cost_pair: &["LifeCost", "Cost"] },
     CostSpec { res: "WardPerMinute", kind: "Ward", upfront: false, percent: false, unaffected: false, mana_idx: None, override_key: "BaseWardPerMinuteCostOverride", no_mult_key: "WardPerMinuteCostNoMult", cost_base_key: "WardPerMinuteCostBase", cost_mod_key: "WardPerMinuteCost", cost_mod_pair: &["WardPerMinuteCost", "Cost"], out_has_cost: "WardPerSecondHasCost", out_cost: "WardPerSecondCost", out_cost_raw: "WardPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["WardCostEfficiency", "CostEfficiency"], kind_cost: "WardCost", kind_cost_pair: &["WardCost", "Cost"] },
     CostSpec { res: "ManaPercentPerMinute", kind: "Mana", upfront: false, percent: true, unaffected: false, mana_idx: None, override_key: "BaseManaPercentPerMinuteCostOverride", no_mult_key: "ManaPercentPerMinuteCostNoMult", cost_base_key: "ManaPercentPerMinuteCostBase", cost_mod_key: "ManaPercentPerMinuteCost", cost_mod_pair: &["ManaPercentPerMinuteCost", "Cost"], out_has_cost: "ManaPercentPerSecondHasCost", out_cost: "ManaPercentPerSecondCost", out_cost_raw: "ManaPercentPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["ManaCostEfficiency", "CostEfficiency"], kind_cost: "ManaCost", kind_cost_pair: &["ManaCost", "Cost"] },
-    CostSpec { res: "LifePercentPerMinute", kind: "Life", upfront: false, percent: true, unaffected: false, mana_idx: Some(12), override_key: "BaseLifePercentPerMinuteCostOverride", no_mult_key: "LifePercentPerMinuteCostNoMult", cost_base_key: "LifePercentPerMinuteCostBase", cost_mod_key: "LifePercentPerMinuteCost", cost_mod_pair: &["LifePercentPerMinuteCost", "Cost"], out_has_cost: "LifePercentPerSecondHasCost", out_cost: "LifePercentPerSecondCost", out_cost_raw: "LifePercentPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["LifeCostEfficiency", "CostEfficiency"], kind_cost: "LifeCost", kind_cost_pair: &["LifeCost", "Cost"] },
-    CostSpec { res: "ESPerMinute", kind: "ES", upfront: false, percent: false, unaffected: false, mana_idx: Some(9), override_key: "BaseESPerMinuteCostOverride", no_mult_key: "ESPerMinuteCostNoMult", cost_base_key: "ESPerMinuteCostBase", cost_mod_key: "ESPerMinuteCost", cost_mod_pair: &["ESPerMinuteCost", "Cost"], out_has_cost: "ESPerSecondHasCost", out_cost: "ESPerSecondCost", out_cost_raw: "ESPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["ESCostEfficiency", "CostEfficiency"], kind_cost: "ESCost", kind_cost_pair: &["ESCost", "Cost"] },
-    CostSpec { res: "ESPercentPerMinute", kind: "ES", upfront: false, percent: true, unaffected: false, mana_idx: Some(12), override_key: "BaseESPercentPerMinuteCostOverride", no_mult_key: "ESPercentPerMinuteCostNoMult", cost_base_key: "ESPercentPerMinuteCostBase", cost_mod_key: "ESPercentPerMinuteCost", cost_mod_pair: &["ESPercentPerMinuteCost", "Cost"], out_has_cost: "ESPercentPerSecondHasCost", out_cost: "ESPercentPerSecondCost", out_cost_raw: "ESPercentPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["ESCostEfficiency", "CostEfficiency"], kind_cost: "ESCost", kind_cost_pair: &["ESCost", "Cost"] },
+    CostSpec { res: "ESPercentPerMinute", kind: "ES", upfront: false, percent: true, unaffected: false, mana_idx: Some(14), override_key: "BaseESPercentPerMinuteCostOverride", no_mult_key: "ESPercentPerMinuteCostNoMult", cost_base_key: "ESPercentPerMinuteCostBase", cost_mod_key: "ESPercentPerMinuteCost", cost_mod_pair: &["ESPercentPerMinuteCost", "Cost"], out_has_cost: "ESPercentPerSecondHasCost", out_cost: "ESPercentPerSecondCost", out_cost_raw: "ESPercentPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["ESCostEfficiency", "CostEfficiency"], kind_cost: "ESCost", kind_cost_pair: &["ESCost", "Cost"] },
+    CostSpec { res: "LifePercentPerMinute", kind: "Life", upfront: false, percent: true, unaffected: false, mana_idx: Some(14), override_key: "BaseLifePercentPerMinuteCostOverride", no_mult_key: "LifePercentPerMinuteCostNoMult", cost_base_key: "LifePercentPerMinuteCostBase", cost_mod_key: "LifePercentPerMinuteCost", cost_mod_pair: &["LifePercentPerMinuteCost", "Cost"], out_has_cost: "LifePercentPerSecondHasCost", out_cost: "LifePercentPerSecondCost", out_cost_raw: "LifePercentPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["LifeCostEfficiency", "CostEfficiency"], kind_cost: "LifeCost", kind_cost_pair: &["LifeCost", "Cost"] },
 ];
 
 /// Pre-hashed stat group covering every modifier that can introduce a non-zero skill cost when
@@ -297,7 +298,9 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
     }
     bind_q!(sq = scfg, Off::actors(off.env));
     let sdb = &off.skill.skill_mod_db;
-    if sdb.flag(&sq, &["HasNoCost"]) {
+    // Only a skill with a cost of its own pays anything (a reservation paid as a cost is one).
+    let has_base_cost = reservation_cost || off.skill.level_row.as_ref().is_some_and(|r| !r.cost.is_empty());
+    if !has_base_cost || sdb.flag(&sq, &["HasNoCost"]) {
         return;
     }
     let mut mult = floor_to(sdb.more(&sq, &["SupportManaMultiplier"]), 4);
@@ -306,9 +309,11 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let hybrid = f64::min(sdb.sum(ModKind::Base, &sq, &["HybridManaAndLifeCost_Life"]), 100.0) / 100.0;
     let ward_of_life = sdb.sum(ModKind::Base, &sq, &["WardCostAsPercentOfLifeCost"]) / 100.0;
     let ward_of_mana = sdb.sum(ModKind::Base, &sq, &["WardCostAsPercentOfManaCost"]) / 100.0;
-    let mut vals = [CostVal::default(); 16];
+    let mut vals = [CostVal::default(); 17];
     vals[0].raw = Some(0.0); // Mana
     let cost_life_instead = sdb.flag(&sq, &["CostLifeInsteadOfMana"]);
+    // Mysticism: Spells cost Energy Shield instead of Mana.
+    let spell_cost_es_instead = sdb.flag(&sq, &["SpellCostESInsteadOfMana"]) && off.has_type("Spell");
     let cost_rage_instead = sdb.flag(&sq, &["CostRageInsteadOfSouls"]);
     for (ci, spec) in COST_ORDER.iter().enumerate() {
         let level_cost = sdb.override_val(&sq, &[spec.override_key]).and_then(|v| v.as_f64()).or_else(|| off.skill.level_row.as_ref().and_then(|r| r.cost.get(spec.res).copied()));
@@ -374,7 +379,22 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
                 }
             }
             "ES" => {
-                if add_es > 0.0 {
+                if spell_cost_es_instead {
+                    let mi = spec.mana_idx.expect("mana idx");
+                    let m = vals[mi];
+                    vals[ci].base += m.base;
+                    vals[ci].no_mult += m.no_mult;
+                    vals[ci].final_base += m.final_base;
+                    if spec.upfront {
+                        let mt = sdb.sum(ModKind::Base, &sq, &[COST_ORDER[mi].cost_mod_key]);
+                        vals[ci].total += f64::max(0.0, mt);
+                        vals[mi].total -= mt;
+                    }
+                    vals[mi].base = 0.0;
+                    vals[mi].raw = vals[mi].raw.map(|_| 0.0);
+                    vals[mi].final_base = 0.0;
+                    vals[mi].no_mult = 0.0;
+                } else if add_es > 0.0 {
                     let mi = spec.mana_idx.expect("mana idx");
                     let m = vals[mi];
                     vals[ci].base = m.base;
@@ -408,7 +428,7 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
         }
     }
     let _ = mult;
-    let mut final_costs: [Option<(f64, Option<f64>)>; 16] = [None; 16];
+    let mut final_costs: [Option<(f64, Option<f64>)>; 17] = [None; 17];
     for (ci, spec) in COST_ORDER.iter().enumerate() {
         let v = vals[ci];
         let has = v.base > 0.0 || v.total > 0.0 || v.no_mult > 0.0 || v.final_base > 0.0;

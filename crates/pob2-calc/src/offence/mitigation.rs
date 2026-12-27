@@ -257,13 +257,12 @@ pub(super) fn minion_and_totem_stats(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let tps = base_speed * off.calc_mod(scfg, &["TotemPlacementSpeed"]) * off.env.output.num("ActionSpeedMod");
     off.o[0].set("TotemPlacementSpeed", tps);
     off.o[0].set("TotemPlacementTime", 1.0 / tps);
-    let limit = off.override_q(scfg, &["ActiveTotemLimit", "ActiveBallistaLimit"]).unwrap_or_else(|| off.sum(ModKind::Base, scfg, &["ActiveTotemLimit", "ActiveBallistaLimit"]));
+    let limit = off.override_q(scfg, &["ActiveTotemLimit", "ActiveBallistaLimit"]).unwrap_or_else(|| off.sum(ModKind::Base, scfg, &["ActiveTotemLimit", "ActiveBallistaLimit"]) * off.calc_mod(scfg, &["ActiveTotemLimit"]));
     off.o[0].set("ActiveTotemLimit", limit);
     off.o[0].set("TotemsSummoned", off.env.override_num(&["TotemsSummoned"]).unwrap_or(limit));
     let life_mod = off.calc_mod(scfg, &["TotemLife"]);
     off.o[0].set("TotemLifeMod", life_mod);
-    let default_mult = if off.env.rules.is_1_0() { 1.0 } else { f64::NAN };
-    let mult = tables.totem_life_mult.get(&(totem_id as u32)).copied().unwrap_or(default_mult);
+    let mult = tables.totem_life_mult.get(&(totem_id as u32)).copied().unwrap_or(1.0);
     let life = round0(libm::floor(crate::constants::CombatData::at(&tables.ally_life, totem_level) * mult) * life_mod);
     off.o[0].set("TotemLife", life);
     off.o[0].set("TotemLevel", totem_level);
@@ -287,9 +286,9 @@ pub(super) fn durations(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let tick = off.misc("ServerTickRate");
     let mine = off.sd_true("mineDurationAppliesToSkill");
     let names: &[&str] = if mine {
-        &["Duration", "PrimaryDuration", "DamagingAilmentDuration", "MineDuration"]
+        &["Duration", "PrimaryDuration", "MineDuration"]
     } else {
-        &["Duration", "PrimaryDuration", "DamagingAilmentDuration"]
+        &["Duration", "PrimaryDuration"]
     };
     let (dm, base, base2, dm2, tdm, tbase) = {
         bind_q!(sq = scfg, Off::actors(off.env));
@@ -299,9 +298,9 @@ pub(super) fn durations(off: &mut Off<'_, '_>, scfg: &OCfg) {
         let base2 = off.sd("durationSecondary").unwrap_or(0.0) + sdb.sum(ModKind::Base, &sq, &["Duration", "SecondaryDuration"]);
         let dm2 = if base2 > 0.0 {
             let n2: &[&str] = if mine {
-                &["Duration", "SecondaryDuration", "DamagingAilmentDuration", "MineDuration"]
+                &["Duration", "SecondaryDuration", "MineDuration"]
             } else {
-                &["Duration", "SecondaryDuration", "DamagingAilmentDuration"]
+                &["Duration", "SecondaryDuration"]
             };
             f64::max(sdb.mod_mult(&sq, n2), 0.0)
         } else {
@@ -325,6 +324,18 @@ pub(super) fn durations(off: &mut Off<'_, '_>, scfg: &OCfg) {
             d *= off.debuff_duration_mult;
         }
         off.o[0].set("DurationSecondary", libm::ceil(d * tick) / tick);
+    }
+    if off.has_type("DetonatesAfterTime") {
+        let (time, limit) = {
+            bind_q!(sq = scfg, Off::actors(off.env));
+            let sdb = &off.skill.skill_mod_db;
+            (sdb.sum(ModKind::Base, &sq, &["DetonationTime"]) * sdb.mod_mult(&sq, &["DetonationTime"]), sdb.sum(ModKind::Base, &sq, &["ActiveEarthquakeLimit", "SkillLimit"]))
+        };
+        off.o[0].set("DetonationTime", time);
+        // Limit on the active patches that each detonate once (Earthquake's Jagged Ground).
+        if off.sd_true("hitRateLimitedByDetonation") {
+            off.o[0].set("ActiveEarthquakeLimit", libm::floor(limit));
+        }
     }
     off.o[0].set("TotemDurationMod", tdm);
     off.o[0].set("TotemDuration", libm::ceil(tbase * tdm * tick) / tick);

@@ -59,6 +59,9 @@ pub fn bleed_aggravation(off: &Off<'_, '_>, scfg: &OCfg) -> f64 {
     if off.eflag(None, &["Condition:Moving", "Condition:BleedAggravated"]) {
         return 1.0;
     }
+    if off.sd("aggravateBleedingOnHitChance").is_some_and(|c| c >= 100.0) {
+        return 2.0;
+    }
     aggravation_mult(off.sum(ModKind::Base, scfg, &["AggravateBleedChance"]))
 }
 

@@ -76,9 +76,10 @@ pub fn config_mods_for(config: &ConfigContext, rules: crate::constants::RulesVer
 /// Main-skill pre-damage hooks and outputs of the native modules.
 pub fn skill_pre_damage(off: &mut Off<'_, '_>, scfg: &OCfg) {
     if !off.skip_display {
-        // PoB2 CalcDefence: `output.AilmentThreshold = calcLib.val(modDB, "AilmentThreshold")` (the
-        // player's Elemental Ailment Threshold; Dread Banner's "60% more" Aura and Steadfast II feed it).
-        off.o[0].set("AilmentThreshold", off.env.val("AilmentThreshold"));
+        // `calcs.defence`: 50% of the Life you have without Chaos Inoculation plus the added share
+        // of Energy Shield, scaled (Dread Banner's Aura and Steadfast II feed the MORE part).
+        let base = off.env.sum(pob2_mods::ModKind::Base, &["AilmentThreshold"]) + crate::ehp::threshold_from_energy_shield(off.env, "AilmentThresholdFromEnergyShield");
+        off.o[0].set("AilmentThreshold", base * off.env.calc_mod(&["AilmentThreshold"]));
     }
     active_skills::pre_damage(off, scfg);
     if !off.skip_display {

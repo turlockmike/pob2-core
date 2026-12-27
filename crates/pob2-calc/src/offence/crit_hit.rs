@@ -16,6 +16,16 @@ pub fn hit_chance(evasion: f64, accuracy: f64) -> f64 {
     round0(raw).clamp(5.0, 100.0).max(5.0)
 }
 
+/// Shortest time between hits of a patch that hits once when it detonates and is not replaced
+/// while the limit of patches is reached (Earthquake's Aftershock): `DetonationTime / limit`.
+fn detonation_hit_time(off: &Off<'_, '_>) -> Option<f64> {
+    if !off.sd_true("hitRateLimitedByDetonation") {
+        return None;
+    }
+    let (time, limit) = (off.o[0].num("DetonationTime"), off.o[0].num("ActiveEarthquakeLimit"));
+    (time > 0.0 && limit > 0.0).then(|| time / limit)
+}
+
 pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
     let env = off.env;
     let is_attack = off.is_attack;
@@ -24,12 +34,6 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
     for pass in &mut passes {
         let cfg = &pass.cfg;
         let p = pass.idx;
-        if let Some(h) = off.sd("averageBurstHits") {
-            off.o[p].set("AverageBurstHits", h);
-        } else if off.o[0].num("Repeats") > 1.0 {
-            let r = off.o[0].num("Repeats");
-            off.o[p].set("AverageBurstHits", r);
-        }
         // Accuracy (single hoisted `bind_q!` for all `cfg` queries in this pass).
         let (base, base_vs, inc, inc_vs, acc_pen_mod, no_dist_pen, hit_mod, cannot_evade_q, enemy_block, reduce_enemy_block) = {
             let actors = Off::actors(env);
@@ -47,8 +51,8 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
             let reduce_enemy_block = sdb.sum(ModKind::Base, &q, &["reduceEnemyBlock"]);
             (base, base_vs, inc, inc_vs, acc_pen_mod, no_dist_pen, hit_mod, cannot_evade_q, enemy_block, reduce_enemy_block)
         };
-        let more = off.more_quirk(&["Accuracy"]);
-        let more_vs = off.more_quirk(&["Accuracy", "AccuracyVsEnemy"]);
+        let more = off.more(cfg, &["Accuracy"]);
+        let more_vs = off.more(cfg, &["Accuracy", "AccuracyVsEnemy"]);
         let enemy_distance = off.psum(ModKind::Base, None, &["Multiplier:enemyDistance"]) / 10.0;
         let (fs, fe) = (off.misc("AccuracyFalloffStart"), off.misc("AccuracyFalloffEnd"));
         let capped = f64::max(f64::min(enemy_distance * 10.0, fe), fs);
@@ -60,7 +64,8 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
         if !no_dist_pen {
             acc_vs = libm::floor(acc_vs * penalty);
         }
-        if !is_attack {
+        let fake_hit = off.flag("fakeHit");
+        if !is_attack || fake_hit {
             off.o[p].set("AccuracyHitChance", 100.0);
         } else {
             let eva = f64::max(round0(off.eval("Evasion")), 0.0);
@@ -69,7 +74,7 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
             off.o[p].set("AccuracyHitChance", hc);
         }
         let mut block = f64::max(f64::min(enemy_block, 100.0) - reduce_enemy_block, 0.0);
-        if off.eflag(None, &["CannotBlockAttacks"]) && is_attack {
+        if (off.eflag(None, &["CannotBlockAttacks"]) && is_attack) || fake_hit {
             block = 0.0;
         }
         off.o[p].set("enemyBlockChance", block);
@@ -126,15 +131,17 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
             };
             let base_time = if is_attack {
                 let mut rate = pass.source.get("AttackRate").copied();
-                if let (Some(m), Some(r)) = (off.sd("attackSpeedMultiplier"), rate) {
-                    rate = Some(r * (1.0 + m / 100.0));
-                    pass.source.insert("AttackRate".into(), r * (1.0 + m / 100.0));
+                let speed_mult = off.sd("attackSpeedMultiplier").unwrap_or(0.0) + off.sd("attackSpeedFinal").unwrap_or(0.0);
+                if let (true, Some(r)) = (speed_mult != 0.0, rate) {
+                    rate = Some(r * (1.0 + speed_mult / 100.0));
+                    pass.source.insert("AttackRate".into(), r * (1.0 + speed_mult / 100.0));
                 }
+                let additional = off.sd("additionalAttackTime").unwrap_or(0.0) / (1.0 + speed_mult / 100.0);
                 if off.sd_true("castTimeOverridesAttackTime") {
-                    cast_time / (1.0 + pass.source.get("AttackSpeedInc").copied().unwrap_or(0.0) / 100.0)
+                    off.sd("castTimeOverride").unwrap_or(cast_time / (1.0 + pass.source.get("AttackSpeedInc").copied().unwrap_or(0.0) / 100.0))
                 } else {
                     let sat = off.calc_mod(&scfg, &["SkillAttackTime"]);
-                    let b = 1.0 / rate.unwrap_or(1.0) + speed_base;
+                    let b = 1.0 / rate.unwrap_or(1.0) + additional + speed_base;
                     if sat > 0.0 {
                         b * sat
                     } else {
@@ -169,7 +176,7 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
                     speed = f64::min(speed, 1.0 / cd * reps);
                 }
             }
-            if (off.o[p].get("Cooldown").is_some() && off.flag("selfCast")) || off.sd("maxHitRatePerEnemy").is_some() || off.sd("hitTimeOverride").is_some() {
+            if (off.o[p].get("Cooldown").is_some() && off.flag("selfCast")) || off.sd("maxHitRatePerEnemy").is_some() || off.sd("hitTimeOverride").is_some() || off.sd_true("hitRateLimitedByDetonation") {
                 off.flags.insert("notAverage".into());
                 off.flags.remove("showAverage");
                 off.data.insert("showAverage".into(), 0.0);
@@ -192,6 +199,10 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
                 }
             }
             let ht = hto.unwrap_or(0.0);
+            off.o[p].set("HitTime", ht);
+            off.o[p].set("HitSpeed", 1.0 / ht);
+        } else if let (Some(limit), Some(time), false) = (detonation_hit_time(off), off.o[p].get("Time"), triggered_on_death) {
+            let ht = f64::max(time, limit);
             off.o[p].set("HitTime", ht);
             off.o[p].set("HitSpeed", 1.0 / ht);
         } else if let (Some(mult), Some(time), false) = (off.sd("hitTimeMultiplier"), off.o[p].get("Time"), triggered_on_death) {
@@ -226,6 +237,7 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
         off.combine("Speed", "HARMONICMEAN", None);
         off.combine("HitSpeed", "OR", None);
         off.combine("HitTime", "OR", None);
+        off.combine("TriggerTime", "OR", None);
         let s = off.o[0].num("Speed");
         off.o[0].set("Time", if s == 0.0 { 0.0 } else { 1.0 / s });
         if off.flag_nil(&["UseOffhandAttackSpeed"]) {
@@ -239,6 +251,10 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
         if let (Some(h), false) = (off.sd("hitTimeOverride"), triggered_on_death) {
             off.o[0].set("HitTime", h);
             off.o[0].set("HitSpeed", 1.0 / h);
+        } else if let (Some(limit), Some(time), false) = (detonation_hit_time(off), off.o[0].get("Time"), triggered_on_death) {
+            let ht = f64::max(time, limit);
+            off.o[0].set("HitTime", ht);
+            off.o[0].set("HitSpeed", 1.0 / ht);
         } else if let (Some(t), false) = (off.sd("timeOverride"), triggered_on_death) {
             off.o[0].set("Time", t);
         } else if let (Some(mult), Some(time), false) = (off.sd("hitTimeMultiplier"), off.o[0].get("Time"), triggered_on_death) {

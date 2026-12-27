@@ -9,7 +9,7 @@ use super::mitigation::{mitigation, seal_repeat_penalty};
 use super::{is_elemental, weapon_source, OCfg, Off, DMG_TYPES};
 use crate::stat_keys::{
     DMG_ADDED_NAMES, DMG_BONUS_MAX, DMG_BONUS_MIN, DMG_EFFECTIVE_EXPLODE_PCT, DMG_GAIN_NAMES,
-    DMG_MAX, DMG_MAX_BASE, DMG_MIN, DMG_MIN_BASE, DMG_MOD_NAMES, DMG_MORE_MAX, DMG_MORE_MIN,
+    DMG_EFF_MULT, DMG_MAX, DMG_MAX_BASE, DMG_MIN, DMG_MIN_BASE, DMG_MOD_NAMES, DMG_MORE_MAX, DMG_MORE_MIN,
     DMG_SELF_MAX, DMG_SELF_MIN, DMG_SKILL_GAIN_NAMES, DMG_STORED_COMBINED_AVG, DMG_SUMMED_MAX_BASE,
     DMG_SUMMED_MIN_BASE,
 };
@@ -27,7 +27,6 @@ const DMG_STORED_CRIT_MAX: [&str; 5] = ["PhysicalStoredCritMax", "LightningStore
 const DMG_STORED_HIT_AVG: [&str; 5] = ["PhysicalStoredHitAvg", "LightningStoredHitAvg", "ColdStoredHitAvg", "FireStoredHitAvg", "ChaosStoredHitAvg"];
 const DMG_STORED_HIT_MIN: [&str; 5] = ["PhysicalStoredHitMin", "LightningStoredHitMin", "ColdStoredHitMin", "FireStoredHitMin", "ChaosStoredHitMin"];
 const DMG_STORED_HIT_MAX: [&str; 5] = ["PhysicalStoredHitMax", "LightningStoredHitMax", "ColdStoredHitMax", "FireStoredHitMax", "ChaosStoredHitMax"];
-const DMG_EFF_MULT: [&str; 5] = ["PhysicalEffMult", "LightningEffMult", "ColdEffMult", "FireEffMult", "ChaosEffMult"];
 const DMG_CRIT_AVG: [&str; 5] = ["PhysicalCritAverage", "LightningCritAverage", "ColdCritAverage", "FireCritAverage", "ChaosCritAverage"];
 const DMG_HIT_AVG: [&str; 5] = ["PhysicalHitAverage", "LightningHitAverage", "ColdHitAverage", "FireHitAverage", "ChaosHitAverage"];
 const DMG_COND_HAS_DAMAGE: [&str; 5] = [
@@ -306,15 +305,16 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
                 crit_chance = 100.0;
                 off.o[p].set("PreBifurcateCritChance", 100.0);
             } else {
-                let (mut base, mut inc, mut more) = (0.0, 0.0, 1.0);
+                let (mut base, mut inc, mut more, mut enemy_crit) = (0.0, 0.0, 1.0, 0.0);
                 let mut total_add = 0.0;
                 if crit_override.is_none() {
-                    base = off.sum(ModKind::Base, cfg, &["CritChance"]) + if env.mode_effective { off.esum(ModKind::Base, None, &["SelfCritChance"]) } else { 0.0 };
+                    base = off.sum(ModKind::Base, cfg, &["CritChance"]);
+                    enemy_crit = if env.mode_effective { off.esum(ModKind::Base, None, &["SelfCritChance"]) } else { 0.0 };
                     inc = off.sum(ModKind::Inc, cfg, &["CritChance"]) + if env.mode_effective { off.esum(ModKind::Inc, None, &["SelfCritChance"]) } else { 0.0 };
                     more = off.more(cfg, &["CritChance"]);
                     total_add = off.sum(ModKind::Base, cfg, &["TotalCritChance"]) + if env.mode_effective { off.esum(ModKind::Base, None, &["SelfTotalCritChance"]) } else { 0.0 };
                 }
-                crit_chance = round0((base_crit + base) * (1.0 + inc / 100.0) * more * 100.0) / 100.0 + total_add;
+                crit_chance = round0(((base_crit + base) * (1.0 + inc / 100.0) * more + enemy_crit) * 100.0) / 100.0 + total_add;
                 let cap = off.override_nil(&["CritChanceCap"]).unwrap_or_else(|| off.sum(ModKind::Base, cfg, &["CritChanceCap"]));
                 crit_chance = f64::min(crit_chance, cap);
                 if base_crit + base + total_add > 0.0 {
@@ -335,12 +335,16 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
                     inevitable_crits = true;
                     let cc = crit_chance / 100.0;
                     let nc = 1.0 - cc;
-                    let mut bonus_mult = if env.rules.is_1_0() {
-                        // 1.0.0 Forced Outcome: 50% less Critical Damage Bonus per miss (unbounded re-roll).
-                        cc + 0.5 * nc * cc
-                    } else {
-                        cc + 0.7 * nc * cc + 0.4 * nc * nc * cc + 0.1 * nc * nc * nc * cc
-                    };
+                    // Each re-roll changes the Critical Damage Bonus by the same (negative) amount.
+                    let per_reroll = env.game.inevitable_crit_bonus_per_reroll / 100.0;
+                    let mut bonus_mult = 0.0;
+                    for rerolls in 0..100 {
+                        let bonus = 1.0 + per_reroll * f64::from(rerolls);
+                        if bonus <= 0.0 {
+                            break;
+                        }
+                        bonus_mult += bonus * libm::pow(nc, f64::from(rerolls)) * cc;
+                    }
                     if off.flag_q(cfg, &["BifurcateCrit"]) {
                         let pre = off.o[p].num("PreBifurcateCritChance");
                         bonus_mult = bonus_mult * 2.0 * pre / crit_chance;
@@ -359,7 +363,7 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
             } else {
                 let mut extra = off.sum(ModKind::Base, cfg, &["CritMultiplier"]) / 100.0;
                 let extra_inc = 1.0 + off.sum(ModKind::Inc, cfg, &["CritMultiplier"]) / 100.0;
-                let extra_more = off.more_quirk(&["CritMultiplier"]);
+                let extra_more = off.more(cfg, &["CritMultiplier"]);
                 extra = extra * extra_inc * extra_more;
                 if let Some(o) = off.override_q(&scfg, &["CritMultiplier"]) {
                     extra = o / 100.0;
@@ -406,7 +410,18 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         off.o[p].set("DoubleDamageEffect", dde);
         let scaled = 1.0 * (1.0 + dde + tde);
         off.o[p].set("ScaledDamageEffect", scaled);
-        let dps_mult = off.sd("dpsMultiplier").unwrap_or(1.0) * off.calc_mod(&scfg, &["DPS"]);
+        let mut aftershock = 1.0;
+        if off.has_type("Slam") && !off.sd_true("cannotCauseAftershock") {
+            let chance = off.sum(ModKind::Base, cfg, &["AftershockChance"]);
+            aftershock += chance / 100.0;
+            off.o[p].set("AftershockChance", chance);
+        }
+        off.o[p].set("AftershockEffect", aftershock);
+        let mut dps_mult = off.sd("dpsMultiplier").unwrap_or(1.0) * off.calc_mod(&scfg, &["DPS"]) * aftershock;
+        if let (true, Some(rate), Some(duration)) = (off.sd_true("triggerOverlapsDuration"), off.sd("triggerRate"), off.o[0].get("Duration")) {
+            off.o[0].set("TriggerOverlaps", rate * duration);
+            dps_mult *= rate * duration;
+        }
         off.o[p].set("DpsMultiplier", dps_mult);
         let speed_g = off.o[0].get("HitSpeed").or(off.o[0].get("Speed")).unwrap_or(0.0);
         let hit_rate = off.o[p].num("HitChance") / 100.0 * speed_g * dps_mult;
@@ -425,7 +440,7 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         }
         let regular_cull = off.override_q(cfg, &["CullPercent"]).unwrap_or(if off.flag_q(cfg, &["CanCull"]) { threshold } else { 0.0 });
         let inc_cull = 1.0 + off.sum(ModKind::Inc, cfg, &["CullPercent"]) / 100.0;
-        let cull = f64::max(critical_cull, regular_cull) * inc_cull;
+        let cull = if off.flag("fakeHit") { 0.0 } else { f64::max(critical_cull, regular_cull) * inc_cull };
         off.o[0].set("CullPercent", cull);
         off.o[0].set("CullMultiplier", 100.0 / (100.0 - cull));
         let lrp = off.esum(ModKind::Base, None, &["LifeReservationPercent"]);
@@ -486,12 +501,18 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         let (mut hit_min, mut hit_max, mut hit_avg) = (0.0, 0.0, 0.0);
         let (mut crit_min, mut crit_max, mut crit_avg) = (0.0, 0.0, 0.0);
         let hit_flag = off.flag("hit");
+        // `unscalableDamage`: the skill's own damage range, untouched before enemy mitigation.
+        let unscalable = off.sd_true("unscalableDamage");
         for pass_n in 1..=2 {
             cfg.skill_cond.insert("CriticalStrike".into(), pass_n == 1);
             for (ti, t) in DMG_TYPES.iter().enumerate() {
                 let (mut dmin, mut dmax, mut davg) = (0.0, 0.0, 0.0);
                 if hit_flag && off.can_deal[ti] {
-                    let (a, b) = calc_damage(off, cfg, p, ti);
+                    let (a, b) = if unscalable {
+                        (off.sd(DMG_MIN[ti]).unwrap_or(0.0), off.sd(DMG_MAX[ti]).unwrap_or(0.0))
+                    } else {
+                        calc_damage(off, cfg, p, ti)
+                    };
                     dmin = a;
                     dmax = b;
                     let mut all = off.o[p].num("ScaledDamageEffect")
@@ -503,8 +524,10 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
                     if pass_n == 1 {
                         all *= off.o[p].num("CritMultiplier");
                     }
-                    dmin *= all;
-                    dmax *= all;
+                    if !unscalable {
+                        dmin *= all;
+                        dmax *= all;
+                    }
                     if dmin != 0.0 || dmax != 0.0 {
                         let lucky = if off.flag_q(&scfg, &["LuckyHits"])
                             || (pass_n == 2 && *t == "Lightning" && off.flag_q(&scfg, &["LightningNoCritLucky"]))
@@ -585,7 +608,7 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
             off.o[p].set("EnemyEnergyShieldRegen", off.esum(ModKind::Inc, Some(cfg), &["EnergyShieldRegen"]));
         }
         let cc = off.o[p].num("CritChance");
-        let avg_hit = hit_avg * (1.0 - cc / 100.0) + crit_avg * cc / 100.0;
+        let avg_hit = if off.flag("fakeHit") { 0.0 } else { hit_avg * (1.0 - cc / 100.0) + crit_avg * cc / 100.0 };
         off.o[p].set("AverageHit", avg_hit);
         if off.flag("monsterExplode") && off.sd_true("hitChanceIsExplodeChance") {
             let ec = off.o[0].num("ExplodeChance");
@@ -593,10 +616,6 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         }
         let avg_dmg = avg_hit * off.o[p].num("HitChance") / 100.0;
         off.o[p].set("AverageDamage", avg_dmg);
-        let bursts = off.o[p].get("AverageBurstHits").unwrap_or(1.0);
-        off.o[0].set("AverageBurstHits", bursts);
-        let abd = avg_dmg + avg_dmg * (bursts - 1.0) * seal_repeat_penalty(off, &scfg);
-        off.o[0].set("AverageBurstDamage", abd);
         let speed_g = off.o[0].get("HitSpeed").or(off.o[0].get("Speed")).unwrap_or(0.0);
         let total = avg_dmg * speed_g * off.o[p].num("DpsMultiplier") * off.quantity;
         off.o[p].set("TotalDPS", total);
@@ -611,6 +630,8 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
             ("CritBifurcates", "AVERAGE"),
             ("AverageDamage", "DPS"),
             ("DpsMultiplier", "DPS"),
+            ("AftershockChance", "AVERAGE"),
+            ("AftershockEffect", "AVERAGE"),
             ("TotalDPS", "DPS"),
         ] {
             off.combine(s, m, None);
@@ -629,6 +650,17 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         // AverageHit and per-type averages are per hand in PoB; expose the main hand's at top level
         // the way the oracle's sidebar reads them is not part of `output`, so leave them per hand.
     }
+    // Burst damage, after the hands are combined.
+    let repeats = off.o[0].num("Repeats");
+    let mut bursts = off.sd("averageBurstHits").unwrap_or(if repeats > 1.0 { repeats } else { 1.0 });
+    if off.flag("bothWeaponAttack") && off.sd_true("doubleHitsWhenDualWielding") {
+        bursts *= 2.0;
+    }
+    off.o[0].set("AverageBurstHits", bursts);
+    let avg = off.o[0].num("AverageDamage");
+    let scfg = off.skill_cfg();
+    let burst_damage = avg + avg * (bursts - 1.0) * seal_repeat_penalty(off, &scfg);
+    off.o[0].set("AverageBurstDamage", burst_damage);
 }
 
 fn converted(off: &Off<'_, '_>, p: usize, to: usize) -> (f64, f64) {

@@ -102,7 +102,7 @@ pub fn init_mod_db_for(db: &mut ModDB<'_>, game: &GameData, modes: (bool, bool, 
         ("BloodChargesMax", 5.0),
         ("MaxLifeLeechRate", 20.0),
         ("MaxManaLeechRate", 20.0),
-        ("ImpaleStacksMax", if rules.is_1_0() { 20.0 } else { 5.0 }),
+        ("ImpaleStacksMax", 20.0),
         ("IgniteStacksMax", 1.0),
         ("BleedStacksMax", 1.0),
         ("PoisonStacksMax", 1.0),
@@ -110,6 +110,10 @@ pub fn init_mod_db_for(db: &mut ModDB<'_>, game: &GameData, modes: (bool, bool, 
         ("MaxLifeLeechInstance", 10.0),
         ("MaxManaLeechInstance", 10.0),
         ("MaxEnergyShieldLeechInstance", 10.0),
+        ("DodgeRollDistance", 4.6),
+        ("DodgeRollTime", 1.0),
+        // Monster Power of a Unique enemy.
+        ("MonsterPower", 20.0),
         ("TrapThrowingTime", 0.6),
         ("MineLayingTime", 0.3),
         ("WarcryCastTime", 0.8),
@@ -129,9 +133,9 @@ pub fn init_mod_db_for(db: &mut ModDB<'_>, game: &GameData, modes: (bool, bool, 
     db.add_mod(tagged("MovementSpeed", ModKind::Inc, -30.0, vec![cond("Maimed", false)]));
     db.add_mod(tagged("Evasion", ModKind::Inc, -15.0, vec![cond("Maimed", false)]));
     db.add_mod(tagged("MovementSpeed", ModKind::Inc, -30.0, vec![cond("Hindered", false)]));
-    let pct_life = Tag::new(TagKind::PercentStat).with("stat", "Life").with("percent", 1.0);
-    db.add_mod(tagged("AilmentThreshold", ModKind::Base, 50.0, vec![pct_life.clone()]));
-    db.add_mod(tagged("PoiseThreshold", ModKind::Base, 50.0, vec![pct_life]));
+    let pct_of = |stat: &str| Tag::new(TagKind::PercentStat).with("stat", stat).with("percent", 1.0);
+    db.add_mod(tagged("AilmentThreshold", ModKind::Base, 50.0, vec![pct_of("LifeBeforeChaosInoculation")]));
+    db.add_mod(tagged("PoiseThreshold", ModKind::Base, 50.0, vec![pct_of("Life")]));
     db.add_mod(tagged("DamageTaken", ModKind::Inc, 10.0, vec![cond("Intimidated", false)]));
     db.add_mod(tagged("DamageTaken", ModKind::Inc, 10.0, vec![cond("Intimidated", true), cond("Party:Intimidated", false)]));
     db.add_mod(tagged("Damage", ModKind::Inc, -10.0, vec![cond("Intimidated", false)]));
@@ -142,7 +146,7 @@ pub fn init_mod_db_for(db: &mut ModDB<'_>, game: &GameData, modes: (bool, bool, 
     let faerie = mult("FaerieFireStack", &[("limit", Lit::Num(10.0)), ("actor", Lit::Str("enemy".into()))]);
     db.add_mod(sourced(Mod::num("DamageGainAsRandom", ModKind::Base, 2.0).tag(faerie), "Faerie Fire"));
     db.add_mod(sourced(Mod::flag("Condition:Burning").tag(Tag::new(TagKind::Other("IgnoreCond".into()))).tag(cond("Ignited", false)), "Base"));
-    let poison = Tag::new(TagKind::MultiplierThreshold).with("var", "PoisonStack").with("threshold", 1.0);
+    let poison = Tag::new(TagKind::MultiplierThreshold).with("var", "PoisonStacks").with("threshold", 1.0);
     db.add_mod(sourced(Mod::flag("Condition:Poisoned").tag(Tag::new(TagKind::Other("IgnoreCond".into()))).tag(poison), "Base"));
     let enemy_cond = |var: &str| Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", var);
     db.add_mod(tagged("ShockBase", ModKind::Base, game.game_const("BaseShockMagnitude"), vec![enemy_cond("Shocked")]));
@@ -211,11 +215,9 @@ fn init_player_base(db: &mut ModDB<'_>, game: &GameData, config: &ConfigContext,
     db.add_mod(base("SoulEaterMax", 45.0));
     db.add_mod(base("Multiplier:IntensityLimit", 3.0));
     db.add_mod(base("Multiplier:DemonFlameMaximum", 10.0));
-    let rampage = mult("Rampage", &[("limit", Lit::Num(c("max_rampage_stacks") / 20.0)), ("div", Lit::Num(20.0))]);
-    db.add_mod(sourced(Mod::num("Damage", ModKind::Inc, c("damage_+%_per_10_rampage_stacks")).tag(rampage.clone()), "Base"));
-    db.add_mod(sourced(Mod::num("MovementSpeed", ModKind::Inc, c("movement_velocity_+%_per_10_rampage_stacks")).tag(rampage), "Base"));
-    db.add_mod(sourced(Mod::num("Speed", ModKind::Inc, 5.0).with_flags(ModFlags::ATTACK).tag(mult("SoulEater", &[])), "Base"));
-    db.add_mod(sourced(Mod::num("Speed", ModKind::Inc, 5.0).with_flags(ModFlags::CAST).tag(mult("SoulEater", &[])), "Base"));
+    for (stat, flags) in [("Speed", ModFlags::ATTACK), ("Speed", ModFlags::CAST), ("WarcrySpeed", ModFlags::NONE)] {
+        db.add_mod(sourced(Mod::num(stat, ModKind::Inc, 1.0).with_flags(flags).tag(mult("SoulEater", &[])), "Base"));
+    }
     let trap_limit = if rules.is_1_0() {
         c("base_number_of_traps_allowed").max(7.0)
     } else {

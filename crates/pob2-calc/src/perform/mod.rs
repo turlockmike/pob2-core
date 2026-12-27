@@ -71,6 +71,8 @@ pub struct MainSkillFacts {
     pub attack: bool,
     pub spell: bool,
     pub hit: bool,
+    /// Never hits itself but uses the hit pipeline for its damage (`fakeHit`).
+    pub fake_hit: bool,
     pub minion: bool,
     pub duration: bool,
     pub totem: bool,

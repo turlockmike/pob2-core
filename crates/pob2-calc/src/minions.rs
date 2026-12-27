@@ -25,7 +25,7 @@ use crate::buffs::SkillEffects;
 use crate::config::ConfigContext;
 use crate::constants::{CombatData, GameData, MinionTables};
 use crate::gem::{GrantedEffect, SkillCatalog};
-use crate::offence::{offence_on, OffenceResult};
+use crate::offence::OffenceResult;
 use crate::perform::{ActorWeapons, Env, MainSkillFacts, Output};
 use crate::skills::{build_minion_skill, ActiveSkill, MinionSkillCtx, SkillCfg, SkillContext, SkillOptions};
 
@@ -509,6 +509,7 @@ pub fn minion_skill_facts(cat: &SkillCatalog, eff: &GrantedEffect) -> MainSkillF
             || t("Damage")
             || t("Projectile")
             || (t("Spell") && eff.stat_sets.first().is_some_and(|s| s.stats.iter().any(|st| st.starts_with("spell_minimum_base_") && st.ends_with("_damage")))),
+        fake_hit: false,
         minion: true,
         duration: f("duration"),
         totem: f("totem"),
@@ -1840,12 +1841,11 @@ pub(crate) fn probe_minion_inner_off_trace(
                 let menv: &Env<'_> = m;
                 let mut skill_probe = s.clone();
                 skill_probe.skill_mod_db = relayer_mod_db(&skill_probe.skill_mod_db, &menv.player);
-                let main_out = crate::offence::offence_on_ex(menv, config, cat, &mut skill_probe, None, Default::default(), true);
+                let _ = crate::offence::offence_on_ex(menv, config, cat, &mut skill_probe, None, Default::default(), true);
                 if let Some(il) = il_skill {
-                    let prior = il_reused_output(&main_out.output);
                     let mut il_probe = il.clone();
                     il_probe.skill_mod_db = relayer_mod_db(&il_probe.skill_mod_db, &menv.player);
-                    let _ = crate::offence::offence_on_ex(menv, config, cat, &mut il_probe, None, prior, true);
+                    let _ = crate::offence::offence_on_ex(menv, config, cat, &mut il_probe, None, Default::default(), true);
                 }
             });
         }
@@ -2115,9 +2115,8 @@ pub(crate) fn minion_offence_fulldps_sweep(
             skill.skill_mod_db = relayer_mod_db(&skill.skill_mod_db, &menv.player);
             let main_out = crate::offence::offence_on_ex(menv, config, cat, &mut skill, None, Default::default(), true);
             let il_out = il_skill.map(|mut il| {
-                let prior = il_reused_output(&main_out.output);
                 il.skill_mod_db = relayer_mod_db(&il.skill_mod_db, &menv.player);
-                crate::offence::offence_on_ex(menv, config, cat, &mut il, None, prior, true)
+                crate::offence::offence_on_ex(menv, config, cat, &mut il, None, Default::default(), true)
             });
             (main_out, il_out)
         })
@@ -2158,9 +2157,8 @@ pub(crate) fn minion_offence_fulldps_sweep_cached(
             let mut skill = cs.instantiate_for_offence(cat, Some(&menv.player))?;
             let main_out = crate::offence::offence_on_ex(menv, config, cat, &mut skill, None, Default::default(), true);
             let il_out = cached_il.and_then(|il_cs| {
-                let prior = il_reused_output(&main_out.output);
                 let mut il_skill = il_cs.instantiate_for_offence(cat, Some(&menv.player))?;
-                Some(crate::offence::offence_on_ex(menv, config, cat, &mut il_skill, None, prior, true))
+                Some(crate::offence::offence_on_ex(menv, config, cat, &mut il_skill, None, Default::default(), true))
             });
             Some((main_out, il_out))
         };
@@ -2244,34 +2242,14 @@ pub fn minion_offence(env: &mut Env<'_>, config: &ConfigContext, cat: &SkillCata
     let il = skills.iter().enumerate().find(|(i, s)| s.effect.id == crate::infernal_legion::SKILL_ID && *i != main_index).map(|(_, s)| s);
     with_minion_env(env, |m| {
         let menv: &Env<'_> = m;
-        let run = |s: &ActiveSkill<'_>, prior: Output| {
+        let run = |s: &ActiveSkill<'_>| {
             let mut skill = s.clone();
             skill.skill_mod_db = relayer_mod_db(&s.skill_mod_db, &menv.player);
-            offence_on(menv, config, cat, &mut skill, None, prior)
+            crate::offence::offence(menv, config, cat, &mut skill, None)
         };
-        let main_out = run(main, Default::default());
-        // `calcFullDPS` runs the IL offence on `minion.output` without clearing it: a main skill
-        // that sets top-level crit (a spell; attacks keep it under `MainHand`) leaves `CritEffect`
-        // there, so IL's `if not output.CritEffect` block is skipped and its fields persist.
-        let prior = il_reused_output(&main_out.output);
-        MinionOffence { main_skill_id: main.effect.id.clone(), main: main_out, infernal_legion: il.map(|s| run(s, prior)) }
+        let main_out = run(main);
+        MinionOffence { main_skill_id: main.effect.id.clone(), main: main_out, infernal_legion: il.map(run) }
     })
-}
-
-/// The top-level fields of the minion's main-skill output that PoB2's reused `minion.output`
-/// carries into the Infernal Legion offence and that `calcs.offence` only writes inside its
-/// `if not output.CritEffect` block (`CalcOffence.lua` crit multiplier section). Empty when the
-/// main skill left no top-level `CritEffect`, so IL computes its own crit multiplier.
-fn il_reused_output(main: &Output) -> Output {
-    let mut prior = Output::default();
-    if main.get("CritEffect").is_some() {
-        for k in ["CritEffect", "CritMultiplier", "PreEffectiveCritMultiplier", "BonusCritDotMultiplier", "CritBifurcates"] {
-            if let Some(v) = main.get(k) {
-                prior.set(k, v);
-            }
-        }
-    }
-    prior
 }
 
 /// The evaluated minion of an env after `perform` (`None` without a main-skill minion), with

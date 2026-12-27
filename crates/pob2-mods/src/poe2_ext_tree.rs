@@ -1915,13 +1915,13 @@ fn parse_companions_shapeshift_beasts(s: &str) -> Option<Vec<Mod>> {
 fn parse_poe2_1_0_tree(s: &str) -> Option<Vec<Mod>> {
     match s {
         "cannot deal damage over time" | "you cannot deal damage over time" | "you deal no damage over time" => {
-            return Some(vec![Mod::flag("CannotDealDamageOverTime")]);
+            return Some(vec![Mod::flag("DealNoDamageOverTime")]);
         }
         "withering disintegration" => {
-            return Some(vec![Mod::flag("WitheringDisintegration")]);
+            return Some(vec![Mod::flag("WitheredAddsChaosHitDamageTaken")]);
         }
         "withered you inflict also increases chaos hit damage taken" => {
-            return Some(vec![Mod::flag("WitheringDisintegration")]);
+            return Some(vec![Mod::flag("WitheredAddsChaosHitDamageTaken")]);
         }
         "indomitable will" => {
             return Some(vec![Mod::flag("IndomitableWill")]);
@@ -2452,7 +2452,7 @@ mod tests {
         assert_eq!(m[0].number(), Some(40.0));
 
         // 1.0.0 patterns
-        assert_eq!(try_parse("you cannot deal damage over time").unwrap()[0].name, "CannotDealDamageOverTime");
+        assert_eq!(try_parse("you cannot deal damage over time").unwrap()[0].name, "DealNoDamageOverTime");
         assert_eq!(try_parse("50% of armour applies to elemental damage from hits").unwrap()[0].name, "ArmourAppliesToElementalDamageTaken");
         assert_eq!(try_parse("25% of evasion rating is gained as nightguard").unwrap()[0].name, "EvasionGainAsNightguardPercent");
         let tc = try_parse("+10% to total critical hit chance").unwrap();
@@ -2477,8 +2477,8 @@ mod tests {
             try_parse("modifiers which add a percentage of maximum energy shield to your stun or ailment threshold add a percentage of maximum mana to your stun or ailment threshold instead").unwrap()[0].name,
             "IndomitableWill"
         );
-        assert_eq!(try_parse("withered you inflict also increases chaos hit damage taken").unwrap()[0].name, "WitheringDisintegration");
-        assert_eq!(try_parse("you deal no damage over time").unwrap()[0].name, "CannotDealDamageOverTime");
+        assert_eq!(try_parse("withered you inflict also increases chaos hit damage taken").unwrap()[0].name, "WitheredAddsChaosHitDamageTaken");
+        assert_eq!(try_parse("you deal no damage over time").unwrap()[0].name, "DealNoDamageOverTime");
         let es_stun = try_parse("add 15% of maximum energy shield to your stun threshold").unwrap();
         assert_eq!((es_stun[0].name.as_str(), es_stun[0].kind.clone(), es_stun[0].number()), ("StunThreshold", ModKind::Base, Some(1.0)));
 

@@ -246,6 +246,8 @@ pub struct ParsedItem {
     pub limit: Option<u32>,
     pub class_restriction: Option<String>,
     pub lines: Vec<ItemLine>,
+    /// Modifier tags of the implicit and explicit lines (their `{tags:…}` prefixes).
+    pub modifier_tags: std::collections::BTreeSet<String>,
     /// `item.baseModList` after the item-level `calcLocal` calls.
     pub base_list: Vec<Mod>,
     /// Bonded mod lists of rune lines, in line order, with their augment type.

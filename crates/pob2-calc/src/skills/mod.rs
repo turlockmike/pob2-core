@@ -133,6 +133,9 @@ impl SkillCfg {
     }
 }
 
+/// `skill_data_str` key: the only ailment a `fakeHit` skill inflicts.
+pub const FAKE_HIT_AILMENT: &str = "fakeHitAilment";
+
 /// A resolved active skill (CAP-06 §4.3), with its skill ModDB over the player ModDB.
 #[derive(Debug, Clone)]
 pub struct ActiveSkill<'a> {
@@ -190,7 +193,7 @@ pub struct ActiveSkill<'a> {
     pub instance_stats: StatTable,
     /// `activeSkill.skillData` (numeric entries).
     pub skill_data: BTreeMap<String, f64>,
-    /// `activeSkill.skillData` string entries (`pseudoHitAilment = "Ignite"`).
+    /// `activeSkill.skillData` string entries, plus [`FAKE_HIT_AILMENT`].
     pub skill_data_str: BTreeMap<String, String>,
     /// `activeEffect.grantedEffectLevel` (level row merged with the stat set level fields).
     pub level_row: Option<LevelRow>,

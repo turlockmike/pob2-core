@@ -172,12 +172,13 @@ pub(super) fn merge_charms(env: &mut Env<'_>) {
     let q_player = QueryConfig { actor: Some("player"), ..env.q() };
     let effect_inc = env.player.sum(ModKind::Inc, &q_player, &["CharmEffect"]);
     let effect_inc_magic = env.player.sum(ModKind::Inc, &q_player, &["MagicCharmEffect"]);
-    let max_charms = if env.rules.is_1_0() { 6.0 } else { 3.0 };
     let mut limit = f64::min(
         env.override_num(&["CharmLimit"])
             .unwrap_or_else(|| env.sum(ModKind::Base, &["CharmLimit"])),
-        max_charms,
+        6.0,
     );
+    let charm_limit = limit;
+    let cannot_use = env.flag(&["CannotUseCharms"]);
     env.out("CharmEffect", effect_inc);
     env.out("CharmLimit", limit);
     let mut buffs = BuffTable::default();
@@ -191,6 +192,9 @@ pub(super) fn merge_charms(env: &mut Env<'_>) {
             break;
         }
         limit -= 1.0;
+        if cannot_use {
+            continue;
+        }
         let it = &c.item;
         conds.push("UsingCharm".into());
         conds.push(format!("Using{}", it.base_name.split_whitespace().collect::<String>()));
@@ -209,7 +213,8 @@ pub(super) fn merge_charms(env: &mut Env<'_>) {
             buffs.merge(&key, src);
         }
     }
-    env.out("EmptyCharms", limit);
+    let equipped = env.equipment.charms.len() as f64;
+    env.out("EmptyCharms", f64::max(0.0, charm_limit - equipped));
     for c in conds {
         env.player.set_condition(&c, true);
     }
@@ -394,35 +399,23 @@ pub(crate) fn misc_buffs_wither(env: &mut Env<'_>) {
     if !env.mode_combat {
         return;
     }
-    if let Some(effect) = env.max(&["WitherEffectStack"]) {
-        env.new_mod(Mod::flag("Condition:CanWither"), "Config");
-        let withered = || mult("WitheredStack", &[("limit", Lit::Num(10.0))]);
-        if env.rules.is_1_0() {
-            let m = sourced(Mod::num("DamageTakenOverTime", ModKind::Inc, effect).tag(withered()), "Withered");
-            env.enemy.add_mod(m);
-            if env.flag(&["WitheringDisintegration"]) {
-                let hit_m = sourced(
-                    Mod::num("ChaosDamageTaken", ModKind::Inc, effect)
-                        .with_keywords(pob2_mods::KeywordFlags::HIT)
-                        .tag(withered()),
-                    "Withered",
-                );
-                env.enemy.add_mod(hit_m);
-            }
-        } else {
-            let mut m = sourced(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(withered()), "Withered");
-            env.enemy.add_mod(m.clone());
-            if env.flag(&["WitherIncreasesFireDamageTaken"]) {
-                m.name = "FireDamageTaken".into();
-                env.enemy.add_mod(m);
-            }
+    let Some(effect) = env.max(&["WitherEffectStack"]) else { return };
+    env.new_mod(Mod::flag("Condition:CanWither"), "Config");
+    let withered = |limit: f64| mult("WitheredStack", &[("limit", Lit::Num(limit))]);
+    env.enemy.add_mod(sourced(Mod::num("DamageTakenOverTime", ModKind::Inc, effect).tag(withered(10.0)), "Withered"));
+    // Only stacks you applied yourself raise hit damage taken (Withering Disintegration and its kin).
+    let Some(own) = env.max(&["WitherPlayerEffectStack"]) else { return };
+    let own_limit = env.enemy.override_val(&env.qe(), &["WitheredStacksFromYou"]).and_then(|v| v.as_f64()).unwrap_or(10.0);
+    for (flag, stat) in [("WitheredAddsChaosHitDamageTaken", "ChaosDamageTaken"), ("WitheredAddsFireHitDamageTaken", "FireDamageTaken")] {
+        if env.flag(&[flag]) {
+            let m = Mod::num(stat, ModKind::Inc, own).with_flags(ModFlags::HIT).tag(withered(own_limit));
+            env.enemy.add_mod(sourced(m, "Withered"));
         }
     }
 }
 
-/// Apply Critical Weakness stacks from config or skill sources to `env.enemy`:
-/// - 0.5: +0.5% Critical Strike Chance per stack (max 20) as `SelfCritChance` (scaled by `% inc crit`).
-/// - 1.0: +1% Total Critical Hit Chance per stack (max 10) as `SelfTotalCritChance` (flat/unscaled).
+/// Apply Critical Weakness stacks from config or skill sources to `env.enemy`: +1% Total Critical
+/// Hit Chance per stack (max 10) as `SelfTotalCritChance` (flat, not scaled by increases).
 fn apply_critical_weakness(env: &mut Env<'_>) {
     if !env.mode_effective {
         return;
@@ -435,12 +428,32 @@ fn apply_critical_weakness(env: &mut Env<'_>) {
     if stacks <= 0.0 {
         return;
     }
-    let m = if env.rules.is_1_0() {
-        sourced(Mod::num("SelfTotalCritChance", ModKind::Base, stacks.min(10.0)), "Critical Weakness")
-    } else {
-        sourced(Mod::num("SelfCritChance", ModKind::Base, 0.5 * stacks.min(20.0)), "Critical Weakness")
-    };
-    env.enemy.add_mod(m);
+    env.enemy.add_mod(sourced(Mod::num("SelfTotalCritChance", ModKind::Base, stacks.min(10.0)), "Critical Weakness"));
+}
+
+/// Fully Broken Armour: the enemy takes 25% increased Physical Damage from Hits, extended to all
+/// damage or to further elements by the player's modifiers.
+fn fully_broken_armour(env: &mut Env<'_>) {
+    if !env.enemy.flag(&env.qe(), &["Condition:ArmourFullyBroken"]) {
+        return;
+    }
+    let effect = 25.0 * (1.0 + env.sum(ModKind::Inc, &["FullyBrokenArmourEffect"]) / 100.0);
+    let mut stats = vec!["DamageTaken"];
+    if !env.flag(&["FullyBrokenArmourIncreasesAllDamageFromHits"]) {
+        stats = vec!["PhysicalDamageTaken"];
+        for (flag, stat) in [
+            ("ArmourBreakColdDamageTaken", "ColdDamageTaken"),
+            ("ArmourBreakFireDamageTaken", "FireDamageTaken"),
+            ("ArmourBreakLightningDamageTaken", "LightningDamageTaken"),
+        ] {
+            if env.flag(&[flag]) {
+                stats.push(stat);
+            }
+        }
+    }
+    for stat in stats {
+        env.enemy.add_mod(sourced(Mod::num(stat, ModKind::Inc, effect).with_flags(ModFlags::HIT), "Fully Broken Armour"));
+    }
 }
 
 /// Non-wither body of [`misc_buffs`].
@@ -466,6 +479,17 @@ pub(crate) fn misc_buffs_non_wither(env: &mut Env<'_>) {
         let effect = libm::floor(30.0 * (1.0 + buff_inc / 100.0));
         env.new_mod(Mod::num("PhysicalDamageGainAsChaos", ModKind::Base, effect), "Chaotic Might");
     }
+    if env.flag(&["Mysticism"]) {
+        let effect = libm::floor(15.0 * (1.0 + (buff_inc + env.sum(ModKind::Inc, &["MysticismEffect"])) / 100.0));
+        env.new_mod(Mod::num("Damage", ModKind::More, effect).with_flags(ModFlags::SPELL), "Mysticism");
+        env.new_mod(Mod::flag("SpellCostESInsteadOfMana"), "Mysticism");
+    }
+    if env.flag(&["Bloodwell"]) {
+        let max = env.player.multipliers.get("ManaFlask2MaxCharges").copied().unwrap_or(0.0);
+        let charges = f64::min(env.override_num(&["BloodwellChargesConsumed"]).unwrap_or(max), max);
+        let per_charge = env.game.game_const("BloodwellMagnitudePerChargesMultiplier");
+        env.new_mod(Mod::num("DamageGainAsPhysical", ModKind::Base, libm::floor(charges * per_charge * (1.0 + buff_inc / 100.0))), "Bloodwell");
+    }
     if env.flag(&["Adrenaline"]) {
         let e = 1.0 + buff_inc / 100.0;
         env.new_mod(Mod::num("Damage", ModKind::Inc, libm::floor(100.0 * e)), "Adrenaline");
@@ -489,9 +513,9 @@ pub(crate) fn misc_buffs_non_wither(env: &mut Env<'_>) {
     }
     if env.flag(&["Condition:CanBeWithered"]) {
         let effect = 5.0 * (100.0 + env.sum(ModKind::Inc, &["WitherEffectOnSelf"])) / 100.0 * env.more(&["WitherEffectOnSelf"]);
-        let stat = if env.rules.is_1_0() { "DamageTakenOverTime" } else { "ChaosDamageTaken" };
-        env.new_mod(Mod::num(stat, ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
+        env.new_mod(Mod::num("DamageTakenOverTime", ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
     }
+    fully_broken_armour(env);
     apply_critical_weakness(env);
     if env.flag(&["Blind"]) && !env.flag(&["CannotBeBlinded"]) && !env.flag(&["IgnoreBlindHitChance"]) {
         let mut effect = 1.0 + env.sum(ModKind::Inc, &["BlindEffect", "BuffEffectOnSelf"]) / 100.0;
@@ -508,8 +532,8 @@ pub(crate) fn misc_buffs_non_wither(env: &mut Env<'_>) {
         let total = env.calc_mod(&["SelfChillEffect"]) + chill_self;
         let max = env.override_num(&["ChillMax"]).unwrap_or_else(|| env.game.game_const("ChillMaxEffect"));
         let effect = f64::min(f64::max(libm::floor(chill * total), 0.0), max);
-        let sign = if env.flag(&["SelfChillEffectIsReversed"]) { 1.0 } else { -1.0 };
-        env.new_mod(Mod::num("ActionSpeed", ModKind::Inc, effect * sign), "Chill");
+        let action_speed = if env.flag(&["SelfChillEffectIsReversed"]) { effect } else { -effect * env.calc_mod(&["SlowEffectOnSelf"]) };
+        env.new_mod(Mod::num("ActionSpeed", ModKind::Inc, action_speed), "Chill");
     }
     if env.flag(&["Freeze"]) {
         let effect = f64::max(libm::floor(70.0 * env.calc_mod(&["SelfChillEffect"])), 0.0);
@@ -525,82 +549,8 @@ pub(crate) fn misc_buffs_non_wither(env: &mut Env<'_>) {
 /// Combat misc buffs (`calcs.perform` stage 14: Onslaught, Unholy Might, Tailwind, Arcane Surge
 /// setup, Wither, etc.).
 pub fn misc_buffs(env: &mut Env<'_>) {
-    if !env.mode_combat {
-        return;
-    }
-    let buff_inc = env.sum(ModKind::Inc, &["BuffEffectOnSelf"]);
-    if env.flag(&["Onslaught"]) {
-        let onslaught_inc = env.sum(ModKind::Inc, &["OnslaughtEffect", "BuffEffectOnSelf"]) / 100.0;
-        let effect = libm::floor(10.0 * (1.0 + onslaught_inc));
-        env.new_mod(Mod::num("Speed", ModKind::Inc, 2.0 * effect).with_flags(ModFlags::ATTACK), "Onslaught");
-        env.new_mod(Mod::num("Speed", ModKind::Inc, 2.0 * effect).with_flags(ModFlags::CAST), "Onslaught");
-        env.new_mod(Mod::num("WarcrySpeed", ModKind::Inc, 2.0 * effect), "Onslaught");
-        env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, effect), "Onslaught");
-    }
-    if env.flag(&["UnholyMight"]) {
-        let effect = 1.0 + buff_inc / 100.0;
-        env.new_mod(Mod::num("Multiplier:UnholyMightMagnitude", ModKind::Base, 100.0), "Unholy Might");
-        env.new_mod(Mod::num("DamageGainAsChaos", ModKind::Base, 0.3 * effect).tag(mult("UnholyMightMagnitude", &[])), "Unholy Might");
-    }
-    if env.flag(&["ChaoticMight"]) {
-        let effect = libm::floor(30.0 * (1.0 + buff_inc / 100.0));
-        env.new_mod(Mod::num("PhysicalDamageGainAsChaos", ModKind::Base, effect), "Chaotic Might");
-    }
-    if env.flag(&["Adrenaline"]) {
-        let e = 1.0 + buff_inc / 100.0;
-        env.new_mod(Mod::num("Damage", ModKind::Inc, libm::floor(100.0 * e)), "Adrenaline");
-        env.new_mod(Mod::num("Speed", ModKind::Inc, libm::floor(25.0 * e)).with_flags(ModFlags::ATTACK), "Adrenaline");
-        env.new_mod(Mod::num("Speed", ModKind::Inc, libm::floor(25.0 * e)).with_flags(ModFlags::CAST), "Adrenaline");
-        env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, libm::floor(25.0 * e)), "Adrenaline");
-        env.new_mod(Mod::num("PhysicalDamageReduction", ModKind::Base, libm::floor(10.0 * e)), "Adrenaline");
-    }
-    if env.flag(&["HerEmbrace"]) {
-        env.player.set_condition("HerEmbrace", true);
-        env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, 20.0), "Her Embrace");
-    }
-    if env.flag(&["Elusive"]) {
-        let q = QueryConfig { source: Some("Skill"), ..env.q() };
-        let max_skill_inc = env.player.max_val(&q, &["ElusiveEffect"]).unwrap_or(0.0);
-        let inc = env.sum(ModKind::Inc, &["ElusiveEffect", "BuffEffectOnSelf"]) + max_skill_inc;
-        let effect = 1.0 + inc / 100.0;
-        env.player.set_condition("Elusive", true);
-        env.new_mod(Mod::num("AvoidAllDamageFromHitsChance", ModKind::Base, libm::floor(15.0 * effect)), "Elusive");
-        env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, libm::floor(30.0 * effect)), "Elusive");
-    }
     misc_buffs_wither(env);
-    if env.flag(&["Condition:CanBeWithered"]) {
-        let effect = 5.0 * (100.0 + env.sum(ModKind::Inc, &["WitherEffectOnSelf"])) / 100.0 * env.more(&["WitherEffectOnSelf"]);
-        let stat = if env.rules.is_1_0() { "DamageTakenOverTime" } else { "ChaosDamageTaken" };
-        env.new_mod(Mod::num(stat, ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
-    }
-    apply_critical_weakness(env);
-    if env.flag(&["Blind"]) && !env.flag(&["CannotBeBlinded"]) && !env.flag(&["IgnoreBlindHitChance"]) {
-        let mut effect = 1.0 + env.sum(ModKind::Inc, &["BlindEffect", "BuffEffectOnSelf"]) / 100.0;
-        if let Some(o) = env.override_num(&["BlindEffect"]) {
-            effect = f64::min(o / 100.0, effect);
-        }
-        let base = if env.flag(&["BlindEffectReversed"]) { 20.0 } else { -20.0 };
-        env.new_mod(Mod::num("Accuracy", ModKind::More, libm::floor(base * effect)), "Blind");
-        env.new_mod(Mod::num("Evasion", ModKind::More, libm::floor(base * effect)), "Blind");
-    }
-    if env.flag(&["Chill"]) {
-        let chill = env.override_num(&["ChillVal"]).unwrap_or(30.0);
-        let chill_self = if env.flag(&["Condition:ChilledSelf"]) { env.sum(ModKind::Inc, &["EnemyChillMagnitude"]) / 100.0 } else { 0.0 };
-        let total = env.calc_mod(&["SelfChillEffect"]) + chill_self;
-        let max = env.override_num(&["ChillMax"]).unwrap_or_else(|| env.game.game_const("ChillMaxEffect"));
-        let effect = f64::min(f64::max(libm::floor(chill * total), 0.0), max);
-        let sign = if env.flag(&["SelfChillEffectIsReversed"]) { 1.0 } else { -1.0 };
-        env.new_mod(Mod::num("ActionSpeed", ModKind::Inc, effect * sign), "Chill");
-    }
-    if env.flag(&["Freeze"]) {
-        let effect = f64::max(libm::floor(70.0 * env.calc_mod(&["SelfChillEffect"])), 0.0);
-        env.new_mod(Mod::num("ActionSpeed", ModKind::Inc, -effect), "Freeze");
-    }
-    rage(env);
-    if env.flag(&["HasMaddeningPresence"]) {
-        env.new_mod(Mod::num("ActionSpeed", ModKind::Inc, -10.0), "Maddening Presence");
-        env.new_mod(Mod::num("Damage", ModKind::Inc, -10.0), "Maddening Presence");
-    }
+    misc_buffs_non_wither(env);
 }
 
 /// `value.mod` of a wrapper LIST payload plus its other named fields. Lua reads `value.mod`

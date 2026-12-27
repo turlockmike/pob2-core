@@ -465,8 +465,10 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
 
     // Guard.
     let mut shared_guard_rate = f64::min(env.sum(ModKind::Base, &["GuardAbsorbRate"]), 100.0);
+    // Guard is capped at twice maximum Life (or maximum Energy Shield).
+    let guard_cap = 2.0 * o(env, if env.flag(&["GuardMaximumBasedOnEnergyShield"]) { "EnergyShield" } else { "Life" });
     let mut shared_guard_absorb = if shared_guard_rate > 0.0 {
-        env.val("GuardAbsorbLimit")
+        f64::min(env.max(&["GuardAbsorbLimit"]).unwrap_or(0.0), guard_cap)
     } else {
         0.0
     };
@@ -480,20 +482,14 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
         env.out("GuardOnBlockDuration", dur);
         let rb_guard = if block_chance > 0.0 {
             let blocked_dmg = o(env, "totalEnemyDamage").max(o(env, "totalEnemyDamageIn"));
-            let guard_cap = if env.flag(&["GuardMaxFromEnergyShield"]) {
-                o(env, "EnergyShield")
-            } else {
-                o(env, "Life")
-            }
-            .max(0.0);
             let dur_factor = (dur / 4.0).clamp(0.25, 2.0);
-            f64::min(blocked_dmg * (guard_on_block_pct / 100.0) * block_chance * dur_factor, guard_cap)
+            blocked_dmg * (guard_on_block_pct / 100.0) * block_chance * dur_factor
         } else {
             0.0
         };
         env.out("RighteousBastionGuard", rb_guard);
         if rb_guard > 0.0 {
-            shared_guard_absorb += rb_guard;
+            shared_guard_absorb = f64::min(shared_guard_absorb + rb_guard, guard_cap);
             shared_guard_rate = f64::max(shared_guard_rate, 100.0);
             res.any_guard = true;
         }

@@ -164,6 +164,11 @@ pub struct GameData {
     pub game_version: String,
     pub character: BTreeMap<String, f64>,
     pub game: BTreeMap<String, f64>,
+    /// `data.inevitableCritDamageBonusPerReroll`: change (%) to the Critical Damage Bonus of an
+    /// inevitable critical hit per failed roll.
+    pub inevitable_crit_bonus_per_reroll: f64,
+    /// Wildwood Empowerment bonus lines by lower-case charm base or unique charm name.
+    pub charm_empowerments: BTreeMap<String, Vec<String>>,
     /// `data.misc` magic numbers (`MaxResistCap`, `BlockChanceCap`, …).
     pub misc: BTreeMap<String, f64>,
     pub weapon_types: BTreeMap<String, WeaponTypeInfo>,
@@ -521,6 +526,8 @@ impl GameData {
             game_version: pack.header().game_version.clone(),
             character: jmap(misc_data.get("characterConstants")),
             game: jmap(misc_data.get("gameConstants")),
+            inevitable_crit_bonus_per_reroll: misc_data.get("inevitableCritDamageBonusPerReroll").and_then(J::as_f64).unwrap_or(0.0),
+            charm_empowerments: misc_data.get("charmEmpowerments").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
             misc: jmap(data_lua.get("misc")),
             init_db_cache: Default::default(),
             weapon_types,

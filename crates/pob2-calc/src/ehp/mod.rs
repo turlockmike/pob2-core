@@ -21,6 +21,7 @@ mod recovery;
 mod tests;
 
 pub use mitigation::{armour_reduction, armour_reduction_f, enemy_damage_placeholder};
+pub(crate) use mitigation::threshold_from_energy_shield;
 pub use pools::{life_hit_pool_with_loss_prevention, reduce_pools_by_damage, Ally, PoolCtx, Pools};
 pub use recovery::{number_of_hits_to_die, DamageIn, GainWhenHit, HitsTracking};
 

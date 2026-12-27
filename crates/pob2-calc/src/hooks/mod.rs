@@ -20,13 +20,17 @@ use crate::offence::Off;
 /// A ported hook: `grantedEffect[kind](activeSkill, output)` over the offence state.
 pub type HookFn = for<'r, 'a> fn(&mut Off<'r, 'a>);
 
-/// Pack hook id → native implementation (16/16 `preDamageFunc` hooks natively ported).
+/// Pack hook id → native implementation (all `preDamageFunc` hooks of the pack).
 const NATIVE_HOOKS: &[(&str, HookFn)] = &[
     ("skills:skills.BonestormPlayer.preDamageFunc", bonestorm_pre_damage),
-    (crate::infernal_legion::PRE_DAMAGE_HOOK, crate::infernal_legion::pre_damage),
     (DARK_CONSEQUENCES_HOOK, dark_consequences_pre_damage),
     ("skills:skills.DetonatingArrowPlayer.preDamageFunc", detonating_arrow_pre_damage),
     ("skills:skills.EnemyExplode.preDamageFunc", enemy_explode_pre_damage),
+    ("skills:skills.ArcticCyclonePlayer.preDamageFunc", cyclone_pre_damage),
+    ("skills:skills.CyclonePlayer.preDamageFunc", cyclone_pre_damage),
+    ("skills:skills.EvisceratePlayer.preDamageFunc", eviscerate_pre_damage),
+    ("skills:skills.InfernalStepPlayer.preDamageFunc", infernal_step_pre_damage),
+    ("skills:skills.PerforatePlayer.preDamageFunc", perforate_pre_damage),
     ("skills:skills.FlameblastPlayer.preDamageFunc", flameblast_pre_damage),
     ("skills:skills.FlickerStrikePlayer.preDamageFunc", flicker_strike_pre_damage),
     ("skills:skills.GatheringStormPlayer.preDamageFunc", channel_percent_of_attack_time_pre_damage),

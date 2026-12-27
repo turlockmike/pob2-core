@@ -474,7 +474,7 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "maim on critical hit" => vec![b("MaimOnCritChance", 100.0)],
         "mana recovery other than regeneration cannot recover mana" => vec![f("OnlyRegenRecoversMana")],
         "maximum {num} fragile regrowth" => vec![b("FragileRegrowthMax", a)],
-        "maximum amount of guard is based on maximum energy shield instead" => vec![f("GuardMaxFromEnergyShield")],
+        "maximum amount of guard is based on maximum energy shield instead" => vec![f("GuardMaximumBasedOnEnergyShield")],
         "minions revive {num}% faster" => vec![inc("MinionReviveSpeed", a)],
         "minions cannot die while affected by a life flask" => vec![f("MinionsCannotDieDuringLifeFlask")],
         "moving while bleeding doesn't cause you to take extra damage" => vec![f("Condition:NoExtraBleedDamageWhileMoving")],
@@ -787,7 +787,7 @@ fn rules_base(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "{num}% increased slowing potency of debuffs on you if you've used a charm recently" => vec![c(inc("SlowPotencyOnSelf", a), "UsedCharmRecently")],
         "{num}% to gain archon of undeath when you create an offering" => vec![b("ArchonOfUndeathOnOfferingChance", a)],
         // PoE2 1.0.0 item / unique / jewel / shield / trap affixes
-        "you cannot deal damage over time" | "cannot deal damage over time" => vec![f("CannotDealDamageOverTime")],
+        "you cannot deal damage over time" | "cannot deal damage over time" => vec![f("DealNoDamageOverTime")],
         "hits inflict critical weakness" | "inflict critical weakness on hit" => vec![f("ApplyCriticalWeakness")],
         "{num}% to total critical hit chance" => vec![b("TotalCritChance", a)],
         "{num}% of armour applies to elemental damage from hits" => vec![b("ArmourAppliesToElementalDamageTaken", a)],
@@ -1500,7 +1500,7 @@ mod tests {
 
     #[test]
     fn poe2_1_0_item_rules_parse_cleanly() {
-        assert_eq!(p("You cannot deal Damage Over Time").unwrap()[0].name, "CannotDealDamageOverTime");
+        assert_eq!(p("You cannot deal Damage Over Time").unwrap()[0].name, "DealNoDamageOverTime");
         let tc = p("+5% to Total Critical Hit Chance").unwrap();
         assert_eq!((tc[0].name.as_str(), tc[0].number()), ("TotalCritChance", Some(5.0)));
         assert_eq!(p("30% increased Trap Damage").unwrap()[0].keyword_flags, KeywordFlags::TRAP);

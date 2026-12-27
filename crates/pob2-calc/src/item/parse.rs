@@ -256,6 +256,13 @@ pub fn parse_item(game: &GameData, parser: &ModParser, item: &Item, character_le
         limit: item.limit,
         class_restriction: item.class_restriction.clone(),
         lines,
+        modifier_tags: item
+            .mods
+            .iter()
+            .filter(|m| !matches!(m.section, ModSection::Enchant | ModSection::Rune))
+            .flat_map(|m| m.prefixes.iter().filter_map(|p| p.strip_prefix("tags:")))
+            .flat_map(|t| t.split(',').map(|t| t.trim().to_string()))
+            .collect(),
         base_list,
         bonded,
         socketed_idols_use_bonded,

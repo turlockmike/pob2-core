@@ -17,7 +17,7 @@ const AILMENT_ROLLUP: [(&str, &str, &str, &str, &str, &str); 3] = [
 pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
     let env = off.env;
     let scfg = off.skill_cfg();
-    let cannot_dot = off.flag_q(&scfg, &["CannotDealDamageOverTime"]) || off.flag_nil(&["CannotDealDamageOverTime"]);
+    let cannot_dot = off.flag_q(&scfg, &["DealNoDamageOverTime"]);
     let mut dot_flags = ModFlags::DOT | scfg.flags;
     let dot_kw = KeywordFlags(scfg.keyword_flags.0 & !KeywordFlags::HIT.0);
     for (flag, key) in [(ModFlags::AREA, "dotIsArea"), (ModFlags::PROJECTILE, "dotIsProjectile"), (ModFlags::SPELL, "dotIsSpell"), (ModFlags::ATTACK, "dotIsAttack"), (ModFlags::HIT, "dotIsHit")] {
@@ -113,12 +113,6 @@ pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
     }
     if !off.skip_display {
         cost_per_second(off, &scfg);
-    }
-    // `pseudoHitAilment`: the notional hit only seeds its ailment (already derived above).
-    if off.skill.skill_data_str.contains_key("pseudoHitAilment") {
-        for k in ["AverageDamage", "AverageHit", "TotalDPS"] {
-            off.o[0].set(k, 0.0);
-        }
     }
     // Combined DPS.
     let show_avg = off.sd_true("showAverage");

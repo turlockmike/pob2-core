@@ -11,7 +11,7 @@ use super::groups::{Draft, EnvFacts};
 use super::stat_map::{merge_instance_mods, payload_key, payload_num, payload_str, reservation_with_pools, skill_costs, skill_layer, smod, upper_first, Reservation};
 use super::supports::{gem_property, support_passes, GemProperty, IneligibleReason, SupportInstance, SupportTarget};
 use super::weapon_sets::weapon_flags;
-use super::{ActiveSkill, SkillCfg, SkillContext, SkillOptions};
+use super::{ActiveSkill, FAKE_HIT_AILMENT, SkillCfg, SkillContext, SkillOptions};
 use crate::gem::{build_instance_stats, validate_gem_level, GrantedEffect, InstanceInput, LevelRow, StatTable};
 use crate::stat_keys::with_concat;
 use crate::CAP06;
@@ -93,6 +93,11 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     if has(&eff.skill_types, "Attack") || has(&eff.skill_types, "Damage") || has(&eff.skill_types, "Projectile") || (has(&eff.skill_types, "Spell") && has_base_spell_hit) {
         flags.insert("hit".into());
     }
+    if flags.remove("noHit") {
+        flags.remove("hit");
+    }
+    // A `fakeHit` base flag marks burning ground and other ignite-only parts.
+    let mut fake_hit_ailment = flags.contains("fakeHit").then(|| "Ignite".to_string());
 
     // Eligibility passes (§6.3) over the group's support list (single catalog lookup per support).
     let mut sup_effects: Vec<(&GrantedEffect, bool)> = Vec::with_capacity(d.supports.len());
@@ -152,6 +157,12 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         }
     }
     let (mut w1f, mut w2f) = (ModFlags::NONE, ModFlags::NONE);
+    const REPLACES_UNARMED: &str = "replace_main_hand_unarmed_attack_stats_with_nothing_type";
+    let own_attack_time = stat_set.filter(|s| s.stats.iter().any(|x| x == REPLACES_UNARMED) || s.constant_stats.iter().any(|(k, _)| k == REPLACES_UNARMED)).map(|s| {
+        let input = InstanceInput { level: d.level.max(0) as u32, quality: d.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality };
+        build_instance_stats(cat, eff, s, input).get("main_hand_base_weapon_attack_duration_ms")
+    });
+    let mut replaced_attack_time = None;
     let attack = flags.contains("attack") || flags.contains("dotFromAttack");
     let (mut f1, info1) = weapon_flags(cat, cx.game, env.weapon1.as_deref(), &tables);
     // "Minion skills seem to ignore weapon types": the `None` weapon's flags and info.
@@ -164,7 +175,13 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     match f1 {
         Some(f) => {
             if attack {
-                w1f = if flags.contains("unarmed") { ModFlags::UNARMED } else { f };
+                // Concoctions need an empty main hand but bring their own damage and attack time.
+                if let (true, Some(time)) = (f == ModFlags::UNARMED, own_attack_time.flatten().filter(|t| *t > 0.0)) {
+                    flags.insert("replaceUnarmed".into());
+                    replaced_attack_time = Some(time);
+                } else {
+                    w1f = if flags.contains("unarmed") { ModFlags::UNARMED } else { f };
+                }
                 flags.insert("weapon1Attack".into());
                 let melee_weapon = w1_type.and_then(|t| cx.game.weapon_types.get(t)).is_some_and(|i| i.melee);
                 if melee_weapon && flags.contains("melee") {
@@ -186,7 +203,7 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
             Some(f) => {
                 if has(&skill_types, "DualWieldRequiresDifferentTypes") && env.weapon1 == env.weapon2 {
                     disabled.get_or_insert_with(|| "Weapon Types Need to be Different".into());
-                } else if attack {
+                } else if attack && !flags.contains("replaceUnarmed") {
                     w2f = if flags.contains("unarmed") { ModFlags::UNARMED } else { f };
                     flags.insert("weapon2Attack".into());
                 }
@@ -205,7 +222,7 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     // Stat-map skill flags (`statMap[stat].skillFlag` with a non-zero value).
     // Only build the preview stat table when at least one stat of this set/effect maps to a skillFlag.
     if let Some(set) = stat_set {
-        let has_skill_flag = |s: &String| cat.global_stat_map.get(s).is_some_and(|m| m.skill_flag.is_some());
+        let has_skill_flag = |s: &String| cat.global_stat_map.get(s).is_some_and(|m| m.skill_flag.is_some() || m.fake_hit_ailment.is_some());
         let may_have_flag = set.stats.iter().any(has_skill_flag)
             || set.constant_stats.iter().any(|(s, _)| has_skill_flag(s))
             || (d.quality > 0.0 && eff.quality_stats.iter().any(|(s, _)| has_skill_flag(s)))
@@ -214,8 +231,13 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
             let inp0 = InstanceInput { level: d.level.max(0) as u32, quality: d.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality };
             for (stat, v) in &build_instance_stats(cat, eff, set, inp0).entries {
                 if *v != 0.0 {
-                    if let Some(f) = cat.global_stat_map.get(stat).and_then(|m| m.skill_flag.clone()) {
-                        flags.insert(f);
+                    let Some(m) = cat.global_stat_map.get(stat) else { continue };
+                    if let Some(f) = &m.skill_flag {
+                        flags.insert(f.clone());
+                    }
+                    if let Some(a) = &m.fake_hit_ailment {
+                        flags.insert("fakeHit".into());
+                        fake_hit_ailment = Some(a.clone());
                     }
                 }
             }
@@ -283,6 +305,10 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         kf |= KeywordFlags::MINE;
     } else if !has(&skill_types, "Triggered") {
         flags.insert("selfCast".into());
+    }
+    // Skills that throw a Trap, and the skills those Traps trigger, are Trap skills.
+    if has(&skill_types, "ThrowsTrap") || has(&skill_types, "TriggeredByTrap") {
+        kf |= KeywordFlags::TRAP;
     }
     if has(&skill_types, "Attack") {
         kf |= KeywordFlags::ATTACK;
@@ -482,7 +508,7 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     if let Some(r) = &row {
         let src = format!("Skill:{}", eff.id);
         skill_data.extend(r.get("critChance").map(|v| ("CritChance".to_string(), v)));
-        for key in ["attackTime", "attackSpeedMultiplier", "cooldown", "storedUses", "soulPreventionDuration"] {
+        for key in ["attackTime", "attackSpeedMultiplier", "additionalAttackTime", "cooldown", "storedUses", "soulPreventionDuration"] {
             if let Some(v) = r.get(key) {
                 skill_data.insert(key.to_string(), v);
             }
@@ -500,6 +526,9 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         }
         level_row = Some(r.clone());
     }
+    if let Some(t) = replaced_attack_time {
+        skill_data.insert("attackTime".into(), t);
+    }
 
     if disabled.is_none() {
         // ExtraSkillMod.
@@ -508,6 +537,11 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         db.add_list(extra_mods);
         // Stages (`Multiplier:<Name>MaxStages`).
         let key: String = eff.name.split_whitespace().collect();
+        let per_projectile = cfg.with(|q| db.sum(ModKind::Base, q, &["MaxStagesPerAdditionalProjectile"]));
+        if per_projectile != 0.0 {
+            let additional = cfg.with(|q| db.sum(ModKind::Base, q, &["ProjectileCount"]) * db.more(q, &["ProjectileCount"])) - 1.0;
+            with_concat(&["Multiplier:", &key, "MaxStages"], |k| db.add_mod(smod(k, ModKind::Base, libm::floor(additional * per_projectile), "Additional Projectiles")));
+        }
         let limit = with_concat(&["Multiplier:", &key, "MaxStages"], |k| cfg.with(|q| db.sum(ModKind::Base, q, &[k])));
         if limit > 0.0 {
             flags.insert("multiStage".into());
@@ -594,6 +628,9 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         skill_data.entry("reservesInAllWeaponSets".into()).or_insert(1.0);
     }
 
+    if let Some(a) = fake_hit_ailment {
+        skill_data_str.insert(FAKE_HIT_AILMENT.into(), a);
+    }
     let using_set = d.using_set;
     let mut skill = ActiveSkill {
         group: d.group,

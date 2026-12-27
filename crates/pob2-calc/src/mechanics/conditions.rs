@@ -18,7 +18,7 @@
 //! None of these vars occur in PoB2's own mod data, so PoB2-parsed builds are unaffected
 //! (divergence `beyond_pob.poe2_condition_wiring` covers lines only the extensions parse).
 
-use pob2_mods::{Mod, ModFlags, ModKind, Tag, TagKind};
+use pob2_mods::{Mod, ModKind, Tag, TagKind};
 
 use crate::config::ConfigContext;
 use crate::constants::RulesVersion;
@@ -147,9 +147,6 @@ pub fn armour_break_mods_for(config: &ConfigContext, rules: RulesVersion) -> Vec
     if count < 1.0 {
         enemy.push(Mod::flag("Condition:ArmourFullyBroken").tag(eff()));
         enemy.push(Mod::num("Armour", ModKind::Override, 0.0).tag(Tag::condition("ArmourFullyBroken")).tag(below_zero(true)));
-        if rules.is_1_0() {
-            enemy.push(Mod::num("PhysicalDamageTaken", ModKind::Inc, 25.0).with_flags(ModFlags::HIT).tag(Tag::condition("ArmourFullyBroken")));
-        }
     }
     if count > 0.0 {
         enemy.push(Mod::flag("Condition:ArmourBroken").tag(eff()));

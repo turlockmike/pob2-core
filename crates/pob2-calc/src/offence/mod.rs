@@ -495,7 +495,9 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
                 continue;
             }
             let mut source = weapon_source(env, slot, class_id).unwrap_or_default();
-            if off.flag("unarmed") {
+            if idx == 1 && off.flag("replaceUnarmed") {
+                source = BTreeMap::from([("AttackRate".into(), 1000.0 / off.sd("attackTime").unwrap_or(f64::NAN))]);
+            } else if off.flag("unarmed") {
                 let u = env.game.combat.unarmed.get(&class_id.unwrap_or(0).to_string()).copied().unwrap_or_default();
                 source = BTreeMap::from([("AttackRate".into(), u.attack_rate), ("CritChance".into(), u.crit_chance), ("PhysicalMin".into(), u.physical_min), ("PhysicalMax".into(), u.physical_max)]);
             }

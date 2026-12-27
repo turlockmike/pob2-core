@@ -94,19 +94,25 @@ impl Off<'_, '_> {
     }
 }
 
+/// `allowsAilment`: a skill that never hits (`fakeHit`) inflicts only its one declared ailment.
+fn allows_ailment(off: &Off<'_, '_>, ailment: &str) -> bool {
+    !off.flag("fakeHit") || off.skill.skill_data_str.get(crate::skills::FAKE_HIT_AILMENT).is_some_and(|a| a == ailment)
+}
+
 /// `canDoAilment(ailmentType, damageType, defaultDamageTypes)` using a pre-bound [`QueryConfig`].
 fn can_do_q(off: &Off<'_, '_>, q: &QueryConfig<'_>, ailment: &str, ti: usize, defaults: &[String]) -> bool {
     let t = DMG_TYPES[ti];
     if !off.can_deal[ti] {
         return false;
     }
-    // A pseudo-hit (Infernal Legion) inflicts only the ailment it represents.
-    if off.skill.skill_data_str.get("pseudoHitAilment").is_some_and(|a| a != ailment) {
+    if !allows_ailment(off, ailment) {
         return false;
     }
     let sdb = &off.skill.skill_mod_db;
     let assoc = off.env.game.combat.non_damaging.get(ailment).is_some_and(|a| a.associated_type == t);
-    if defaults.iter().any(|d| d == t) || assoc {
+    // Unbound: every damage type contributes to the elemental ailments.
+    let unbound = matches!(ailment, "Shock" | "Ignite" | "Chill" | "Freeze") && sdb.flag(q, &["AllDamageContributesToElementalAilments"]);
+    if unbound || defaults.iter().any(|d| d == t) || assoc {
         return !(with_concat(&[t, "Cannot", ailment], |k| sdb.flag(q, &[k]))
             || with_concat(&["Cannot", ailment], |k| sdb.flag(q, &[k])));
     }
@@ -137,8 +143,9 @@ fn average_source(off: &Off<'_, '_>, pc: &PassCtx, ailment: &str, defaults: &[St
 }
 
 /// `calcMinMaxUnmitigatedAilmentSourceDamage`: stored hit / crit min and max per type scaled by
-/// `More(<Type><Ailment>Buildup)`.
-fn minmax_source(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, defaults: &[String]) -> (f64, f64, f64, f64) {
+/// `More(<Type><Ailment>Buildup)`, and by the enemy mitigation of the type when
+/// `after_mitigation` (Shock).
+fn minmax_source(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, defaults: &[String], after_mitigation: bool) -> (f64, f64, f64, f64) {
     let mut mins = [None; 5];
     let (hmin, hmax, cmin, cmax) = {
         crate::offence::bind_q!(q = &pc.cfg, Off::actors(off.env));
@@ -150,7 +157,8 @@ fn minmax_source(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, defaults: &
                 continue;
             }
             let ov = with_concat(&[ailment, t, "HitDamage"], |k| sdb.override_val(&q, &[k]).and_then(|v| v.as_f64()));
-            let more = with_concat(&[t, ailment, "Buildup"], |k| sdb.more(&q, &[k]));
+            let eff = if after_mitigation { off.o[pc.p].get(crate::stat_keys::DMG_EFF_MULT[ti]).unwrap_or(1.0) } else { 1.0 };
+            let more = with_concat(&[t, ailment, "Buildup"], |k| sdb.more(&q, &[k])) * eff;
             let amin = ov.unwrap_or_else(|| off.o[pc.p].num(DMG_STORED_HIT_MIN[ti]));
             let amax = ov.unwrap_or_else(|| off.o[pc.p].num(DMG_STORED_HIT_MAX[ti]));
             hmin += amin * more;
@@ -274,7 +282,7 @@ fn ailment_eff_mult(off: &Off<'_, '_>, dot_cfg: &OCfg, dtype: &str, elemental_ta
 
 /// `calcDamagingAilmentOutputs(ailment, ailmentDamageType, defaultDamageTypes)`.
 fn damaging_ailment(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &str, defaults: &[String]) {
-    if off.flag_q(&pc.cfg, &["CannotDealDamageOverTime"]) || off.flag_nil(&["CannotDealDamageOverTime"]) {
+    if off.flag_q(&off.skill.cfg, &["DealNoDamageOverTime"]) {
         return;
     }
     let ti = DMG_TYPES.iter().position(|t| *t == dtype).unwrap_or(0);
@@ -296,8 +304,18 @@ fn damaging_ailment(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &
     let cc = off.o[p].num("CritChance");
     with_concat(&[ailment, "ChancePerHit"], |k| off.o[0].set_str(k, on_hit * (1.0 - cc / 100.0) + on_crit * cc / 100.0));
 
+    // A poison cloud and a poison that stacks without limit are tracked apart from the poisons of
+    // hits, so the configured stack count never applies to them.
+    let gas_cloud = ailment == "Poison" && off.flag("gasCloudPoison");
+    let necrotic = ailment == "Poison" && !gas_cloud && off.flag("necroticPoison");
     let mut max_stacks = 1.0;
-    if with_concat(&[ailment, "CanStack"], |k| off.flag_q(&scfg, &[k])) {
+    if gas_cloud {
+        off.o[0].set("GasCloudPoison", 1.0);
+    } else if necrotic {
+        off.o[0].set("NecroticPoison", 1.0);
+        off.flags.insert("poisonCanStack".into());
+        max_stacks = f64::INFINITY;
+    } else if with_concat(&[ailment, "CanStack"], |k| off.flag_q(&scfg, &[k])) {
         off.flags.insert(format!("{lower}CanStack"));
         max_stacks = with_concat(&[ailment, "Stacks"], |n| {
             off.override_q(&cfg, &[n]).unwrap_or_else(|| (max_stacks + off.sum(ModKind::Base, &cfg, &[n])) * off.more(&cfg, &[n]))
@@ -339,8 +357,10 @@ fn damaging_ailment(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &
     // Stacks.
     let chance = on_hit / 100.0 * (1.0 - cc / 100.0) + on_crit / 100.0 * cc / 100.0;
     let mut stacks = off.o[p].num("HitChance") / 100.0 * chance * off.o[p].num("DpsMultiplier");
-    let config_stacks = with_concat(&["Multiplier:", ailment, "Stacks"], |k| off.esum(ModKind::Base, None, &[k]));
-    if !off.sd_true("triggeredOnDeath") {
+    let config_stacks = if gas_cloud || necrotic { 0.0 } else { with_concat(&["Multiplier:", ailment, "Stacks"], |k| off.esum(ModKind::Base, None, &[k])) };
+    if gas_cloud {
+        stacks = 1.0;
+    } else if !off.sd_true("triggeredOnDeath") {
         let g_speed = off.o[0].get("HitSpeed").or(off.o[0].get("Speed")).unwrap_or(0.0);
         if let Some(cd) = off.o[p].get("Cooldown") {
             let t = off.o[p].get("HitTime").or(off.o[p].get("Time")).unwrap_or(0.0);
@@ -348,24 +368,25 @@ fn damaging_ailment(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &
         } else if g_speed > 0.0 {
             stacks = stacks * duration * g_speed;
         }
-        let totems = off.poverride("TotemsSummoned").unwrap_or_else(|| off.sum(ModKind::Base, &scfg, &["ActiveTotemLimit", "ActiveBallistaLimit"]));
+        let totems = off.poverride("TotemsSummoned").unwrap_or_else(|| off.sum(ModKind::Base, &scfg, &["ActiveTotemLimit", "ActiveBallistaLimit"]) * off.calc_mod(&scfg, &["ActiveTotemLimit"]));
         if off.flag("totem") {
             stacks *= totems;
         }
         if config_stacks > 0.0 {
             stacks = config_stacks;
         }
-        if stacks <= 1.0 {
-            with_concat(&["Condition:Single", ailment], |k| off.new_mod(pob2_mods::Mod::flag(k), &lower));
-        }
     }
+    if stacks <= 1.0 && !off.sd_true("triggeredOnDeath") {
+        with_concat(&["Condition:Single", ailment], |k| off.new_mod(pob2_mods::Mod::flag(k), &lower));
+    }
+    with_concat(&[ailment, "Stacks"], |k| off.o[0].set_str(k, stacks));
     let potential = stacks / max_stacks;
     with_concat(&[ailment, "StackPotential"], |k| off.o[0].set_str(k, potential));
     with_concat(&[ailment, "StackPotentialPercent"], |k| off.o[0].set_str(k, potential * 100.0));
     let roll = roll_average(stacks, max_stacks);
     with_concat(&[ailment, "RollAverage"], |k| off.o[0].set_str(k, roll));
 
-    let (hmin, hmax, cmin, cmax) = minmax_source(off, pc, ailment, defaults);
+    let (hmin, hmax, cmin, cmax) = minmax_source(off, pc, ailment, defaults, false);
     let hit_avg = hmin + (hmax - hmin) * roll / 100.0;
     let crit_avg = cmin + (cmax - cmin) * roll / 100.0;
     let ailment_crit = 100.0 * (1.0 - libm::pow(1.0 - cc / 100.0, f64::max(potential, 1.0)));
@@ -444,14 +465,14 @@ pub fn ailments(off: &mut Off<'_, '_>) {
         pass_ailments(off, &pc);
     }
     if off.is_attack {
-        const DAMAGING_COMBINE: [(&str, &str, &str, &str, &str, &str); 3] = [
-            ("BleedChance", "BleedDPS", "bleedCanStack", "BleedDamage", "TotalBleedDPS", "BleedStacksMax"),
-            ("PoisonChance", "PoisonDPS", "poisonCanStack", "PoisonDamage", "TotalPoisonDPS", "PoisonStacksMax"),
-            ("IgniteChance", "IgniteDPS", "igniteCanStack", "IgniteDamage", "TotalIgniteDPS", "IgniteStacksMax"),
+        const DAMAGING_COMBINE: [(&str, &str, &str, &str, &str, &str, &str); 3] = [
+            ("BleedChance", "BleedDPS", "BleedStacks", "bleedCanStack", "BleedDamage", "TotalBleedDPS", "BleedStacksMax"),
+            ("PoisonChance", "PoisonDPS", "PoisonStacks", "poisonCanStack", "PoisonDamage", "TotalPoisonDPS", "PoisonStacksMax"),
+            ("IgniteChance", "IgniteDPS", "IgniteStacks", "igniteCanStack", "IgniteDamage", "TotalIgniteDPS", "IgniteStacksMax"),
         ];
-        for (ck, dps, stack_flag, dmg, total_dps, stacks_max) in DAMAGING_COMBINE {
+        for (ck, dps, stacks, stack_flag, dmg, total_dps, stacks_max) in DAMAGING_COMBINE {
             off.combine(ck, "AVERAGE", None);
-            off.combine(dps, "CHANCE_AILMENT", Some(ck));
+            off.combine(dps, "CHANCE_AILMENT", Some(stacks));
             if off.flag(stack_flag) {
                 off.combine(dmg, "CHANCE", Some(ck));
                 off.combine(total_dps, "DPS", None);
@@ -535,7 +556,7 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
     };
     let eq_nil = QueryConfig { actors: Off::enemy_actors(off.env), ..QueryConfig::new() };
     for fa in FLAT_AILMENTS {
-        if !hit || off.flag_q(&cfg, &[fa.cannot]) {
+        if !hit || !allows_ailment(off, fa.name) || off.flag_q(&cfg, &[fa.cannot]) {
             off.o[p].set(fa.on_hit, 0.0);
             off.o[p].set(fa.on_crit, 0.0);
             off.flags.remove(fa.inflict);
@@ -623,7 +644,7 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
             let inc = off.sum(ModKind::Inc, &cfg, inc_names);
             let more = off.more(&cfg, &inc_pair) * off.ecalc_mod(None, ps.en_names);
             let buildup = off.gc(ps.dmg_scale) / enemy_poise * (1.0 + inc / 100.0) * more * 100.0;
-            let v = if hit && !off.flag_q(&cfg, &[ps.cannot]) { poise_avg * buildup } else { 0.0 };
+            let v = if hit && !off.flag("fakeHit") && !off.flag_q(&cfg, &[ps.cannot]) { poise_avg * buildup } else { 0.0 };
             off.o[0].set(ps.out_avg, v);
         }
     }
@@ -646,7 +667,7 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
     let ta_slice = if off.skip_display { &THRESHOLD_AILMENTS[..1] } else { &THRESHOLD_AILMENTS[..] };
     for ta in ta_slice {
         let defaults = scales_from(off, ta.name);
-        let (hmin, hmax, cmin, cmax) = minmax_source(off, pc, ta.name, defaults);
+        let (hmin, hmax, cmin, cmax) = minmax_source(off, pc, ta.name, defaults, ta.name == "Shock");
         let hit_avg = hmin + (hmax - hmin) / 2.0;
         let crit_avg = cmin + (cmax - cmin) / 2.0;
         let en_pair = [ta.en, "AilmentChance"];
@@ -667,7 +688,17 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
             };
             (hit_c, crit_c, sdb.flag(&q, &[ta.cannot]), sdb.flag(&q, &["NeverCrit"]))
         };
-        if hit && !cannot {
+        // Flammability: the other hits within its base duration add to an Ignite's chance.
+        let (hit_chance, crit_chance) = if ta.name == "Ignite" {
+            let cc = off.o[p].num("CritChance") / 100.0;
+            let hit_rate = off.o[p].num("HitChance") / 100.0 * off.o[0].get("HitSpeed").or(off.o[0].get("Speed")).unwrap_or(0.0) * off.o[p].num("DpsMultiplier");
+            let average = hit_chance * (1.0 - cc) + crit_chance * cc;
+            let other = average * f64::max(hit_rate * off.gc("BaseFlammabilityDuration") - 1.0, 0.0);
+            (hit_chance + other, crit_chance + other)
+        } else {
+            (hit_chance, crit_chance)
+        };
+        if hit && !cannot && allows_ailment(off, ta.name) {
             off.o[p].set(ta.on_hit, f64::min(100.0, hit_chance));
             off.o[p].set(ta.on_crit, f64::min(100.0, crit_chance));
         } else {
@@ -731,17 +762,10 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
         let max = off.override_nil(&["ChillMax"]).unwrap_or(data.max);
         off.o[p].set("ChillSourceEffect", f64::min(max, libm::floor(data.default.unwrap_or(0.0) * effect_mod)));
     }
-    if off.o[p].num("FreezeChanceOnHit") + off.o[p].num("FreezeChanceOnCrit") > 0.0 {
-        let cc = off.o[p].num("CritChance");
-        let (h, c) = average_source(off, pc, "Freeze", scales_from(off, "Freeze"));
-        let base = calc_ailment_damage(off, pc, "Freeze", cc, h, c) * off.more(&cfg, &["FreezeAsThoughDealing"]);
-        if base > 0.0 {
-            off.flags.insert("freeze".into());
-            let v = 1.0 + off.sum(ModKind::Inc, &cfg, &["EnemyFreezeDuration", "EnemyAilmentDuration", "EnemyElementalAilmentDuration"]) / 100.0
-                + off.esum(ModKind::Inc, None, &["SelfFreezeDuration", "SelfElementalAilmentDuration", "SelfAilmentDuration", "HoarfrostFreezeDuration"]) / 100.0;
-            off.o[p].set("FreezeDurationMod", v);
-        }
-    }
+    let freeze_duration = 1.0
+        + off.sum(ModKind::Inc, &cfg, &["EnemyFreezeDuration", "EnemyAilmentDuration", "EnemyElementalAilmentDuration"]) / 100.0
+        + off.esum(ModKind::Inc, None, &["SelfFreezeDuration", "SelfElementalAilmentDuration", "SelfAilmentDuration", "HoarfrostFreezeDuration"]) / 100.0;
+    off.o[p].set("FreezeDurationMod", freeze_duration);
     struct NonDmgSpec {
         name: &'static str,
         lower: &'static str,

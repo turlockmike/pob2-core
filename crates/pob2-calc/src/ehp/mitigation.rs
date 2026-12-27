@@ -503,7 +503,7 @@ pub(super) fn compute_hit_mitigation(
         }
         let crit_base = enemy_input(env, config, "enemyCritDamage").unwrap_or(0.0);
         let hit_q = QueryConfig { flags: ModFlags::HIT, ..qe };
-        let crit_damage = f64::max((crit_base + env.enemy.sum(ModKind::Base, &qe, &["CritMultiplier"])) * (1.0 + env.enemy.sum(ModKind::Inc, &hit_q, &["CritMultiplier"]) / 100.0), 0.0);
+        let crit_damage = f64::max((crit_base + env.enemy.sum(ModKind::Base, &qe, &["CritMultiplier"])) * (1.0 + env.enemy.sum(ModKind::Inc, &hit_q, &["CritMultiplier"]) / 100.0) * env.enemy.more(&hit_q, &["CritMultiplier"]), 0.0);
         let crit_effect = 1.0 + crit / 100.0 * (crit_damage / 100.0) * (1.0 - env.output.num("CritExtraDamageReduction") / 100.0);
         crit_chance_out = Some(crit);
         crit_effect_out = Some(crit_effect);
@@ -785,22 +785,19 @@ pub(super) fn compute_hit_mitigation(
 
     // Stun.
     {
-        let mut base = if env.flag(&["StunThresholdBasedOnEnergyShieldInsteadOfLife"]) {
+        let base = if env.flag(&["StunThresholdBasedOnEnergyShieldInsteadOfLife"]) {
             o(env, "EnergyShield") * env.sum(ModKind::Base, &["StunThresholdEnergyShieldPercent"]) / 100.0
         } else if env.flag(&["StunThresholdBasedOnManaInsteadOfLife"]) {
             o(env, "Mana") * env.sum(ModKind::Base, &["StunThresholdManaPercent"]) / 100.0
         } else if env.flag(&["ChaosInoculation"]) {
-            env.sum(ModKind::Base, &["Life"])
+            o(env, "LifeBeforeChaosInoculation")
         } else {
             o(env, "Life")
         };
-        if env.flag(&["AddESToStunThreshold"]) {
-            let pool = if env.rules.is_1_0() && env.flag(&["IndomitableWill"]) { "Mana" } else { "EnergyShield" };
-            base += o(env, pool) * env.sum(ModKind::Base, &["ESToStunThresholdPercent"]) / 100.0;
-        }
+        let from_pool = threshold_from_energy_shield(env, "StunThresholdFromEnergyShield");
         let inc = 1.0 + env.sum(ModKind::Inc, &["StunThreshold"]) / 100.0;
         let more = env.more(&["StunThreshold"]);
-        let threshold = (base + env.sum(ModKind::Base, &["StunThreshold"])) * inc * more;
+        let threshold = (base + env.sum(ModKind::Base, &["StunThreshold"]) + from_pool) * inc * more;
         env.out("StunThreshold", threshold);
         let mut not_avoid = if env.flag(&["StunImmune"]) { 0.0 } else { 100.0 - f64::min(env.sum(ModKind::Base, &["AvoidStun"]), 100.0) };
         if o(env, "EnergyShield") > total_taken_hit && !env.flag(&["EnergyShieldProtectsMana"]) {
@@ -829,7 +826,7 @@ pub(super) fn compute_hit_mitigation(
         }
         let base_chance = f64::min(gm(env, "StunBaseMult", 1.0) * eff / threshold, 100.0);
         let min_needed = gm(env, "MinStunChanceNeeded", 0.0);
-        env.out("SelfStunChance", (if base_chance > min_needed { base_chance } else { 0.0 }) * not_avoid / 100.0);
+        env.out("SelfStunChance", (if base_chance >= min_needed { base_chance } else { 0.0 }) * not_avoid / 100.0);
     }
 
     HitMitigationState {
@@ -841,4 +838,11 @@ pub(super) fn compute_hit_mitigation(
         enemy_damage_mult,
         total_enemy_damage_in,
     }
+}
+
+/// "Add X% of maximum Energy Shield to your Stun / Ailment Threshold", taken from Mana instead with
+/// Indomitable Will.
+pub(crate) fn threshold_from_energy_shield(env: &Env<'_>, stat: &str) -> f64 {
+    let pool = if env.flag(&["IndomitableWill"]) { "Mana" } else { "EnergyShield" };
+    libm::floor(env.output.num(pool) * env.sum(ModKind::Base, &[stat]) / 100.0)
 }

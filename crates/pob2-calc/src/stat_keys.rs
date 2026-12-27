@@ -55,6 +55,7 @@ pub const DMG_DAMAGE: [&str; 5] = [
 pub const DMG_MIN: [&str; 5] = [
     "PhysicalMin", "LightningMin", "ColdMin", "FireMin", "ChaosMin",
 ];
+pub const DMG_EFF_MULT: [&str; 5] = ["PhysicalEffMult", "LightningEffMult", "ColdEffMult", "FireEffMult", "ChaosEffMult"];
 pub const DMG_MAX: [&str; 5] = [
     "PhysicalMax", "LightningMax", "ColdMax", "FireMax", "ChaosMax",
 ];

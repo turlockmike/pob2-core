@@ -617,6 +617,8 @@ fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &E
     let deferred = |d: &Draft<'_>| d.gem.is_some_and(|g| cat.effect(&g.granted_effect_id).is_some_and(|e| e.support));
     let order: Vec<usize> = (0..drafts.len()).filter(|&i| !deferred(&drafts[i])).chain((0..drafts.len()).filter(|&i| deferred(&drafts[i]))).collect();
     let mut built: Vec<Option<ActiveSkill<'a>>> = (0..drafts.len()).map(|_| None).collect();
+    // The corruption level of the supported gem is not inherited.
+    let corrupt_levels: Vec<i32> = drafts.iter().map(|d| if d.corrupted { d.corrupt_level.unwrap_or(0) } else { 0 }).collect();
     let mut slots_d: Vec<Option<Draft<'a>>> = drafts.into_iter().map(Some).collect();
     for i in order {
         if keep.as_ref().is_some_and(|k| slots_d[i].as_ref().is_some_and(|d| !k.contains(&d.group))) {
@@ -624,7 +626,7 @@ fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &E
         }
         let Some(d) = slots_d[i].take() else { continue };
         let inherited = if deferred(&d) {
-            built.iter().flatten().find(|s| s.group == d.group && !s.gem.is_some_and(|g| cat.effect(&g.granted_effect_id).is_some_and(|e| e.support)) && s.supports.iter().any(|sp| sp.gem_index == d.gem_index)).map(|s| s.level)
+            built.iter().enumerate().filter_map(|(j, s)| Some((j, s.as_ref()?))).find(|(_, s)| s.group == d.group && !s.gem.is_some_and(|g| cat.effect(&g.granted_effect_id).is_some_and(|e| e.support)) && s.supports.iter().any(|sp| sp.gem_index == d.gem_index)).map(|(j, s)| s.level.saturating_add_signed(-corrupt_levels[j]).max(1))
         } else {
             None
         };

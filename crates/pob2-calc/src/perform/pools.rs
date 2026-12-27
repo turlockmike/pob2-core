@@ -201,7 +201,7 @@ fn attribs_conditions_rest(env: &mut Env<'_>) {
                 if ms.movement {
                     c.set_condition("UsedMovementSkillRecently", true);
                 }
-                if ms.minion && !ms.duration {
+                if ms.minion && ms.duration {
                     c.set_condition("UsedMinionSkillRecently", true);
                 }
                 if ms.vaal {
@@ -231,7 +231,7 @@ fn attribs_conditions_rest(env: &mut Env<'_>) {
                     c.add_mod(sourced(Mod::num(n, ModKind::Inc, 50.0), "Wyvern Form"));
                 }
             }
-            if ms.hit && !ms.trap && !ms.mine && !ms.totem {
+            if ms.hit && !ms.fake_hit && !ms.trap && !ms.mine && !ms.totem {
                 c.set_condition("HitRecently", true);
                 if ms.spell {
                     c.set_condition("HitSpellRecently", true);

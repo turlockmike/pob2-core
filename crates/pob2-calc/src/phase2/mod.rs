@@ -123,6 +123,7 @@ pub fn main_skill_facts(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> MainSkillFac
         attack: f("attack"),
         spell: f("spell"),
         hit: f("hit"),
+        fake_hit: f("fakeHit"),
         minion: f("minion"),
         duration: f("duration"),
         totem: f("totem"),

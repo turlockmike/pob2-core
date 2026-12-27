@@ -130,7 +130,9 @@ pub(crate) fn apply_reservation_pools(env: &mut Env<'_>, pools: [bool; 3]) {
             env.out(k.reserved_pct, f64::min(reserved / max * 100.0, 100.0));
             env.out(k.unreserved_pct, (max - reserved) / max * 100.0);
             let threshold = if low > 0.0 { low } else { env.game.misc("LowPoolThreshold") };
-            if (max - reserved) / max <= threshold {
+            // With Chaos Inoculation reserving the single point of Life never makes you Low Life.
+            let ci_life = pi == 0 && max == 1.0 && env.output.num("ChaosInoculation") != 0.0;
+            if !ci_life && (max - reserved) / max <= threshold {
                 env.player.set_condition(k.low_cond, true);
             }
         }

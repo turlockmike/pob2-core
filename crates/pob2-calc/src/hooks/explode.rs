@@ -23,10 +23,8 @@ pub fn dark_consequences_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let interval = off.sum(ModKind::Base, &scfg, &["ToadSpawnInterval"]);
     if interval == 0.0 {
-        off.data.insert("hitTimeMultiplier".into(), f64::INFINITY);
+        // An inactive support cannot spawn toads or deal damage, ailments included.
         off.new_mod(Mod::flag("DealNoDamage"), "Doedre's Undoing");
-    } else {
-        off.data.insert("hitTimeMultiplier".into(), interval / 1000.0);
     }
 }
 
