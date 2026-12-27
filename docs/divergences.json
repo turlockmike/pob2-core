@@ -228,7 +228,7 @@
       "evidence": {
         "fork": "src/Data/Skills/act_*.lua, other.lua, sup_*.lua: stats absent from statMap and SkillStatMap.lua; StatDescriptions for the quoted gem text",
         "rust": "crates/pob2-calc/src/mechanics/{infusions,banners_glory,parry_offerings,meta_energy,active_skills}.rs; mechanics/mod.rs native_stat_mods / config_mods / skill_pre_damage",
-        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (firestorm_fire_infusion_doubles_damage_and_bolt_frequency, war_banner_grants_attack_speed_and_dread_banner_max_resistances_when_planted, glory_skills_publish_glory_required, cast_on_critical_publishes_meta_energy_for_the_socketed_spell, volcano_eruption_scales_with_channelled_stages, rolling_magma_and_frostbolt_scale_with_chains_and_pierces, empowered_flame_breath_gains_lightning_and_toxic_growth_scales_with_stored_poison, blood_hunt_publishes_its_blood_loss_explosion_ratio, batch3_state_stats_translate_without_unmapped_leftovers, native_stat_consumption_never_drops); module unit tests",
+        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (firestorm_fire_infusion_doubles_damage_and_speeds_bolts_up_to_the_hit_limit, war_banner_grants_attack_speed_and_dread_banner_max_resistances_when_planted, glory_skills_publish_glory_required, cast_on_critical_publishes_meta_energy_for_the_socketed_spell, volcano_eruption_scales_with_channelled_stages, rolling_magma_and_frostbolt_scale_with_chains_and_pierces, empowered_flame_breath_gains_lightning_and_toxic_growth_scales_with_pustule_growth, blood_hunt_publishes_its_blood_loss_explosion_ratio, batch3_state_stats_translate_without_unmapped_leftovers, native_stats_are_on_their_gems_and_not_shadowed); module unit tests",
         "analysis": "Phase 11 Track 2 batch 3"
       },
       "allowed": "skip (Rust is right; PoB2 drops these stats)",
@@ -255,7 +255,7 @@
       "evidence": {
         "fork": "src/Data/Skills/sup_*.lua (stats absent from statMap / SkillStatMap.lua); Modules/ConfigOptions.lua conditionEnemyArmourBroken; Modules/CalcDefence.lua output.AilmentThreshold",
         "rust": "crates/pob2-calc/src/mechanics/{supports_stateful,banners_glory,conditions,active_skills,supports,mod}.rs",
-        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (arctic_howl_ally_cold_damage_reaches_minions_up_to_its_power_cap, bone_offering_reduces_minion_damage_taken, dread_banner_raises_the_published_ailment_threshold, volcano_stage_cap_comes_from_the_gem, batch4_projectile_and_spell_supports_scale_spark, batch4_attack_supports_need_their_enemy_state, batch4_minion_supports_reach_the_minion, batch4_steadfast_and_frostfire, batch4_support_stats_translate, hardcoded_skill_type_ids_match_the_catalog, native_stat_consumption_never_drops); module unit tests",
+        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (arctic_howl_ally_cold_damage_reaches_minions_up_to_its_power_cap, bone_offering_reduces_minion_damage_taken, dread_banner_raises_the_published_ailment_threshold, volcano_stage_cap_comes_from_the_gem, batch4_projectile_and_spell_supports_scale_spark, batch4_attack_supports_need_their_enemy_state, batch4_minion_supports_reach_the_minion, batch4_steadfast_and_frostfire, batch4_support_stats_translate, hardcoded_skill_type_ids_match_the_catalog, native_stats_are_on_their_gems_and_not_shadowed); module unit tests",
         "analysis": "Phase 11 Track 2 batch 4"
       },
       "allowed": "skip (Rust is right; PoB2 drops these stats)",

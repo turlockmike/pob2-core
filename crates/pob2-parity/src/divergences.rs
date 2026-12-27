@@ -170,6 +170,48 @@ mod tests {
         }
     }
 
+    /// The Rust sources under `dir`, with each file stem written like a test name.
+    fn rust_sources(dir: &Path, out: &mut String) {
+        for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if path.is_dir() && !path.ends_with("target") {
+                rust_sources(&path, out);
+            } else if path.extension().is_some_and(|x| x == "rs") {
+                out.push_str(&format!("\nfn {}(\n", path.file_stem().unwrap().to_str().unwrap()));
+                out.push_str(&std::fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+
+    /// Moving code or renaming a test must not leave the ledger pointing at nothing.
+    #[test]
+    fn the_ledger_names_files_and_tests_that_exist() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(root.join("docs/divergences.json")).unwrap()).unwrap();
+        let mut sources = String::new();
+        rust_sources(&root.join("crates"), &mut sources);
+        rust_sources(&root.join("apps/pob-redux/crates"), &mut sources);
+        let (mut names, mut missing) = (0, Vec::new());
+        for entry in doc["entries"].as_array().unwrap() {
+            let evidence = |key: &str| entry["evidence"][key].as_str().unwrap_or_default();
+            for path in [evidence("rust"), evidence("rust_test")].iter().flat_map(|s| s.split([' ', ',', ';', ':', '(', ')', '`'])) {
+                if path.starts_with("crates/") && path.ends_with(".rs") && !path.contains('{') && !root.join(path).is_file() {
+                    missing.push(path);
+                }
+            }
+            for name in evidence("rust_test").split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+                // Shorter names are ordinary words or stat ids.
+                if name.matches('_').count() >= 2 {
+                    names += 1;
+                    if !sources.contains(&format!("fn {name}(")) {
+                        missing.push(name);
+                    }
+                }
+            }
+        }
+        assert!(names > 30, "only {names} test names found: did the ledger format change?");
+        assert!(missing.is_empty(), "docs/divergences.json names what does not exist: {missing:?}");
+    }
+
     #[test]
     fn explicit_oracle_bug_suppresses_matching_fail_and_records_use() {
         let mut report = ParityReport::new(
