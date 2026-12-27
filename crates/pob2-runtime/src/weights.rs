@@ -816,292 +816,24 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToke
         let ZeroProbe { base_dps, base_ehp, after_swap: zp } = target.zero;
 
         let defs = probe_defs(meta, &ctx.traits);
-        let is_defensive_slot = matches!(meta.archetype, SlotArchetype::Armour | SlotArchetype::Jewellery);
 
         let ProbeRun { probes, raw_scores, totals: mut raw_probe_totals } = run_probes(ctx, &target, &defs, token)?;
         let spirit_dps_pct_per_pt = ctx.spirit_dps_pct_per_pt();
 
-        // Smooth continuous defensive/offensive scale normalization (no 0.005 cliff or ES/CI blowup).
-        let life_raw = raw_scores.get("life").map(|x| x.per_unit).unwrap_or(0.0);
-        let flat_es_raw = raw_scores
-            .get("global_flat_es")
-            .or_else(|| raw_scores.get("local_flat_es"))
-            .map(|x| x.per_unit)
-            .unwrap_or(0.0);
-        let ele_raw_max = ["fire_res", "cold_res", "light_res"]
-            .iter()
-            .filter_map(|k| raw_scores.get(k).map(|x| x.per_unit))
-            .fold(0.0_f64, f64::max);
-        let scale = if is_defensive_slot {
-            let anchor = life_raw
-                .max(flat_es_raw / 2.2)
-                .max(ele_raw_max / 2.2)
-                .max(0.03);
-            (1.2 / anchor).clamp(4.0, 35.0)
-        } else if meta.archetype == SlotArchetype::Jewel {
-            let max_j = raw_scores
-                .iter()
-                .filter(|(k, _)| !matches!(**k, "max_fire_res" | "max_cold_res" | "max_light_res" | "ms"))
-                .map(|(_, x)| x.per_unit)
-                .fold(0.0_f64, f64::max)
-                .max(0.05);
-            (3.0 / max_j).clamp(2.5, 25.0)
-        } else {
-            let max_off = raw_scores
-                .iter()
-                .filter(|(k, _)| !matches!(**k, "minion_lvl" | "spell_lvl" | "melee_lvl" | "proj_lvl" | "lucky_crit_parried"))
-                .map(|(_, x)| x.per_unit)
-                .fold(0.0_f64, f64::max)
-                .max(0.05);
-            (2.5 / max_off).clamp(2.0, 25.0)
-        };
+        let scale = weight_scale(meta, &raw_scores);
+        let minion_min = minion_level_filter(ctx, meta);
+        let weights = weight_entries(ctx, meta, &defs, &SlotScores { raw: &raw_scores, scale }, minion_min.is_some());
 
-        let mut weights: Vec<WeightEntry> = Vec::new();
+        let has_resist_probes = meta.has_resist_probes();
         let mut hard_filters: Vec<Value> = Vec::new();
         let mut hard_filter_desc: Vec<String> = Vec::new();
-
-        // Optional hard filter for +Minion Skills on Amulet / Helmet / Sceptre when non-Squire
-        // minion build. Squire builds skip forced Spectre hard filters unless `--min-minion` is
-        // explicitly passed, weighting `+Minion Skill Levels` dynamically via its probe instead.
-        let auto_minion_min = params.min_minion.or_else(|| {
-            if !uses_minions || uses_squire {
-                None
-            } else if meta.pob_slot == "Amulet" {
-                Some(3)
-            } else if meta.pob_slot == "Helmet" {
-                Some(2)
-            } else if meta.archetype == SlotArchetype::Sceptre {
-                Some(3)
-            } else {
-                None
-            }
-        });
-        let minion_hard_filtered = auto_minion_min.is_some_and(|m| m > 0) && meta.can_roll_minion_levels;
-        if minion_hard_filtered {
-            let mmin = auto_minion_min.unwrap();
+        if let Some(mmin) = minion_min {
             hard_filters.push(json!({
                 "id": "explicit.stat_2162097452",
                 "value": { "min": mmin }
             }));
             hard_filter_desc.push(format!("+{mmin} to Level of all Minion Skills"));
         }
-
-        // Flat Spirit weight on Amulet / Body Armour (implicit Solar + explicit + desecrated).
-        if let Some(s) = raw_scores.get("spirit") {
-            let w = round_clean((s.per_unit * scale).clamp(0.0, s.max_weight));
-            if w >= 0.5 {
-                if meta.pob_slot == "Amulet" {
-                    weights.push(WeightEntry::new(
-                        "implicit.stat_3981240776",
-                        "Spirit (Implicit / Solar)",
-                        w,
-                        25.0,
-                        s.reason.clone(),
-                    ));
-                }
-                weights.push(WeightEntry::new(
-                    "explicit.stat_3981240776",
-                    "Spirit (Explicit)",
-                    w,
-                    25.0,
-                    s.reason.clone(),
-                ));
-                weights.push(WeightEntry::new(
-                    "desecrated.stat_3981240776",
-                    "Spirit (Desecrated)",
-                    w,
-                    25.0,
-                    s.reason.clone(),
-                ));
-            }
-        }
-
-        // Resistances (defensive player slots & Squire armour — never emitted on weapons!).
-        let has_resist_probes = is_defensive_slot || meta.archetype == SlotArchetype::SquireArmour;
-        if has_resist_probes {
-            if flux_enabled {
-                let ele_w = round_clean((ele_raw_max * scale).clamp(1.5, 4.5));
-                if !is_ci && !meta.is_squire {
-                    let chaos_raw = raw_scores.get("chaos_res").map(|x| x.per_unit).unwrap_or(0.0);
-                    let chaos_w = if base_chaos < 75.0 {
-                        round_clean((chaos_raw * scale).max(ele_w * 1.8).clamp(2.5, 8.0))
-                    } else {
-                        // Already Chaos-capped (75%): keep modest swap-headroom weight, never force 8.0.
-                        round_clean((chaos_raw * scale).max(ele_w * 0.85).clamp(1.2, 3.5))
-                    };
-                    let chaos_reason = if base_chaos < 75.0 {
-                        format!("Uncapped ({base_chaos:.0}%): 1.8x Ele Res (Void Flux {:.1}c + ~2:1 tier swap)", flux_prices.void)
-                    } else {
-                        format!("Capped ({base_chaos:.0}%): swap-headroom weight (Void Flux {:.1}c)", flux_prices.void)
-                    };
-                    weights.push(WeightEntry::new(
-                        "pseudo.pseudo_total_chaos_resistance",
-                        "Chaos Resistance",
-                        chaos_w,
-                        20.0,
-                        chaos_reason,
-                    ));
-                }
-                weights.push(WeightEntry::new(
-                    "pseudo.pseudo_total_elemental_resistance",
-                    "Total Elemental Resistance (Any — Fluxable!)",
-                    ele_w,
-                    70.0,
-                    format!(
-                        "Buy cheap Cold/Light Res & flip via Blazing {:.1}c / Crackling {:.1}c / Chilling {:.1}c Flux",
-                        flux_prices.blazing, flux_prices.crackling, flux_prices.chilling
-                    ),
-                ));
-            } else {
-                for k in ["chaos_res", "fire_res", "cold_res", "light_res"] {
-                    if let Some(s) = raw_scores.get(k) {
-                        let w = round_clean((s.per_unit * scale).clamp(0.0, s.max_weight));
-                        if w >= 0.25 {
-                            weights.push(WeightEntry::new(
-                                s.trade_id,
-                                s.label,
-                                w,
-                                s.unit,
-                                s.reason.clone(),
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-
-        // Attributes (Str / Dex / Int): when Strength dominates (`str_score > 1.5 * max(dex, int)`,
-        // e.g. `Sturdy Ally` or Squire Str-stacking), keep explicit `Strength` as a distinct
-        // high-weight Trade2 entry (alongside `All Attributes` on player slots) rather than folding
-        // Strength down into generic attributes. Otherwise fold into `pseudo.pseudo_total_attributes`.
-        let str_entry = raw_scores.get("str");
-        let str_score = str_entry.map(|x| x.per_unit).unwrap_or(0.0);
-        let dex_score = raw_scores.get("dex").map(|x| x.per_unit).unwrap_or(0.0);
-        let int_score = raw_scores.get("int").map(|x| x.per_unit).unwrap_or(0.0);
-        let other_attr_max = dex_score.max(int_score);
-        let str_dominates = str_score > 0.0 && str_score > 1.5 * other_attr_max;
-        if str_dominates {
-            if let Some(s) = str_entry {
-                let str_w = round_clean((s.per_unit * scale).clamp(0.0, s.max_weight.max(8.0)));
-                if str_w >= 0.20 {
-                    weights.push(WeightEntry::new(
-                        s.trade_id,
-                        "Strength (Direct Scaling)",
-                        str_w,
-                        s.unit,
-                        format!("Strength dominates (>1.5x Dex/Int): {}", s.reason),
-                    ));
-                    if !meta.is_squire {
-                        let all_attr_w = round_clean((other_attr_max * scale).max(str_w * 0.25).clamp(0.0, 6.0));
-                        if all_attr_w >= 0.20 {
-                            weights.push(WeightEntry::new(
-                                "pseudo.pseudo_total_all_attributes",
-                                "All Attributes (Tree-Fungible)",
-                                all_attr_w,
-                                30.0,
-                                "Extra Dex/Int from All Attributes frees travel nodes into Strength",
-                            ));
-                        }
-                    }
-                }
-            }
-        } else {
-            let attr_best = ["str", "dex", "int"]
-                .iter()
-                .filter_map(|k| raw_scores.get(k).map(|x| (*k, x)))
-                .max_by(|a, b| a.1.per_unit.total_cmp(&b.1.per_unit));
-            if let Some((best_k, best)) = attr_best {
-                let w = round_clean((best.per_unit * scale).clamp(0.0, best.max_weight));
-                if w >= 0.20 {
-                    let best_name = match best_k {
-                        "str" => "Strength",
-                        "dex" => "Dexterity",
-                        _ => "Intelligence",
-                    };
-                    weights.push(WeightEntry::new(
-                        "pseudo.pseudo_total_attributes",
-                        "Total Attributes (Any — Tree-Fungible!)",
-                        w,
-                        30.0,
-                        format!("Fungible via tree travel nodes -> flip to {best_name} ({})", best.reason),
-                    ));
-                }
-            }
-        }
-
-        // Remaining non-resist, non-flat-spirit, non-attribute stats.
-        let skip_keys = ["spirit", "fire_res", "cold_res", "light_res", "chaos_res", "str", "dex", "int"];
-        for d in &defs {
-            if skip_keys.contains(&d.stat_key) {
-                continue;
-            }
-            if d.stat_key == "minion_lvl" && minion_hard_filtered && meta.archetype != SlotArchetype::Sceptre {
-                continue;
-            }
-            let Some(s) = raw_scores.get(d.stat_key) else {
-                continue;
-            };
-            let w = round_clean((s.per_unit * scale).clamp(0.0, s.max_weight));
-            if w < 0.20 {
-                continue;
-            }
-            weights.push(WeightEntry::new(
-                s.trade_id,
-                s.label,
-                w,
-                d.unit,
-                s.reason.clone(),
-            ));
-            // Sceptres frequently roll `{desecrated} #% increased Spirit` in PoE2 1.0.
-            if d.stat_key == "inc_spirit" && meta.archetype == SlotArchetype::Sceptre {
-                weights.push(WeightEntry::new(
-                    "desecrated.stat_3984865854",
-                    "% Increased Spirit (Desecrated)",
-                    w,
-                    d.unit,
-                    s.reason.clone(),
-                ));
-            }
-            // Rare Jewels frequently roll Preserved Cranium `{desecrated}` variants of explicit stats.
-            if meta.archetype == SlotArchetype::Jewel && d.stat_key == "minion_dmg" {
-                weights.push(WeightEntry::new(
-                    "desecrated.stat_1589917703",
-                    "Minion % Damage (Desecrated)",
-                    w,
-                    8.0,
-                    s.reason.clone(),
-                ));
-            }
-            if meta.archetype == SlotArchetype::Jewel && d.stat_key == "minion_aoe" {
-                weights.push(WeightEntry::new(
-                    "desecrated.stat_3811191316",
-                    "Minion Area of Effect (Desecrated)",
-                    w,
-                    6.0,
-                    s.reason.clone(),
-                ));
-            }
-            if meta.archetype == SlotArchetype::Jewel && d.stat_key == "armour" {
-                weights.push(WeightEntry::new(
-                    "desecrated.stat_2866361420",
-                    "% Increased Armour (Desecrated)",
-                    w,
-                    10.0,
-                    s.reason.clone(),
-                ));
-            }
-            if meta.archetype == SlotArchetype::Jewel && d.stat_key == "companion_dmg" {
-                weights.push(WeightEntry::new(
-                    "desecrated.stat_234296660",
-                    "Companion % Damage (Desecrated)",
-                    w,
-                    10.0,
-                    s.reason.clone(),
-                ));
-            }
-        }
-
-        weights.sort_by(|a, b| b.weight.partial_cmp(&a.weight).unwrap_or(std::cmp::Ordering::Equal));
 
         // Build exact PoE2 Trade2 Weighted Sum query JSON.
         let mut filters_obj = serde_json::Map::new();
@@ -2197,6 +1929,353 @@ fn probe_reason(meta: &SlotMeta, d: &ProbeDef, delta: &StatDeltas, score: &SlotS
         "Squire resistance cap".to_owned()
     } else {
         "Resist swap headroom".to_owned()
+    }
+}
+
+impl SlotMeta {
+    /// Resistances (defensive player slots & Squire armour — never emitted on weapons!).
+    fn has_resist_probes(&self) -> bool {
+        matches!(self.archetype, SlotArchetype::Armour | SlotArchetype::Jewellery | SlotArchetype::SquireArmour)
+    }
+}
+
+/// Probe scores of one slot with the factor that turns them into Trade2 weights.
+struct SlotScores<'a> {
+    raw: &'a BTreeMap<&'static str, RawScore>,
+    scale: f64,
+}
+
+impl SlotScores<'_> {
+    /// Unscaled score per unit of a stat; `0.0` when it was not probed.
+    fn per_unit(&self, stat_key: &str) -> f64 {
+        self.raw.get(stat_key).map(|x| x.per_unit).unwrap_or(0.0)
+    }
+
+    fn weight(&self, s: &RawScore) -> f64 {
+        round_clean((s.per_unit * self.scale).clamp(0.0, s.max_weight))
+    }
+}
+
+fn max_elemental_res_score(raw_scores: &BTreeMap<&'static str, RawScore>) -> f64 {
+    ["fire_res", "cold_res", "light_res"]
+        .iter()
+        .filter_map(|k| raw_scores.get(k).map(|x| x.per_unit))
+        .fold(0.0_f64, f64::max)
+}
+
+/// Smooth continuous defensive/offensive scale normalization (no 0.005 cliff or ES/CI blowup).
+fn weight_scale(meta: &SlotMeta, raw_scores: &BTreeMap<&'static str, RawScore>) -> f64 {
+    let life_raw = raw_scores.get("life").map(|x| x.per_unit).unwrap_or(0.0);
+    let flat_es_raw = raw_scores
+        .get("global_flat_es")
+        .or_else(|| raw_scores.get("local_flat_es"))
+        .map(|x| x.per_unit)
+        .unwrap_or(0.0);
+    let ele_raw_max = max_elemental_res_score(raw_scores);
+    if matches!(meta.archetype, SlotArchetype::Armour | SlotArchetype::Jewellery) {
+        let anchor = life_raw
+            .max(flat_es_raw / 2.2)
+            .max(ele_raw_max / 2.2)
+            .max(0.03);
+        (1.2 / anchor).clamp(4.0, 35.0)
+    } else if meta.archetype == SlotArchetype::Jewel {
+        let max_j = raw_scores
+            .iter()
+            .filter(|(k, _)| !matches!(**k, "max_fire_res" | "max_cold_res" | "max_light_res" | "ms"))
+            .map(|(_, x)| x.per_unit)
+            .fold(0.0_f64, f64::max)
+            .max(0.05);
+        (3.0 / max_j).clamp(2.5, 25.0)
+    } else {
+        let max_off = raw_scores
+            .iter()
+            .filter(|(k, _)| !matches!(**k, "minion_lvl" | "spell_lvl" | "melee_lvl" | "proj_lvl" | "lucky_crit_parried"))
+            .map(|(_, x)| x.per_unit)
+            .fold(0.0_f64, f64::max)
+            .max(0.05);
+        (2.5 / max_off).clamp(2.0, 25.0)
+    }
+}
+
+/// Optional hard filter for +Minion Skills on Amulet / Helmet / Sceptre when non-Squire
+/// minion build. Squire builds skip forced Spectre hard filters unless `--min-minion` is
+/// explicitly passed, weighting `+Minion Skill Levels` dynamically via its probe instead.
+fn minion_level_filter(ctx: &WeightsCtx<'_>, meta: &SlotMeta) -> Option<u32> {
+    let auto_minion_min = ctx.params.min_minion.or_else(|| {
+        if !ctx.traits.uses_minions || ctx.traits.uses_squire {
+            None
+        } else if meta.pob_slot == "Amulet" {
+            Some(3)
+        } else if meta.pob_slot == "Helmet" {
+            Some(2)
+        } else if meta.archetype == SlotArchetype::Sceptre {
+            Some(3)
+        } else {
+            None
+        }
+    });
+    auto_minion_min.filter(|&m| m > 0 && meta.can_roll_minion_levels)
+}
+
+/// Trade2 weight entries of a slot, highest weight first (ties keep the emission order).
+fn weight_entries(
+    ctx: &WeightsCtx<'_>,
+    meta: &SlotMeta,
+    defs: &[ProbeDef],
+    scores: &SlotScores<'_>,
+    minion_filtered: bool,
+) -> Vec<WeightEntry> {
+    let mut weights: Vec<WeightEntry> = Vec::new();
+    push_spirit_weights(&mut weights, meta, scores);
+    if meta.has_resist_probes() {
+        if ctx.flux_enabled {
+            push_fluxable_resist_weights(&mut weights, ctx, meta, scores);
+        } else {
+            push_resist_weights(&mut weights, scores);
+        }
+    }
+    push_attribute_weights(&mut weights, meta, scores);
+    push_remaining_weights(&mut weights, meta, defs, scores, minion_filtered);
+    weights.sort_by(|a, b| b.weight.partial_cmp(&a.weight).unwrap_or(std::cmp::Ordering::Equal));
+    weights
+}
+
+/// Flat Spirit weight on Amulet / Body Armour (implicit Solar + explicit + desecrated).
+fn push_spirit_weights(weights: &mut Vec<WeightEntry>, meta: &SlotMeta, scores: &SlotScores<'_>) {
+    if let Some(s) = scores.raw.get("spirit") {
+        let w = scores.weight(s);
+        if w >= 0.5 {
+            if meta.pob_slot == "Amulet" {
+                weights.push(WeightEntry::new(
+                    "implicit.stat_3981240776",
+                    "Spirit (Implicit / Solar)",
+                    w,
+                    25.0,
+                    s.reason.clone(),
+                ));
+            }
+            weights.push(WeightEntry::new(
+                "explicit.stat_3981240776",
+                "Spirit (Explicit)",
+                w,
+                25.0,
+                s.reason.clone(),
+            ));
+            weights.push(WeightEntry::new(
+                "desecrated.stat_3981240776",
+                "Spirit (Desecrated)",
+                w,
+                25.0,
+                s.reason.clone(),
+            ));
+        }
+    }
+}
+
+/// Resistances when a Flux can change their element: one elemental total, plus Chaos valued as
+/// a Void Flux target.
+fn push_fluxable_resist_weights(
+    weights: &mut Vec<WeightEntry>,
+    ctx: &WeightsCtx<'_>,
+    meta: &SlotMeta,
+    scores: &SlotScores<'_>,
+) {
+    let ele_w = round_clean((max_elemental_res_score(scores.raw) * scores.scale).clamp(1.5, 4.5));
+    let base_chaos = ctx.base_chaos;
+    if !ctx.traits.is_ci && !meta.is_squire {
+        let chaos_raw = scores.per_unit("chaos_res");
+        let chaos_w = if base_chaos < 75.0 {
+            round_clean((chaos_raw * scores.scale).max(ele_w * 1.8).clamp(2.5, 8.0))
+        } else {
+            // Already Chaos-capped (75%): keep modest swap-headroom weight, never force 8.0.
+            round_clean((chaos_raw * scores.scale).max(ele_w * 0.85).clamp(1.2, 3.5))
+        };
+        let chaos_reason = if base_chaos < 75.0 {
+            format!("Uncapped ({base_chaos:.0}%): 1.8x Ele Res (Void Flux {:.1}c + ~2:1 tier swap)", ctx.flux_prices.void)
+        } else {
+            format!("Capped ({base_chaos:.0}%): swap-headroom weight (Void Flux {:.1}c)", ctx.flux_prices.void)
+        };
+        weights.push(WeightEntry::new(
+            "pseudo.pseudo_total_chaos_resistance",
+            "Chaos Resistance",
+            chaos_w,
+            20.0,
+            chaos_reason,
+        ));
+    }
+    weights.push(WeightEntry::new(
+        "pseudo.pseudo_total_elemental_resistance",
+        "Total Elemental Resistance (Any — Fluxable!)",
+        ele_w,
+        70.0,
+        format!(
+            "Buy cheap Cold/Light Res & flip via Blazing {:.1}c / Crackling {:.1}c / Chilling {:.1}c Flux",
+            ctx.flux_prices.blazing, ctx.flux_prices.crackling, ctx.flux_prices.chilling
+        ),
+    ));
+}
+
+/// Resistances one by one (`flux: false`).
+fn push_resist_weights(weights: &mut Vec<WeightEntry>, scores: &SlotScores<'_>) {
+    for k in ["chaos_res", "fire_res", "cold_res", "light_res"] {
+        if let Some(s) = scores.raw.get(k) {
+            let w = scores.weight(s);
+            if w >= 0.25 {
+                weights.push(WeightEntry::new(
+                    s.trade_id,
+                    s.label,
+                    w,
+                    s.unit,
+                    s.reason.clone(),
+                ));
+            }
+        }
+    }
+}
+
+/// Attributes (Str / Dex / Int): when Strength dominates (`str_score > 1.5 * max(dex, int)`,
+/// e.g. `Sturdy Ally` or Squire Str-stacking), keep explicit `Strength` as a distinct
+/// high-weight Trade2 entry (alongside `All Attributes` on player slots) rather than folding
+/// Strength down into generic attributes. Otherwise fold into `pseudo.pseudo_total_attributes`.
+fn push_attribute_weights(weights: &mut Vec<WeightEntry>, meta: &SlotMeta, scores: &SlotScores<'_>) {
+    let str_entry = scores.raw.get("str");
+    let str_score = str_entry.map(|x| x.per_unit).unwrap_or(0.0);
+    let dex_score = scores.per_unit("dex");
+    let int_score = scores.per_unit("int");
+    let other_attr_max = dex_score.max(int_score);
+    let str_dominates = str_score > 0.0 && str_score > 1.5 * other_attr_max;
+    if str_dominates {
+        if let Some(s) = str_entry {
+            let str_w = round_clean((s.per_unit * scores.scale).clamp(0.0, s.max_weight.max(8.0)));
+            if str_w >= 0.20 {
+                weights.push(WeightEntry::new(
+                    s.trade_id,
+                    "Strength (Direct Scaling)",
+                    str_w,
+                    s.unit,
+                    format!("Strength dominates (>1.5x Dex/Int): {}", s.reason),
+                ));
+                if !meta.is_squire {
+                    let all_attr_w = round_clean((other_attr_max * scores.scale).max(str_w * 0.25).clamp(0.0, 6.0));
+                    if all_attr_w >= 0.20 {
+                        weights.push(WeightEntry::new(
+                            "pseudo.pseudo_total_all_attributes",
+                            "All Attributes (Tree-Fungible)",
+                            all_attr_w,
+                            30.0,
+                            "Extra Dex/Int from All Attributes frees travel nodes into Strength",
+                        ));
+                    }
+                }
+            }
+        }
+    } else {
+        let attr_best = ["str", "dex", "int"]
+            .iter()
+            .filter_map(|k| scores.raw.get(k).map(|x| (*k, x)))
+            .max_by(|a, b| a.1.per_unit.total_cmp(&b.1.per_unit));
+        if let Some((best_k, best)) = attr_best {
+            let w = scores.weight(best);
+            if w >= 0.20 {
+                let best_name = match best_k {
+                    "str" => "Strength",
+                    "dex" => "Dexterity",
+                    _ => "Intelligence",
+                };
+                weights.push(WeightEntry::new(
+                    "pseudo.pseudo_total_attributes",
+                    "Total Attributes (Any — Tree-Fungible!)",
+                    w,
+                    30.0,
+                    format!("Fungible via tree travel nodes -> flip to {best_name} ({})", best.reason),
+                ));
+            }
+        }
+    }
+}
+
+/// Remaining non-resist, non-flat-spirit, non-attribute stats.
+fn push_remaining_weights(
+    weights: &mut Vec<WeightEntry>,
+    meta: &SlotMeta,
+    defs: &[ProbeDef],
+    scores: &SlotScores<'_>,
+    minion_filtered: bool,
+) {
+    let skip_keys = ["spirit", "fire_res", "cold_res", "light_res", "chaos_res", "str", "dex", "int"];
+    for d in defs {
+        if skip_keys.contains(&d.stat_key) {
+            continue;
+        }
+        if d.stat_key == "minion_lvl" && minion_filtered && meta.archetype != SlotArchetype::Sceptre {
+            continue;
+        }
+        let Some(s) = scores.raw.get(d.stat_key) else {
+            continue;
+        };
+        let w = scores.weight(s);
+        if w < 0.20 {
+            continue;
+        }
+        weights.push(WeightEntry::new(
+            s.trade_id,
+            s.label,
+            w,
+            d.unit,
+            s.reason.clone(),
+        ));
+        push_desecrated_variant(weights, meta, d, s, w);
+    }
+}
+
+/// The `{desecrated}` Trade2 stat of a probe that can also roll as one, at the same weight.
+fn push_desecrated_variant(weights: &mut Vec<WeightEntry>, meta: &SlotMeta, d: &ProbeDef, s: &RawScore, w: f64) {
+    // Sceptres frequently roll `{desecrated} #% increased Spirit` in PoE2 1.0.
+    if d.stat_key == "inc_spirit" && meta.archetype == SlotArchetype::Sceptre {
+        weights.push(WeightEntry::new(
+            "desecrated.stat_3984865854",
+            "% Increased Spirit (Desecrated)",
+            w,
+            d.unit,
+            s.reason.clone(),
+        ));
+    }
+    // Rare Jewels frequently roll Preserved Cranium `{desecrated}` variants of explicit stats.
+    if meta.archetype == SlotArchetype::Jewel && d.stat_key == "minion_dmg" {
+        weights.push(WeightEntry::new(
+            "desecrated.stat_1589917703",
+            "Minion % Damage (Desecrated)",
+            w,
+            8.0,
+            s.reason.clone(),
+        ));
+    }
+    if meta.archetype == SlotArchetype::Jewel && d.stat_key == "minion_aoe" {
+        weights.push(WeightEntry::new(
+            "desecrated.stat_3811191316",
+            "Minion Area of Effect (Desecrated)",
+            w,
+            6.0,
+            s.reason.clone(),
+        ));
+    }
+    if meta.archetype == SlotArchetype::Jewel && d.stat_key == "armour" {
+        weights.push(WeightEntry::new(
+            "desecrated.stat_2866361420",
+            "% Increased Armour (Desecrated)",
+            w,
+            10.0,
+            s.reason.clone(),
+        ));
+    }
+    if meta.archetype == SlotArchetype::Jewel && d.stat_key == "companion_dmg" {
+        weights.push(WeightEntry::new(
+            "desecrated.stat_234296660",
+            "Companion % Damage (Desecrated)",
+            w,
+            10.0,
+            s.reason.clone(),
+        ));
     }
 }
 
