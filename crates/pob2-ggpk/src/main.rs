@@ -403,7 +403,7 @@ fn inspect_datc64_shape(raw: &[u8]) -> (usize, Option<usize>, bool) {
     }
 }
 
-fn run_inventory(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+fn cmd_inventory(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
     let poe2_path = resolve_poe2_path(args)?;
     let schema_path = resolve_schema_path(args)?;
     let schema = SchemaFile::load(&schema_path)?;
@@ -577,347 +577,360 @@ fn run_inventory(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = parse_cli(std::env::args().skip(1))?;
-    if args.help {
-        println!("{USAGE}");
-        return Ok(());
-    }
-    if args.inventory {
-        return run_inventory(&args);
-    }
-    if args.dump_lists {
-        let poe2_path = resolve_poe2_path(&args)?;
-        let schema_path = resolve_schema_path(&args)?;
-        let out_dir = args
-            .out_dir
-            .clone()
-            .ok_or("dump-lists requires --out-dir")?;
-        return pob2_ggpk::dump_lists::run_dump_lists(&poe2_path, &schema_path, &args.pack_path, &out_dir);
-    }
-    if args.extract_raw {
-        let poe2_path = resolve_poe2_path(&args)?;
-        let out_dir = args
-            .out_dir
-            .clone()
-            .ok_or("extract-raw requires --out-dir")?;
-        fs::create_dir_all(&out_dir)?;
-        let idx = BundleIndex::open(&poe2_path)?;
-        let mut codecs = BTreeMap::new();
-        for vp in &args.raw_paths {
-            let raw = idx.extract(vp, &mut codecs)?;
-            let name = Path::new(vp)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .ok_or_else(|| format!("bad path: {vp}"))?;
-            let dest = out_dir.join(name);
-            fs::write(&dest, &raw)?;
-            println!("extracted {} -> {} ({} bytes)", vp, dest.display(), raw.len());
-        }
-        return Ok(());
-    }
-    if args.export_rules {
-        let ref_bytes = fs::read(&args.pack_path)?;
-        let ref_pack = Pack::from_bytes(ref_bytes)?;
-        let pb = ref_pack
-            .embedded_parser_rules()?
-            .ok_or("pack does not embed parser_rules (schema 2 required)")?;
-        let cb = ref_pack
-            .embedded_config_rules()?
-            .ok_or("pack does not embed config_rules (schema 2 required)")?;
-        pob2_mods::rules::RuleSet::from_postcard(pb).map_err(|e| e.to_string())?;
-        pob2_calc::config::ConfigRules::from_postcard(cb).map_err(|e| e.to_string())?;
-        let p_def = deflate(pb)?;
-        let c_def = deflate(cb)?;
-        let out_dir = args
-            .out_dir
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas"));
-        fs::create_dir_all(&out_dir)?;
-        let p_out = out_dir.join(DEFAULT_PARSER_RULES_NAME);
-        let c_out = out_dir.join(DEFAULT_CONFIG_RULES_NAME);
-        fs::write(&p_out, &p_def)?;
-        fs::write(&c_out, &c_def)?;
-        println!(
-            "wrote compiled rules -> {} ({:.1} KB), {} ({:.1} KB)",
-            p_out.display(),
-            p_def.len() as f64 / 1024.0,
-            c_out.display(),
-            c_def.len() as f64 / 1024.0,
-        );
-        return Ok(());
-    }
-    if args.build_pack {
-        let poe2_path = resolve_poe2_path(&args)?;
-        let schema_path = resolve_schema_path(&args)?;
-        let semantics_path = asset(&args.semantics_path, DEFAULT_SEMANTICS_NAME)?;
-        let uniques_path = asset(&args.uniques_catalog, DEFAULT_UNIQUES_NAME)?;
-        let out_path = args
-            .pack_out
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("packs/poe2-1_0.pack"));
+/// Write the lists other tools read.
+fn cmd_dump_lists(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let poe2_path = resolve_poe2_path(args)?;
+    let schema_path = resolve_schema_path(args)?;
+    let out_dir = args
+        .out_dir
+        .clone()
+        .ok_or("dump-lists requires --out-dir")?;
+    pob2_ggpk::dump_lists::run_dump_lists(&poe2_path, &schema_path, &args.pack_path, &out_dir)
+}
 
-        let built = build_pack_from_client_as_version(
-            &poe2_path,
-            &schema_path,
-            Some(&uniques_path),
-            Some(&semantics_path),
-            &args.overlays,
-            args.game_version.as_deref(),
-        )?;
-        let (final_bytes, schema_ver) = if args.no_rules {
-            (built.pack_bytes, 1u32)
-        } else {
-            let p_path = asset(&args.parser_rules, DEFAULT_PARSER_RULES_NAME)?;
-            let c_path = asset(&args.config_rules, DEFAULT_CONFIG_RULES_NAME)?;
-            (embed_rules_into_pack(&built.pack_bytes, &p_path, &c_path)?, 2u32)
-        };
-        if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&out_path, &final_bytes)?;
-        let final_pack = Pack::from_bytes(final_bytes)?;
-        println!(
-            "built PoE2 pack -> {} ({:.2} MB | schema={} | embedded_rules={} | hash={} | poe2={} | total={:.2}s)",
-            out_path.display(),
-            final_pack.byte_len() as f64 / 1_048_576.0,
-            schema_ver,
-            final_pack.has_embedded_rules(),
-            &final_pack.pack_hash()[..16],
-            poe2_path.display(),
-            built.timing.total_s,
-        );
-        return Ok(());
+/// Copy raw client files out of the bundles.
+fn cmd_extract_raw(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let poe2_path = resolve_poe2_path(args)?;
+    let out_dir = args
+        .out_dir
+        .clone()
+        .ok_or("extract-raw requires --out-dir")?;
+    fs::create_dir_all(&out_dir)?;
+    let idx = BundleIndex::open(&poe2_path)?;
+    let mut codecs = BTreeMap::new();
+    for vp in &args.raw_paths {
+        let raw = idx.extract(vp, &mut codecs)?;
+        let name = Path::new(vp)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| format!("bad path: {vp}"))?;
+        let dest = out_dir.join(name);
+        fs::write(&dest, &raw)?;
+        println!("extracted {} -> {} ({} bytes)", vp, dest.display(), raw.len());
     }
-    if args.export_semantics {
-        let ref_bytes = fs::read(&args.pack_path)?;
-        let ref_pack = Pack::from_bytes(ref_bytes)?;
-        let mut known_ge: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        if args.poe2_path.exists() && args.schema_path.exists() {
-            let schema = SchemaFile::load(&args.schema_path)?;
-            let idx = BundleIndex::open(&args.poe2_path)?;
-            let mut codecs = BTreeMap::new();
-            let ge_schema = &schema.tables["GrantedEffects"];
-            let ge_raw = idx.extract(&ge_schema.path, &mut codecs)?;
-            let ge_tbl = Dat64Table::parse("GrantedEffects", ge_raw, ge_schema)
-                .map_err(|e| e.to_string())?;
-            for r in 0..ge_tbl.row_count {
-                let id = ge_tbl.get_str(r, "Id");
-                if !id.is_empty() {
-                    known_ge.insert(id);
-                }
+    Ok(())
+}
+
+/// Write the compiled parser and config rules a pack embeds.
+fn cmd_export_rules(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let ref_bytes = fs::read(&args.pack_path)?;
+    let ref_pack = Pack::from_bytes(ref_bytes)?;
+    let pb = ref_pack
+        .embedded_parser_rules()?
+        .ok_or("pack does not embed parser_rules (schema 2 required)")?;
+    let cb = ref_pack
+        .embedded_config_rules()?
+        .ok_or("pack does not embed config_rules (schema 2 required)")?;
+    pob2_mods::rules::RuleSet::from_postcard(pb).map_err(|e| e.to_string())?;
+    pob2_calc::config::ConfigRules::from_postcard(cb).map_err(|e| e.to_string())?;
+    let p_def = deflate(pb)?;
+    let c_def = deflate(cb)?;
+    let out_dir = args
+        .out_dir
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas"));
+    fs::create_dir_all(&out_dir)?;
+    let p_out = out_dir.join(DEFAULT_PARSER_RULES_NAME);
+    let c_out = out_dir.join(DEFAULT_CONFIG_RULES_NAME);
+    fs::write(&p_out, &p_def)?;
+    fs::write(&c_out, &c_def)?;
+    println!(
+        "wrote compiled rules -> {} ({:.1} KB), {} ({:.1} KB)",
+        p_out.display(),
+        p_def.len() as f64 / 1024.0,
+        c_out.display(),
+        c_def.len() as f64 / 1024.0,
+    );
+    Ok(())
+}
+
+/// Build the Data Pack from the client.
+fn cmd_build_pack(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let poe2_path = resolve_poe2_path(args)?;
+    let schema_path = resolve_schema_path(args)?;
+    let semantics_path = asset(&args.semantics_path, DEFAULT_SEMANTICS_NAME)?;
+    let uniques_path = asset(&args.uniques_catalog, DEFAULT_UNIQUES_NAME)?;
+    let out_path = args
+        .pack_out
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("packs/poe2-1_0.pack"));
+
+    let built = build_pack_from_client_as_version(
+        &poe2_path,
+        &schema_path,
+        Some(&uniques_path),
+        Some(&semantics_path),
+        &args.overlays,
+        args.game_version.as_deref(),
+    )?;
+    let (final_bytes, schema_ver) = if args.no_rules {
+        (built.pack_bytes, 1u32)
+    } else {
+        let p_path = asset(&args.parser_rules, DEFAULT_PARSER_RULES_NAME)?;
+        let c_path = asset(&args.config_rules, DEFAULT_CONFIG_RULES_NAME)?;
+        (embed_rules_into_pack(&built.pack_bytes, &p_path, &c_path)?, 2u32)
+    };
+    if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&out_path, &final_bytes)?;
+    let final_pack = Pack::from_bytes(final_bytes)?;
+    println!(
+        "built PoE2 pack -> {} ({:.2} MB | schema={} | embedded_rules={} | hash={} | poe2={} | total={:.2}s)",
+        out_path.display(),
+        final_pack.byte_len() as f64 / 1_048_576.0,
+        schema_ver,
+        final_pack.has_embedded_rules(),
+        &final_pack.pack_hash()[..16],
+        poe2_path.display(),
+        built.timing.total_s,
+    );
+    Ok(())
+}
+
+/// Write the part of a pack the client does not state (stat maps, overlays, hooks).
+fn cmd_export_semantics(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let ref_bytes = fs::read(&args.pack_path)?;
+    let ref_pack = Pack::from_bytes(ref_bytes)?;
+    let mut known_ge: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    if args.poe2_path.exists() && args.schema_path.exists() {
+        let schema = SchemaFile::load(&args.schema_path)?;
+        let idx = BundleIndex::open(&args.poe2_path)?;
+        let mut codecs = BTreeMap::new();
+        let ge_schema = &schema.tables["GrantedEffects"];
+        let ge_raw = idx.extract(&ge_schema.path, &mut codecs)?;
+        let ge_tbl = Dat64Table::parse("GrantedEffects", ge_raw, ge_schema)
+            .map_err(|e| e.to_string())?;
+        for r in 0..ge_tbl.row_count {
+            let id = ge_tbl.get_str(r, "Id");
+            if !id.is_empty() {
+                known_ge.insert(id);
             }
         }
-        let bundle = export_semantics_from_pack(&ref_pack, &schema_version(&args)?, &known_ge)?;
-        let out_path = args
-            .pack_out
-            .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas/skill-stat-map-1.0.1.json"));
-        let txt = serde_json::to_string(&bundle)?;
-        fs::write(&out_path, &txt)?;
-        println!(
-            "wrote semantics bundle -> {} ({:.2} MB | stat_map={} skill_overlays={} synthetic={} minions={} spectres={} config_opts={} hooks={})",
-            out_path.display(),
-            txt.len() as f64 / 1_048_576.0,
-            bundle.skill_stat_map.len(),
-            bundle.skill_overlays.len(),
-            bundle.synthetic_skills.len(),
-            bundle.minions.len(),
-            bundle.spectre_allowlist.len(),
-            bundle.config_options.len(),
-            bundle.hooks.len(),
-        );
-        return Ok(());
     }
-    if args.export_uniques {
-        let ref_bytes = fs::read(&args.pack_path)?;
-        let ref_pack = Pack::from_bytes(ref_bytes)?;
-        let mut client_names: BTreeSet<String> = BTreeSet::new();
-        let mut game_version = ref_pack.header().game_version.clone();
-        if args.poe2_path.exists() && args.schema_path.exists() {
-            let schema = SchemaFile::load(&args.schema_path)?;
-            game_version = schema.game_version.clone();
-            let idx = BundleIndex::open(&args.poe2_path)?;
-            let mut codecs = BTreeMap::new();
-            let usl_schema = &schema.tables["UniqueStashLayout"];
-            let words_schema = &schema.tables["Words"];
-            let usl_tbl = Dat64Table::parse(
-                "UniqueStashLayout",
-                idx.extract(&usl_schema.path, &mut codecs)?,
-                usl_schema,
-            )
-            .map_err(|e| e.to_string())?;
-            let words_tbl = Dat64Table::parse(
-                "Words",
-                idx.extract(&words_schema.path, &mut codecs)?,
-                words_schema,
-            )
-            .map_err(|e| e.to_string())?;
-            for r in 0..usl_tbl.row_count {
-                if let Some(wr) = usl_tbl.get_key(r, "WordsKey") {
-                    if wr < words_tbl.row_count {
-                        let nm = strip_ggg_markup(&words_tbl.get_str(wr, "Text"));
-                        if !nm.is_empty() && !nm.starts_with("[DNT") {
-                            client_names.insert(nm);
-                        }
+    let bundle = export_semantics_from_pack(&ref_pack, &schema_version(args)?, &known_ge)?;
+    let out_path = args
+        .pack_out
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas/skill-stat-map-1.0.1.json"));
+    let txt = serde_json::to_string(&bundle)?;
+    fs::write(&out_path, &txt)?;
+    println!(
+        "wrote semantics bundle -> {} ({:.2} MB | stat_map={} skill_overlays={} synthetic={} minions={} spectres={} config_opts={} hooks={})",
+        out_path.display(),
+        txt.len() as f64 / 1_048_576.0,
+        bundle.skill_stat_map.len(),
+        bundle.skill_overlays.len(),
+        bundle.synthetic_skills.len(),
+        bundle.minions.len(),
+        bundle.spectre_allowlist.len(),
+        bundle.config_options.len(),
+        bundle.hooks.len(),
+    );
+    Ok(())
+}
+
+/// Write the unique roll catalog of a pack, with the client's names.
+fn cmd_export_uniques(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let ref_bytes = fs::read(&args.pack_path)?;
+    let ref_pack = Pack::from_bytes(ref_bytes)?;
+    let mut client_names: BTreeSet<String> = BTreeSet::new();
+    let mut game_version = ref_pack.header().game_version.clone();
+    if args.poe2_path.exists() && args.schema_path.exists() {
+        let schema = SchemaFile::load(&args.schema_path)?;
+        game_version = schema.game_version.clone();
+        let idx = BundleIndex::open(&args.poe2_path)?;
+        let mut codecs = BTreeMap::new();
+        let usl_schema = &schema.tables["UniqueStashLayout"];
+        let words_schema = &schema.tables["Words"];
+        let usl_tbl = Dat64Table::parse(
+            "UniqueStashLayout",
+            idx.extract(&usl_schema.path, &mut codecs)?,
+            usl_schema,
+        )
+        .map_err(|e| e.to_string())?;
+        let words_tbl = Dat64Table::parse(
+            "Words",
+            idx.extract(&words_schema.path, &mut codecs)?,
+            words_schema,
+        )
+        .map_err(|e| e.to_string())?;
+        for r in 0..usl_tbl.row_count {
+            if let Some(wr) = usl_tbl.get_key(r, "WordsKey") {
+                if wr < words_tbl.row_count {
+                    let nm = strip_ggg_markup(&words_tbl.get_str(wr, "Text"));
+                    if !nm.is_empty() && !nm.starts_with("[DNT") {
+                        client_names.insert(nm);
                     }
                 }
             }
         }
-        let cat = export_unique_catalog_from_pack(&ref_pack, &client_names, &game_version);
-        let out_path = args
-            .pack_out
-            .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas/uniques-1.0.1.json"));
-        let txt = serde_json::to_string_pretty(&cat)? + "\n";
-        fs::write(&out_path, &txt)?;
-        println!(
-            "wrote unique catalog -> {} ({:.1} KB | entries={} client_datc64_names={} matched={})",
-            out_path.display(),
-            txt.len() as f64 / 1024.0,
-            cat.uniques.len(),
-            cat.provenance.client_datc64_names,
-            cat.provenance.matched_client_names,
-        );
-        return Ok(());
     }
-    if args.verify_corpus {
-        let poe2_path = resolve_poe2_path(&args)?;
-        let schema_path = resolve_schema_path(&args)?;
-        let rep = run_corpus_parity(
-            &poe2_path,
-            &schema_path,
-            &args.build_path,
-            &args.corpus_path,
-            &args.pack_path,
-            args.uniques_catalog.as_deref(),
-            args.semantics_path.as_deref(),
-            &args.overlays,
-        )?;
-        print!("{}", format_corpus_report(&rep));
-        if let Some(p) = &args.report_out {
-            fs::write(p, serde_json::to_string_pretty(&rep)? + "\n")?;
-            println!("  wrote verify-corpus report -> {}", p.display());
-        }
-        return Ok(());
+    let cat = export_unique_catalog_from_pack(&ref_pack, &client_names, &game_version);
+    let out_path = args
+        .pack_out
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas/uniques-1.0.1.json"));
+    let txt = serde_json::to_string_pretty(&cat)? + "\n";
+    fs::write(&out_path, &txt)?;
+    println!(
+        "wrote unique catalog -> {} ({:.1} KB | entries={} client_datc64_names={} matched={})",
+        out_path.display(),
+        txt.len() as f64 / 1024.0,
+        cat.uniques.len(),
+        cat.provenance.client_datc64_names,
+        cat.provenance.matched_client_names,
+    );
+    Ok(())
+}
+
+/// Compare builds calculated with a fresh pack and a reference pack.
+fn cmd_verify_corpus(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let poe2_path = resolve_poe2_path(args)?;
+    let schema_path = resolve_schema_path(args)?;
+    let rep = run_corpus_parity(
+        &poe2_path,
+        &schema_path,
+        &args.build_path,
+        &args.corpus_path,
+        &args.pack_path,
+        args.uniques_catalog.as_deref(),
+        args.semantics_path.as_deref(),
+        &args.overlays,
+    )?;
+    print!("{}", format_corpus_report(&rep));
+    if let Some(p) = &args.report_out {
+        fs::write(p, serde_json::to_string_pretty(&rep)? + "\n")?;
+        println!("  wrote verify-corpus report -> {}", p.display());
     }
-    if args.smoke_calc {
-        let poe2_path = resolve_poe2_path(&args)?;
-        let schema_path = resolve_schema_path(&args)?;
-        let rep = run_smoke_calc(
-            &poe2_path,
-            &schema_path,
-            &args.build_path,
-            &args.pack_path,
-            args.uniques_catalog.as_deref(),
-            args.semantics_path.as_deref(),
-            &args.overlays,
-        )?;
-        print!("{}", format_smoke_report(&rep));
-        if let Some(p) = &args.report_out {
-            fs::write(p, serde_json::to_string_pretty(&rep)? + "\n")?;
-            println!("  wrote smoke-calc report -> {}", p.display());
-        }
-        return Ok(());
+    Ok(())
+}
+
+/// Calculate one build with a fresh pack.
+fn cmd_smoke_calc(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let poe2_path = resolve_poe2_path(args)?;
+    let schema_path = resolve_schema_path(args)?;
+    let rep = run_smoke_calc(
+        &poe2_path,
+        &schema_path,
+        &args.build_path,
+        &args.pack_path,
+        args.uniques_catalog.as_deref(),
+        args.semantics_path.as_deref(),
+        &args.overlays,
+    )?;
+    print!("{}", format_smoke_report(&rep));
+    if let Some(p) = &args.report_out {
+        fs::write(p, serde_json::to_string_pretty(&rep)? + "\n")?;
+        println!("  wrote smoke-calc report -> {}", p.display());
     }
-    if args.verify_pack {
-        let poe2_path = resolve_poe2_path(&args)?;
-        let schema_path = resolve_schema_path(&args)?;
-        let built = build_pack_from_client_with_overlays(
-            &poe2_path,
-            &schema_path,
-            args.uniques_catalog.as_deref(),
-            args.semantics_path.as_deref(),
-            &args.overlays,
-        )?;
-        if let Some(outp) = &args.pack_out {
-            fs::write(outp, &built.pack_bytes)?;
-            println!("wrote zero-PoB pack -> {} ({} bytes)", outp.display(), built.pack_bytes.len());
-        }
-        let rep = verify_pack_against_ref(&built, &args.pack_path)?;
-        println!(
-            "=== pob2-ggpk verify-pack (zero-PoB pack -> pob2_data::Pack::from_bytes + verify()) ==="
-        );
-        println!(
-            "  Pack bytes: {:.2} MB (built={} vs ref={:.2} MB) | verify_ok={} | hash={}",
-            rep.built_pack_bytes as f64 / 1_048_576.0,
-            rep.built_pack_bytes,
-            rep.ref_pack_bytes as f64 / 1_048_576.0,
-            rep.verify_ok,
-            &rep.built_pack_hash[..16]
-        );
-        println!(
-            "  Timing: total={:.3}s (index={:.3}s, extract={:.3}s, assemble={:.3}s, encode={:.3}s, verify={:.3}s)",
-            rep.timing.total_s,
-            rep.timing.index_s,
-            rep.timing.extract_s,
-            rep.timing.assemble_s,
-            rep.timing.encode_s,
-            rep.timing.verify_s
-        );
-        println!(
-            "  Tree: nodes={}/{} (built={}) edges={}/{} anoints={}/{} jewel_slots={}/{} (exact={}) classes={}/{} stat_lines={}/{}",
-            rep.tree_nodes_overlap,
-            rep.tree_nodes_ref,
-            rep.tree_nodes_built,
-            rep.tree_edges_overlap,
-            rep.tree_edges_ref,
-            rep.tree_anoint_recipes_built,
-            rep.tree_anoint_recipes_ref,
-            rep.tree_jewel_slots_built,
-            rep.tree_jewel_slots_ref,
-            rep.tree_jewel_slots_exact,
-            rep.tree_classes_built,
-            rep.tree_classes_ref,
-            rep.tree_node_stats_exact_lines,
-            rep.tree_node_stats_ref_lines
-        );
-        println!(
-            "  Items: bases={}/{} (built={}) runes={}/{} emotions={}/{} uniques={}/{} (built={})",
-            rep.bases_overlap,
-            rep.bases_ref,
-            rep.bases_built,
-            rep.runes_built,
-            rep.runes_ref,
-            rep.emotions_built,
-            rep.emotions_ref,
-            rep.uniques_overlap,
-            rep.uniques_ref,
-            rep.uniques_built
-        );
-        println!(
-            "  Skills & Monsters: gems_name={}/{} (built={}) skills={}/{} spectres={}/{}",
-            rep.gems_name_overlap,
-            rep.gems_ref,
-            rep.gems_built,
-            rep.skills_built,
-            rep.skills_ref,
-            rep.spectres_built,
-            rep.spectres_ref
-        );
-        println!(
-            "  Constants: gameConstants={}/{} Character.ot={}/{} Monster.ot={}/{} monsterLife={}/{}",
-            rep.constants_game_exact,
-            rep.constants_game_ref,
-            rep.constants_char_ot_exact,
-            rep.constants_char_ot_ref,
-            rep.constants_monster_ot_exact,
-            rep.constants_monster_ot_ref,
-            rep.constants_monster_life_exact,
-            rep.constants_monster_life_ref
-        );
-        println!("  Remaining gaps ({}):", rep.remaining_gaps.len());
-        for g in &rep.remaining_gaps {
-            println!("    - {g}");
-        }
-        if let Some(p) = &args.report_out {
-            fs::write(p, serde_json::to_string_pretty(&rep)? + "\n")?;
-            println!("wrote verify-pack report -> {}", p.display());
-        }
-        return Ok(());
+    Ok(())
+}
+
+/// Build a pack and count what it shares with a reference pack.
+fn cmd_verify_pack(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let poe2_path = resolve_poe2_path(args)?;
+    let schema_path = resolve_schema_path(args)?;
+    let built = build_pack_from_client_with_overlays(
+        &poe2_path,
+        &schema_path,
+        args.uniques_catalog.as_deref(),
+        args.semantics_path.as_deref(),
+        &args.overlays,
+    )?;
+    if let Some(outp) = &args.pack_out {
+        fs::write(outp, &built.pack_bytes)?;
+        println!("wrote zero-PoB pack -> {} ({} bytes)", outp.display(), built.pack_bytes.len());
     }
-    let schema_path = resolve_schema_path(&args)?;
+    let rep = verify_pack_against_ref(&built, &args.pack_path)?;
+    println!(
+        "=== pob2-ggpk verify-pack (zero-PoB pack -> pob2_data::Pack::from_bytes + verify()) ==="
+    );
+    println!(
+        "  Pack bytes: {:.2} MB (built={} vs ref={:.2} MB) | verify_ok={} | hash={}",
+        rep.built_pack_bytes as f64 / 1_048_576.0,
+        rep.built_pack_bytes,
+        rep.ref_pack_bytes as f64 / 1_048_576.0,
+        rep.verify_ok,
+        &rep.built_pack_hash[..16]
+    );
+    println!(
+        "  Timing: total={:.3}s (index={:.3}s, extract={:.3}s, assemble={:.3}s, encode={:.3}s, verify={:.3}s)",
+        rep.timing.total_s,
+        rep.timing.index_s,
+        rep.timing.extract_s,
+        rep.timing.assemble_s,
+        rep.timing.encode_s,
+        rep.timing.verify_s
+    );
+    println!(
+        "  Tree: nodes={}/{} (built={}) edges={}/{} anoints={}/{} jewel_slots={}/{} (exact={}) classes={}/{} stat_lines={}/{}",
+        rep.tree_nodes_overlap,
+        rep.tree_nodes_ref,
+        rep.tree_nodes_built,
+        rep.tree_edges_overlap,
+        rep.tree_edges_ref,
+        rep.tree_anoint_recipes_built,
+        rep.tree_anoint_recipes_ref,
+        rep.tree_jewel_slots_built,
+        rep.tree_jewel_slots_ref,
+        rep.tree_jewel_slots_exact,
+        rep.tree_classes_built,
+        rep.tree_classes_ref,
+        rep.tree_node_stats_exact_lines,
+        rep.tree_node_stats_ref_lines
+    );
+    println!(
+        "  Items: bases={}/{} (built={}) runes={}/{} emotions={}/{} uniques={}/{} (built={})",
+        rep.bases_overlap,
+        rep.bases_ref,
+        rep.bases_built,
+        rep.runes_built,
+        rep.runes_ref,
+        rep.emotions_built,
+        rep.emotions_ref,
+        rep.uniques_overlap,
+        rep.uniques_ref,
+        rep.uniques_built
+    );
+    println!(
+        "  Skills & Monsters: gems_name={}/{} (built={}) skills={}/{} spectres={}/{}",
+        rep.gems_name_overlap,
+        rep.gems_ref,
+        rep.gems_built,
+        rep.skills_built,
+        rep.skills_ref,
+        rep.spectres_built,
+        rep.spectres_ref
+    );
+    println!(
+        "  Constants: gameConstants={}/{} Character.ot={}/{} Monster.ot={}/{} monsterLife={}/{}",
+        rep.constants_game_exact,
+        rep.constants_game_ref,
+        rep.constants_char_ot_exact,
+        rep.constants_char_ot_ref,
+        rep.constants_monster_ot_exact,
+        rep.constants_monster_ot_ref,
+        rep.constants_monster_life_exact,
+        rep.constants_monster_life_ref
+    );
+    println!("  Remaining gaps ({}):", rep.remaining_gaps.len());
+    for g in &rep.remaining_gaps {
+        println!("    - {g}");
+    }
+    if let Some(p) = &args.report_out {
+        fs::write(p, serde_json::to_string_pretty(&rep)? + "\n")?;
+        println!("wrote verify-pack report -> {}", p.display());
+    }
+    Ok(())
+}
+
+/// Read every table of the schema and print how the client compares with the pack.
+fn cmd_report(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let schema_path = resolve_schema_path(args)?;
     let schema = SchemaFile::load(&schema_path)?;
 
-    let poe2_path = resolve_poe2_path(&args)?;
+    let poe2_path = resolve_poe2_path(args)?;
     let t0 = Instant::now();
     let idx = BundleIndex::open(&poe2_path)?;
     let index_s = t0.elapsed().as_secs_f64();
@@ -1212,6 +1225,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("wrote extended report -> {}", p.display());
     }
     Ok(())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args = parse_cli(std::env::args().skip(1))?;
+    if args.help {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    type Command = fn(&CliArgs) -> Result<(), Box<dyn std::error::Error>>;
+    let commands: [(bool, Command); 10] = [
+        (args.inventory, cmd_inventory),
+        (args.dump_lists, cmd_dump_lists),
+        (args.extract_raw, cmd_extract_raw),
+        (args.export_rules, cmd_export_rules),
+        (args.build_pack, cmd_build_pack),
+        (args.export_semantics, cmd_export_semantics),
+        (args.export_uniques, cmd_export_uniques),
+        (args.verify_corpus, cmd_verify_corpus),
+        (args.smoke_calc, cmd_smoke_calc),
+        (args.verify_pack, cmd_verify_pack),
+    ];
+    let run = commands.iter().find(|(chosen, _)| *chosen).map_or(cmd_report as Command, |(_, run)| *run);
+    run(&args)
 }
 
 #[cfg(test)]
