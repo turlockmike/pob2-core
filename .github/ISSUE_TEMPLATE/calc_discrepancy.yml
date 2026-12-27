@@ -2,13 +2,12 @@ name: Calculation Discrepancy
 description: Report a PoE2 skill, support, item, or defence number that differs from in-game or PoB2
 labels: ["calc", "accuracy"]
 body:
-  - type: dropdown
-    id: ruleset
+  - type: input
+    id: version
     attributes:
-      label: Ruleset
-      options:
-        - "0.5 / 0.5.5h (Early Access)"
-        - "1.0 / 1.0.0 (Conquerors of Wraeclast)"
+      label: Game version
+      description: Only PoE2 1.0 is supported.
+      placeholder: "e.g., 1.0.1"
     validations:
       required: true
   - type: input

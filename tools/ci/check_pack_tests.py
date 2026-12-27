@@ -2,7 +2,7 @@
 """Check that tools/ci/test-no-pack.sh knows every Rust test that opens a Data Pack.
 
 `packs/` is not in git, so CI runs the tests twice: the pack-free set on every OS
-(tools/ci/test-no-pack.sh) and the whole workspace on Linux with the downloaded 0.5 pack. A new
+(tools/ci/test-no-pack.sh) and the whole workspace on Linux with the downloaded pack. A new
 unit test that opens a pack has to be added to PACK_UNIT_TESTS, or the pack-free jobs fail with
 `pack.not_found`. This script finds such tests in the source, following calls to helpers, and
 fails when the script's lists and the source disagree in either direction:
@@ -160,22 +160,22 @@ def problems(units, targets, listed, free):
 
 def selftest():
     src = '''
-    fn prod() { Pack::open("packs/poe2-0_5.pack"); }
+    fn prod() { Pack::open("packs/poe2-1_0.pack"); }
     #[cfg(test)]
     mod tests {
         static P: OnceLock<Pack> = OnceLock::new();
-        fn helper() -> Pack { Pack::open(root().join("packs/poe2-0_5.pack")).unwrap() }
+        fn helper() -> Pack { Pack::open(root().join("packs/poe2-1_0.pack")).unwrap() }
         fn v1() -> Option<Pack> { let p = root().join("packs/poe2-1_0.pack"); if !p.is_file() { return None; } Pack::open(p).ok() }
         fn nested() { helper() }
         #[test]
-        fn direct() { std::fs::read("packs/poe2-0_5.pack").unwrap(); }
+        fn direct() { std::fs::read("packs/poe2-1_0.pack").unwrap(); }
         #[test]
         #[should_panic]
         fn through_helpers() { let c = '"'; nested(); }
         #[test]
         fn optional() { let Some(p) = v1() else { return }; }
         #[test]
-        fn free() { /* helper() */ let s = r#"helper() { "#; assert_eq!(parse("--pack packs/poe2-0_5.pack"), 1); }
+        fn free() { /* helper() */ let s = r#"helper() { "#; assert_eq!(parse("--pack packs/poe2-1_0.pack"), 1); }
     }'''
     got = reach([i for i in parse(src, "a::b") if i.in_tests])
     want = {"direct": {"required"}, "through_helpers": {"required"}, "optional": {"optional"}, "free": {"maybe"}}

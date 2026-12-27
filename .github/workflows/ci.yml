@@ -1,10 +1,10 @@
 # CI: lint + wasm on Linux, Windows clippy, pack-free Rust/SDK/UI tests on Linux/Windows/macOS,
 # plus pack-backed selftest, coverage, and Phase 0-6 parity on Linux.
 #
-# packs/ is gitignored (built from the PoB2 fork with LuaJIT), so the 3-OS test step runs the
-# pack-free set in tools/ci/test-no-pack.sh. `pack-tests` downloads the released 0.5 pack and runs
-# the whole workspace, so a test left out of the pack-free set still runs there. No job has the 1.0
-# pack: tests that need it return early (tools/ci/check_pack_tests.py prints how many).
+# packs/ is gitignored (built from an installed game), so the 3-OS test step runs the pack-free set
+# in tools/ci/test-no-pack.sh. `pack-tests` downloads the released pack pinned in tools/get-pack.py
+# and runs the whole workspace, so a test left out of the pack-free set still runs there. Until that
+# release exists the job says so in a warning and runs nothing; any other download error fails it.
 name: CI
 
 on:
@@ -99,17 +99,41 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Download SHA-256 verified pack
-        run: python tools/get-pack.py
+        id: pack
+        run: |
+          code=0
+          python tools/get-pack.py || code=$?
+          if [ "$code" = 3 ]; then
+            echo "::warning title=Pack tests did not run::The Data Pack pinned in tools/get-pack.py is not published, so the pack-backed tests and the oracle parity gate were skipped. See CONTRIBUTING.md, Releasing a pack."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          elif [ "$code" = 0 ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            exit "$code"
+          fi
       - name: CLI selftest
+        if: steps.pack.outputs.available == 'true'
         run: |
           cargo build --release --locked -p pob2-cli --bin pob2
           ./target/release/pob2 --selftest
-      - name: Rust tests (whole workspace, with the 0.5 pack)
+      - name: Rust tests (whole workspace, with the pack)
+        if: steps.pack.outputs.available == 'true'
         run: cargo test --workspace --release --locked --no-fail-fast
+      - name: wasm and native answer the same (Node)
+        if: steps.pack.outputs.available == 'true'
+        run: |
+          cargo build --release --locked --target wasm32-unknown-unknown -p pob2-wasm
+          node --test sdk/ts/test/wasm.test.js
       - name: Phase 0-6 oracle parity gate
-        run: cargo run --release --locked -p pob2-parity -- --phase 6 --corpus fixtures/corpus.json --snapshots fixtures/snapshots --pack packs/poe2-0_5.pack --out /tmp/phase6.parity.json
+        if: steps.pack.outputs.available == 'true'
+        run: cargo run --release --locked -p pob2-parity -- --phase 6 --corpus fixtures/corpus.json --snapshots fixtures/snapshots --pack packs/poe2-1_0.pack --out /tmp/phase6.parity.json

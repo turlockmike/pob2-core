@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Rust tests that run without the gitignored Data Pack (packs/poe2-0_5.pack, parser-rules.json,
-# config-rules.json). Used by .github/workflows/ci.yml on every OS; run locally the same way:
+# Rust tests that run without the gitignored Data Pack (packs/poe2-1_0.pack). Used by .github/workflows/ci.yml on every OS; run locally the same way:
 #   bash tools/ci/test-no-pack.sh
 #
 # Pack-dependent tests fail loudly when packs/ is missing (CAP-12 parity must never silently
@@ -31,9 +30,24 @@ PACK_UNIT_TESTS=(
   tests::wasm_engine_full_phase6_surface
   tests::wasm_engine_phase10_combo_and_optimize
   tests::c_abi_roundtrip_and_batch
-  tests::wasm_engine_single_file_pack_uses_embedded_rules
   tests::wasm_engine_realism_rpc_surface
   tests::wasm_session_replace_item_keeps_innate_group
+  gems::tests::gem_table_and_rank_gems_work_on_1_0_pack
+  ggg_build::tests::export_emits_additional_text_on_attribute_passives_and_sanitizes_braces
+  mcp::tests::mcp_handshake_tools_list_and_calls_work_over_warm_engine
+  optimize::respec_tests::protect_qol_identifies_aoe_ms_reservation_notables_and_blocks_refunding_them
+  optimize::respec_tests::subtree_refund_and_multihop_bridge_stay_connected
+  phase6::tests::search_auto_injects_poe1_traps_without_false_positives
+  search::tests::search_spectres_domain_returns_ids_names_and_spirit_costs
+  tests::wasm_engine_refuses_a_pack_without_rules
+  weights::tests::all_fallback_bases_exist_in_v1_0_pack
+  weights::tests::all_new_probe_mod_lines_parse_under_v1_0_parser
+  weights::tests::squire_weapon_weights_cover_full_poe2_1_0_pool_and_block_zero_crit_bases
+  weights::tests::weights_batch_all_and_jewels_share_snapshot
+  weights::tests::weights_comma_separated_slot_list_returns_custom_scope
+  weights::tests::weights_emit_positive_expected_roll_and_typical_score
+  weights::tests::weights_relative_currency_omits_price_option
+  weights::tests::weights_unique_mode_handles_jewels_and_ranged_uniques
 )
 skips=()
 for t in "${PACK_UNIT_TESTS[@]}"; do skips+=(--skip "$t"); done

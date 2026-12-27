@@ -23,6 +23,6 @@ body:
     attributes:
       label: Environment
       description: OS, git commit/release version, and pack version.
-      placeholder: "Windows 11 / commit ... / packs/poe2-0_5.pack"
+      placeholder: "Windows 11 / commit ... / packs/poe2-1_0.pack"
     validations:
       required: true
