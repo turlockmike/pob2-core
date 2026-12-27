@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 
 DEFAULT_URL = "https://github.com/turlockmike/pob2-core/releases/download/pack-1.0.1/poe2-1_0.pack"
-DEFAULT_SHA256 = "43bba75d9df545cd64acc15079589c4cd05992626299ef9d34648456388b179e"
+DEFAULT_SHA256 = "dba1e5c82a0e7635ddbdf6eae2e2305b2b8d507d1279e2ffa1ed88c465147524"
 MAGIC = b"POB2PACK"
 TIMEOUT_S = 60
 CHUNK_BYTES = 256 * 1024
