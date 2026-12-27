@@ -14,7 +14,7 @@ use crate::poe2_ext::{dmg_keyword, strip_seconds, take_charge, take_dmg_type, ta
 /// rules. `s` is already trimmed and ASCII-lowercased by [`crate::poe2_ext::try_parse`].
 pub(crate) fn try_parse(s: &str) -> Option<Vec<Mod>> {
     parse_grants_and_triggers(s)
-        .or_else(|| parse_archon_infusion_darkness_flame(s))
+        .or_else(|| parse_archon_infusion_flame(s))
         .or_else(|| parse_charges_combo_volatility_rage(s))
         .or_else(|| parse_armour_deflect_block_recoup(s))
         .or_else(|| parse_ailments_debuffs_ground(s))
@@ -207,10 +207,10 @@ fn parse_grants_and_triggers(s: &str) -> Option<Vec<Mod>> {
     None
 }
 
-// ----------------------------------------------------------------------------- 2. Archon, Infusions, Darkness & Infernal Flame
+// ----------------------------------------------------------------------------- 2. Archon, Infusions & Infernal Flame
 
-/// Archon Buffs, Elemental Infusions, Embrace the Darkness, and Pyromantic Pact / Infernal Flame.
-fn parse_archon_infusion_darkness_flame(s: &str) -> Option<Vec<Mod>> {
+/// Archon Buffs, Elemental Infusions, and Pyromantic Pact / Infernal Flame.
+fn parse_archon_infusion_flame(s: &str) -> Option<Vec<Mod>> {
     // Elemental Infusion Remnants conversions & limits
     if let Some(r) = s.strip_prefix("create ") {
         if let Some((to_ele, r)) = take_ele(r) {
@@ -287,18 +287,6 @@ fn parse_archon_infusion_darkness_flame(s: &str) -> Option<Vec<Mod>> {
             }
             if !mods.is_empty() {
                 return Some(mods);
-            }
-        }
-    }
-    // Embrace the Darkness
-    if s == "damage taken is reserved from darkness before being taken from life or energy shield" {
-        return Some(vec![Mod::flag("DarknessAbsorbsDamage")]);
-    }
-    if let Some(r) = s.strip_prefix("darkness reservation lasts for ") {
-        let (secs, r) = take_num(r)?;
-        if let Some(r) = r.strip_prefix(' ').and_then(strip_seconds) {
-            if r.is_empty() {
-                return Some(vec![Mod::num("DarknessReservationDuration", ModKind::Base, secs)]);
             }
         }
     }

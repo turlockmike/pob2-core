@@ -55,7 +55,7 @@ pub const STATS: &[NativeStat] = &[
     NativeStat { stat: "active_skill_all_elemental_exposure_compounding_magnitude_cap", gems: &["Frost Bomb"], map: acknowledged },
     // Comet / Firestorm / Spark / Ice Nova: "Consumes a <Element> Infusion if possible". The flags
     // carry no number; the consuming effect is the stats above (Comet's and Ice Nova's infused
-    // blast / Chilled Ground have no stat in the 0.5 pack).
+    // blast / Chilled Ground have no stat in the client).
     NativeStat { stat: "active_skill_consumes_a_fire_infusion", gems: &["Comet", "Firestorm"], map: acknowledged },
     NativeStat { stat: "active_skill_consumes_a_cold_infusion", gems: &["Firestorm", "Ice Nova"], map: acknowledged },
     NativeStat { stat: "active_skill_consumes_a_lightning_infusion", gems: &["Firestorm"], map: acknowledged },

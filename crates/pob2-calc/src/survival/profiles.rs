@@ -220,7 +220,7 @@ pub struct SustainedDoTReport {
     pub ele_ground: DotChannelReport,
     /// Non-Poison Chaos DoT (e.g. Caustic Ground, `2x` damage to ES unless CI or `ChaosNotDoubleESDamage`).
     pub non_poison_chaos: DotChannelReport,
-    /// Poison DoT (`100%` ES bypass straight to Life+Ward unless CI or 0.5 Decree of Loyalty).
+    /// Poison DoT (`100%` ES bypass straight to Life+Ward unless CI or Decree of Loyalty).
     pub poison: DotChannelReport,
     /// Bleed DoT on player (`1x` moving per `Character.ot:243`, CI immune).
     pub bleed_standard: DotChannelReport,
@@ -459,7 +459,7 @@ pub fn evaluate_pinnacle_boss_cycle(
         p.mana = (p.mana + mana_gain).min(full.mana);
         p.life = (p.life + life_gain).min(full.life);
         p.ward = (p.ward + ward_gain).min(full.ward);
-        // Apply ongoing chip + degen damage over `t_slam` through the exact 0.5 stack
+        // Apply ongoing chip + degen damage over `t_slam` through the exact pool order
         deplete_hit_pools(p, FIRE, ongoing_dps * t_slam, inp)
     };
 

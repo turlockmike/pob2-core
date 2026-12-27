@@ -115,7 +115,7 @@ pub struct SurvivalInputs {
     pub mom_share: f64,
     pub chaos_inoculation: bool,
     pub chaos_not_double_es: bool,
-    /// True if 0.5 Decree of Loyalty / equivalent prevents DoT from bypassing ES.
+    /// True if Decree of Loyalty / equivalent prevents DoT from bypassing ES.
     pub dot_cannot_bypass_es: bool,
     /// True if Wicked Ward / equivalent prevents ES recharge interruption on hit/DoT.
     pub es_recharge_uninterruptible: bool,

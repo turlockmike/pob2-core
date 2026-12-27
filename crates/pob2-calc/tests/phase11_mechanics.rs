@@ -352,7 +352,7 @@ fn sibling_skill_stats_are_mapped_like_their_pob2_siblings() {
 
 #[test]
 fn whirling_slash_nova_radius_follows_whirlwind_stages() {
-    // The 0.5 pack gives Whirling Slash no base `radius`, so no AreaOfEffectRadius output exists
+    // The client gives Whirling Slash no base `radius`, so no AreaOfEffectRadius output exists
     // to move; check the mapped mod against the stage multiplier PoB2's config sets instead.
     let (mods, _) = translate_effect("WhirlingSlashPlayer");
     let nova: Vec<_> = mods.into_iter().filter(|m| &*m.name == "AreaOfEffect" && m.kind == pob2_mods::ModKind::Base).collect();

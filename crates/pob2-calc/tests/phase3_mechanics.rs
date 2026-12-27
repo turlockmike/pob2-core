@@ -1,5 +1,5 @@
 //! CAP-06 §6.6 / §6.8, CAP-08 §6.1–6.5 Phase 3 parity: Spirit / Mana / Life reservation,
-//! charges, curse / mark limits, Darkness and regeneration recovery outputs of every Phase 2
+//! charges, curse / mark limits, Nightguard and regeneration recovery outputs of every Phase 2
 //! oracle evaluation, plus the exact moonlaif Spirit reservation.
 
 mod common;
@@ -31,7 +31,7 @@ fn load_doc(input: &J) -> BuildDoc {
 }
 
 fn is_p3(k: &str) -> bool {
-    ["Reserv", "reserved", "Charges", "RegenRecovery", "CurseLimit", "MarkLimit", "Darkness"].iter().any(|s| k.contains(s))
+    ["Reserv", "reserved", "Charges", "RegenRecovery", "CurseLimit", "MarkLimit", "Nightguard"].iter().any(|s| k.contains(s))
 }
 
 #[test]

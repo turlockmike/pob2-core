@@ -16,7 +16,7 @@
 //!     mark limits, flask / charm effect and limits, regeneration, degeneration, recovery,
 //!     movement / action speed);
 //!   - `output.*`: every oracle output of the Phase 3 families ([`is_phase3_key`]: reservation,
-//!     charges, regeneration recovery, curse / mark limits, Darkness, flask charges) plus
+//!     charges, regeneration recovery, curse / mark limits, Nightguard, flask charges) plus
 //!     [`OUTPUT_KEYS`]; an [`OUTPUT_KEYS`] key absent in the oracle must stay absent;
 //!   - `phase3.absent_keys_present`: the oracle's Phase 3 `absent` keys must stay absent;
 //!   - `enemy.*`: every enemy output the oracle reports (`EnemyCurseLimit`, stun, regeneration,
@@ -51,8 +51,8 @@ pub const PHASE3_SCHEMA: &str = "pob2-oracle-phase3/1";
 /// Phase 3 adversarial oracle looked up beside the corpus (`<corpus dir>/adversarial/…`).
 pub const ADVERSARIAL3_FILE: &str = "adversarial/phase3_adversarial.oracle.json";
 /// Name fragments of the Phase 3 output families: reservation, charges, regeneration recovery,
-/// curse / mark limits and Darkness (CAP-06 §6.6, §6.8; CAP-08 §6.2, §6.5).
-pub const PHASE3_OUTPUT_FRAGMENTS: [&str; 7] = ["Reserv", "reserved", "Charges", "RegenRecovery", "CurseLimit", "MarkLimit", "Darkness"];
+/// curse / mark limits and Nightguard (CAP-06 §6.6, §6.8; CAP-08 §6.2, §6.5).
+pub const PHASE3_OUTPUT_FRAGMENTS: [&str; 7] = ["Reserv", "reserved", "Charges", "RegenRecovery", "CurseLimit", "MarkLimit", "Nightguard"];
 /// Name fragments of the Phase 3 player outputs beyond [`PLAYER_KEYS`]: reservation pools,
 /// regeneration recovery, ES recharge, recoverable pools and flask recovery.
 pub const PHASE3_PLAYER_FRAGMENTS: [&str; 6] = ["Reserved", "Unreserved", "RegenRecovery", "Recharge", "Recoverable", "FlaskRecovery"];

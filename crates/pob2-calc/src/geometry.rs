@@ -776,7 +776,7 @@ mod tests {
     }
 
     #[test]
-    fn light_stun_threshold_and_poise_escalation_cycles_match_0_5_5_constants() {
+    fn light_stun_threshold_and_poise_escalation_cycles_match_client_constants() {
         // Below 15% raw -> clamped to 0%
         let low = evaluate_light_stun(100.0, 1000.0, false, false, 1.0);
         assert_eq!(low.effective_chance_pct, 0.0);

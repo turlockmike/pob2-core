@@ -18,11 +18,11 @@
       ],
       "id": "grim-feast",
       "matched": "claim",
-      "message": "WRONG FOR PoE2 1.0.1: \"Grim Feast gives Energy Shield remnants / ES overflow\" (Grim Feast (0.5 Minion Revival)). Correct: PoE2 Grim Feast is a Minion Revival skill: it stores 35% of dead reviving Minions' max Life in a Grim Remnant for Grim Resurrection and gives the player no ES. ES overflow comes from Meditate; Runic Ward remnants come from Remnants of Kalguur.",
+      "message": "WRONG FOR PoE2 1.0.1: \"Grim Feast gives Energy Shield remnants / ES overflow\" (Grim Feast (Minion Revival)). Correct: PoE2 Grim Feast is a Minion Revival skill: it stores 35% of dead reviving Minions' max Life in a Grim Remnant for Grim Resurrection and gives the player no ES. ES overflow comes from Meditate; Runic Ward remnants come from Remnants of Kalguur.",
       "patch": "1.0.1",
       "status": "Redesigned",
       "term": "Grim Feast gives ES remnants",
-      "title": "Grim Feast (0.5 Minion Revival)"
+      "title": "Grim Feast (Minion Revival)"
     }
   ],
   "verified": "2026-12-23"

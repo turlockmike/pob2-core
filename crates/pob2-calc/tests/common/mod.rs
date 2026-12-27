@@ -1,4 +1,4 @@
-//! Shared fixtures for the pob2-calc parity tests: the real 0.5 Data Pack, the parser and
+//! Shared fixtures for the pob2-calc parity tests: the 1.0 Data Pack, the parser and
 //! config rule bytes, BuildDoc imports of moonlaif and the adversarial builds, and a test-side
 //! CAP-04 adapter that fills [`TreeInput`] from the oracle's tree probe (allocated nodes with
 //! PoB's own `node.modList` when captured, else the node stat lines parsed exactly like
@@ -27,7 +27,7 @@ pub fn repo() -> PathBuf {
 /// File bytes under the repo root (loud failure with the generating command).
 pub fn bytes(rel: &str) -> Vec<u8> {
     let p = repo().join(rel);
-    std::fs::read(&p).unwrap_or_else(|e| panic!("cannot read {}: {e} (packs/ is generated: pob2-pack build, gen/extract_rules.lua, tools/pack-exporter/gen_config_rules.py)", p.display()))
+    std::fs::read(&p).unwrap_or_else(|e| panic!("cannot read {}: {e} (packs/ is generated: `cargo run --release -p pob2-ggpk -- build-pack`)", p.display()))
 }
 
 pub fn json(rel: &str) -> J {

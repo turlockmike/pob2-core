@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-const P5_BUILDS: [&str; 7] = [
+const P5_BUILDS: [&str; 8] = [
     "p5_01_fulldps_player_ailments",
     "p5_02_fulldps_minions_il_weaponsets",
     "p5_03_ehp_armour_evasion_block_deflect",
@@ -19,6 +19,7 @@ const P5_BUILDS: [&str; 7] = [
     "p5_05_ehp_edge_cases",
     "p5_06_breakdowns_multi_source",
     "p5_07_ci_enemy_crit_ailment_degen",
+    "p5_08_states_from_skills_and_gems",
 ];
 
 fn repo() -> PathBuf {

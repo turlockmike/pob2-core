@@ -16,7 +16,7 @@ use pob2_calc::item::{LineSection, ParsedItem};
 use pob2_model::{itemtext, resolve, ModSection, Rarity};
 use pob2_mods::{ModKind, ModValue};
 
-/// Every fixture except `alfred_example` (its base `Expert Hexer's Robe` is not in the 0.5 pack).
+/// Every fixture except `alfred_example` (its base `Expert Hexer's Robe` is not in the pack).
 const FIXTURES: [&str; 15] = [
     "rare_body_armour",
     "unique_belt",
@@ -35,7 +35,7 @@ const FIXTURES: [&str; 15] = [
     "pob_spec_darkness_enthroned",
 ];
 
-/// Real 0.5 item text that PoB2's ModParser leaves unmatched whatever the import format: the
+/// Real item text that PoB2's ModParser leaves unmatched whatever the import format: the
 /// Headhunter effect and a charm's trigger condition (both straight from the pack's item data).
 const NOT_STAT_LINES: [&str; 2] = ["When you kill a Rare monster, you gain its Modifiers for 60 seconds", "Used when you become Frozen"];
 

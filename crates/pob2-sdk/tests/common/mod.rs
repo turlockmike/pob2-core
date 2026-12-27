@@ -20,13 +20,13 @@ pub fn read_json(rel: &str) -> Value {
     serde_json::from_str(&read(rel)).unwrap()
 }
 
-/// `packs/poe2-1_0.pack` (gitignored; built by `pob2-pack build`). Missing ⇒ loud failure.
+/// `packs/poe2-1_0.pack` (gitignored; built by `pob2-ggpk build-pack`). Missing ⇒ loud failure.
 pub fn pack() -> &'static pob2_data::Pack {
     static PACK: OnceLock<pob2_data::Pack> = OnceLock::new();
     PACK.get_or_init(|| {
         let p = repo_root().join("packs/poe2-1_0.pack");
         pob2_data::Pack::open(&p).unwrap_or_else(|e| {
-            panic!("cannot open {}: {e}; build it with `cargo run --release -p pob2-pack -- build --fork vendor/PathOfBuilding-PoE2 --ir-out packs/ir --out packs/poe2-1_0.pack --coverage packs/coverage.json`", p.display())
+            panic!("cannot open {}: {e}; build it with `cargo run --release -p pob2-ggpk -- build-pack`", p.display())
         })
     })
 }

@@ -1,4 +1,4 @@
-//! CAP-08 / CAP-06 / CAP-10 mechanics on small hand-built PoB XML builds (real 0.5 Data Pack):
+//! CAP-08 / CAP-06 / CAP-10 mechanics on small hand-built PoB XML builds (1.0 Data Pack):
 //! the natively registered Bonestorm `preDamageFunc`, unsupported-hook attribution to the main
 //! skill only, crossbow ammo / reload, the Withered debuff and per-query `customMods` merging.
 //! Expectations are PoB2 formulas (CalcOffence / CalcPerform / ConfigTab), not oracle captures.
