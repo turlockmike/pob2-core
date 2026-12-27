@@ -111,7 +111,9 @@ impl CalcData {
     pub fn catalog(&self, pack: &Pack) -> Result<Arc<SkillCatalog>, ErrorObject> {
         let load = || {
             let mut cat = SkillCatalog::from_pack(pack)?;
-            cat.pob_model = self.game.pob_model;
+            if self.game.pob_model {
+                cat.use_pob_model();
+            }
             Ok(Arc::new(cat))
         };
         self.catalog.get_or_init(load).clone().map_err(|e| {

@@ -306,7 +306,8 @@ pub(super) fn build_skills_and_details(
             Value::from_json(&json!({ "grantedEffectDisplayOrder": disp_order }), i)
         };
         let id_sym = i.intern(&bit.id);
-        let name_sym = i.intern(&display_nm);
+        // The client's own string is "Spectre: {0} ".
+        let name_sym = i.intern(display_nm.trim());
         let base_type_sym = i.intern(&base_type_nm);
         let variant_sym = i.intern(&variant_id_str);
         let ge_sym = i.intern(&primary_ge_id);
@@ -594,6 +595,9 @@ pub(super) fn build_skills_and_details(
                 }
                 if let Some(nm) = &ov.name_override {
                     sk_name_sym = i.intern(nm);
+                } else if let Some(nm) = ov.fallback_name.as_ref().filter(|_| unusable_name(&display_name, &ge.id)) {
+                    sk_name_sym = i.intern(nm);
+                    detail_map.insert("name".into(), J::String(nm.clone()));
                 }
             }
         }
@@ -696,6 +700,12 @@ pub(super) fn build_skills_and_details(
     };
     let skill_details = SkillDetailsSection { details, stat_map };
     Ok((skills_section, skill_details, costs_json_arr))
+}
+
+/// The client has no display name for this skill (monster attacks: the ID is all there is), or only
+/// a template such as `Command: {0}` or `Cloud of Vipers (<<support_context_attack>>)`.
+fn unusable_name(name: &str, id: &str) -> bool {
+    name.is_empty() || name == id || name.contains("{0}") || name.contains("<<")
 }
 
 #[cfg(test)]

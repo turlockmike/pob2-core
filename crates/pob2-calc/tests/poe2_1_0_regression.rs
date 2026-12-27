@@ -2856,7 +2856,9 @@ fn poe2_1_0_1_serrated_vermin_spectre_resolves_and_evaluates() {
     assert!(tpl.base_damage_ignores_attack_speed);
     let ant = cat.template("Metadata/Monsters/NettleAnt/NettleAnt__").expect("Nettle Ant template must be registered");
     assert_eq!(ant.name, "Nettle Ant");
-    assert_eq!(ant.spectre_reservation, Some(38.0));
+    // Client row: life and damage multiplier 0.7, so the same estimated Spirit discount as for
+    // every other weak Spectre applies to the 38 of the undiscounted formula.
+    assert_eq!(ant.spectre_reservation, Some(24.0));
 
     let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>

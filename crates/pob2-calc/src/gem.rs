@@ -533,66 +533,13 @@ fn install_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>) {
 
 
 /// Heart of Ice (Whispering Ice / Pandemonius) can be supported by damage-modifying supports since
-/// 1.0.1, but the 1.0.1 client tables still lack its `Hit` skill type. Runs for every `1.x` pack.
+/// 1.0.1, but the 1.0.1 client tables still lack its `Hit` skill type.
 fn install_poe2_1_0_1_heart_of_ice(cat: &mut SkillCatalog) {
     let ids = ["Damage", "Hit"].map(|t| cat.skill_types.id(t));
     if let Some(eff) = cat.effects.get_mut("HeartOfIcePlayer") {
         eff.skill_types.extend(ids.into_iter().flatten());
     }
 }
-
-/// Register the PoE2 1.0.1 spectres the client tables do not list as spectres (Act 6 `Serrated
-/// Vermin` and `Nettle Ant`, datamined from `poe2db.tw` / `poe2spectrewiki.com`).
-///
-/// Runs for every `1.x` pack, 1.0.1 client packs included: those lack them too. Pack entries win.
-fn install_poe2_1_0_1_spectres(cat: &mut SkillCatalog) {
-    for (id, name, life, damage, spectre_res, comp_res) in [
-        ("Metadata/Monsters/NettleAnt/NettleAntMonster_", "Serrated Vermin", 1.0, 1.0, 32.0, 30.0),
-        ("Metadata/Monsters/NettleAnt/NettleAnt__", "Nettle Ant", 0.7, 0.7, 38.0, 24.9),
-    ] {
-        cat.monsters.entry(id.to_string()).or_insert_with(|| MonsterInfo {
-            name: name.to_string(),
-            spectre_reservation: Some(spectre_res),
-            companion_reservation: Some(comp_res),
-        });
-        cat.templates.entry(id.to_string()).or_insert_with(|| {
-            std::sync::Arc::new(crate::minions::MinionTemplate {
-                id: id.to_string(),
-                name: name.to_string(),
-                life,
-                energy_shield: None,
-                armour: None,
-                evasion: Some(0.3),
-                resists: [0.0, 0.0, 0.0, 0.0],
-                companion_resists: [0.0, 0.0, 0.0, 0.0],
-                damage,
-                damage_spread: 0.2,
-                attack_time: 0.69,
-                base_damage_ignores_attack_speed: true,
-                crit_chance: 5.0,
-                attack_range: Some(11.0),
-                weapon_type1: None,
-                weapon_type2: None,
-                skill_list: vec!["MeleeAtAnimationSpeed".into()],
-                mod_list: Vec::new(),
-                monster_tags: vec![
-                    "beast".into(),
-                    "fast_movement".into(),
-                    "insect".into(),
-                    "not_int".into(),
-                    "not_str".into(),
-                    "red_blood".into(),
-                    "Unarmed_onhit_audio".into(),
-                ],
-                limit: Some("ActiveSpectreLimit".into()),
-                hostile: false,
-                spectre_reservation: Some(spectre_res),
-                companion_reservation: Some(comp_res),
-            })
-        });
-    }
-}
-
 
 /// Decode one stat set.
 fn decode_stat_set(v: &J, effect_id: &str) -> StatSet {
@@ -754,7 +701,6 @@ impl SkillCatalog {
         }
         cat.global_stat_map = details.stat_map.to_json(syms).as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), decode_stat_map_entry(x, "SkillStatMap"))).collect()).unwrap_or_default();
         install_stat_map_fallbacks(&mut cat.global_stat_map);
-        install_poe2_1_0_1_spectres(&mut cat);
         install_poe2_1_0_1_heart_of_ice(&mut cat);
         for g in &pack.skills().gems {
             let mut gem = GemData {
@@ -900,6 +846,16 @@ impl SkillCatalog {
     /// Stat map entry of `stat` in a stat set, falling back to the global SkillStatMap.
     pub fn stat_map<'s>(&'s self, set: &'s StatSet, stat: &str) -> Option<&'s StatMapEntry> {
         set.stat_map.get(stat).or_else(|| self.global_stat_map.get(stat))
+    }
+
+    /// Leave out what Path of Building does not have: see [`crate::GameData::pob_model`].
+    pub fn use_pob_model(&mut self) {
+        self.pob_model = true;
+        // PoB has no actor for Summon Demon Magus and lets the player cast the spells socketed in it.
+        if let Some(e) = self.effects.get_mut("DemonMagusPlayer") {
+            e.minion_list.clear();
+            e.minion_list_present = false;
+        }
     }
 
     /// `true` when the engine implements a hook natively (pack registry flag or a hook

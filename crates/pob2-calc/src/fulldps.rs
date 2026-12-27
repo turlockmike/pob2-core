@@ -276,6 +276,7 @@ pub struct FullDpsSkill {
     pub enabled: bool,
 }
 
+/// The limit of a skill that keeps its minions summoned by itself, for a gem whose count was left at 1.
 fn auto_swarm_count(effect_id: &str, active_count: f64, db: &pob2_mods::ModDB<'_>) -> Option<f64> {
     if active_count > 1.0 {
         return None;
@@ -287,12 +288,6 @@ fn auto_swarm_count(effect_id: &str, active_count: f64, db: &pob2_mods::ModDB<'_
     };
     let q = QueryConfig::new();
     let base = db.sum(ModKind::Base, &q, &[limit_stat]);
-    let base = if base <= 1.0 && effect_id == "RagingSpiritsPlayer" {
-        // PoE2 1.0 Raging Spirits base limit is 10 (+ any "+N to Maximum number of Summoned Raging Spirits" / Temp Minion bonuses).
-        10.0 + db.sum(ModKind::Base, &q, &["ActiveTemporaryMinionLimit"])
-    } else {
-        base
-    };
     if base <= 1.0 {
         return None;
     }
@@ -302,19 +297,20 @@ fn auto_swarm_count(effect_id: &str, active_count: f64, db: &pob2_mods::ModDB<'_
     (lim > 1.0).then_some(lim)
 }
 
+/// How many copies of a skill Full DPS counts. `pob_model` leaves out the automatic swarm size.
+///
 /// `calcs.getActiveSkillCount(activeSkill)`: the group's `groupCount` (enabled), else the source
 /// gem's `count` — for a Vaal gem enabled by `enableGlobal1` / `enableGlobal2` per granted
 /// effect — else `1, true`.
-pub fn active_skill_count(doc: &BuildDoc, s: &ActiveSkill<'_>) -> (f64, bool) {
+pub fn active_skill_count(doc: &BuildDoc, s: &ActiveSkill<'_>, pob_model: bool) -> (f64, bool) {
     let Some(g) = s.group.checked_sub(1).and_then(|i| doc.groups().get(i)) else { return (s.active_count, true) };
     if g.group_count.is_some() {
         return (s.active_count, true);
     }
-    // Persistent flat-Spirit auto-summon skills (e.g. Ravenous Swarm, 30 Spirit for 3–7 swarms)
-    // always maintain their full swarm limit in combat; when a build leaves the gem at default
-    // `count=1` (as GGG imports do), scale to `ActiveRavenousSwarmLimit` while respecting any
-    // explicit `count > 1` or `groupCount` override.
-    if let Some(lim) = auto_swarm_count(&s.effect.id, s.active_count, &s.skill_mod_db) {
+    // Ravenous Swarm and Raging Spirits keep summoning up to their limit, which the client's gem
+    // stats give. When a build leaves the gem at the default `count=1` (as GGG imports do), count
+    // the whole swarm; an explicit `count > 1` or `groupCount` wins.
+    if let Some(lim) = auto_swarm_count(&s.effect.id, s.active_count, &s.skill_mod_db).filter(|_| !pob_model) {
         return (lim, true);
     }
     let vaal = s.gem.is_some_and(|gem| gem.tags.iter().any(|t| t == "vaal"));
@@ -373,11 +369,11 @@ pub(crate) fn full_dps_skill_list_inputs<'o>(game: &GameData, cat: &SkillCatalog
         }
         _ => set0,
     };
-    (full_dps_skills_of(doc, &set), has_paired_env)
+    (full_dps_skills_of(cat, doc, &set), has_paired_env)
 }
 
 /// The Full DPS skill list of a resolved (paired-env merged) skill set.
-pub(crate) fn full_dps_skills_of(doc: &BuildDoc, set: &SkillSet<'_>) -> Vec<FullDpsSkill> {
+pub(crate) fn full_dps_skills_of(cat: &SkillCatalog, doc: &BuildDoc, set: &SkillSet<'_>) -> Vec<FullDpsSkill> {
     let demon_magus_groups: std::collections::BTreeSet<usize> = set
         .skills
         .iter()
@@ -397,9 +393,9 @@ pub(crate) fn full_dps_skills_of(doc: &BuildDoc, set: &SkillSet<'_>) -> Vec<Full
         .map(|s| {
             let pos = position.entry(s.group).or_insert(0);
             *pos += 1;
-            let (count, mut enabled) = active_skill_count(doc, s);
+            let (count, mut enabled) = active_skill_count(doc, s, cat.pob_model);
             // Spells socketed inside Summon Demon Magus are cast by the minion, not separately by the player.
-            if s.effect.id != "DemonMagusPlayer" && demon_magus_groups.contains(&s.group) {
+            if !cat.pob_model && s.effect.id != "DemonMagusPlayer" && demon_magus_groups.contains(&s.group) {
                 enabled = false;
             }
             // Attack skills socketed inside Summon Squire belong to the companion, not player FullDPS.

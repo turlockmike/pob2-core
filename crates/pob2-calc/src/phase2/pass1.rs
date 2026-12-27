@@ -773,7 +773,7 @@ fn pass1_consumers_split<'o>(
             setup_skill: setup_skill.clone(),
             main_group,
             main_enabled,
-            skills: crate::fulldps::full_dps_skills_of(doc, &set0),
+            skills: crate::fulldps::full_dps_skills_of(cat, doc, &set0),
         });
         (buffs, minion_setups, setup_skill, main_minion, minion_buffs, exposure, frost_cap, reservations, gem_requirements, extra)
     });
@@ -1048,7 +1048,7 @@ fn pass1_consumers<'o>(
         setup_skill,
         main_group,
         main_enabled,
-        skills: crate::fulldps::full_dps_skills_of(doc, &set0),
+        skills: crate::fulldps::full_dps_skills_of(cat, doc, &set0),
     });
     (Pass1Output { popts: *popts, effects, reservations, gem_requirements, minion_setups, main_minion, minion_diagnostics: std::mem::take(minion_diagnostics), has_paired_env }, extra)
 }

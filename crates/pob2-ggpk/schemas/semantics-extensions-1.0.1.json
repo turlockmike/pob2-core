@@ -3,7 +3,9 @@
   "evidence": {
     "active_skill_hidden_minion_damage_+%_final": "Client stat in the constant stats of e.g. Raging Spirits and Skeletal Arsonists (25). Upstream has no SkillStatMap entry, so the 25% more minion damage is dropped.",
     "inflict_impale_X_times_on_hit": "Client stat text 'Inflict Impale {0} times on Hit'. Upstream has no SkillStatMap entry.",
-    "DemonMagusPlayer": "Upstream has no minionList for Summon Demon Magus, so the Magus itself deals no damage there. Life 300, damage 100, attack time 1000 ms and movement speed 37 are the client MonsterVarieties row Metadata/Monsters/Companions/DemonMagusPlayerSummoned. ESTIMATE: that row grants no skills; MinionMelee stands in for its default attack."
+    "DemonMagusPlayer": "Upstream has no minionList for Summon Demon Magus, so the Magus itself deals no damage there. Life 300, damage 100, attack time 1000 ms and movement speed 37 are the client MonsterVarieties row Metadata/Monsters/Companions/DemonMagusPlayerSummoned. ESTIMATE: that row grants no skills; MinionMelee stands in for its default attack.",
+    "Metadata/Monsters/NettleAnt/NettleAntMonster_": "Act 6 monster listed as bindable by poe2db.tw and poe2spectrewiki.com; its client MonsterVarieties row is not marked NotSpectre. Upstream does not list it. Tags are the client's.",
+    "Metadata/Monsters/NettleAnt/NettleAnt__": "Act 6 monster listed as bindable by poe2db.tw and poe2spectrewiki.com; its client MonsterVarieties row is not marked NotSpectre. Upstream does not list it. Tags are the client's."
   },
   "skill_stat_map": {
     "active_skill_hidden_minion_damage_+%_final": [
@@ -82,5 +84,31 @@
         "spawnLocation": []
       }
     }
-  ]
+  ],
+  "spectres": {
+    "Metadata/Monsters/NettleAnt/NettleAntMonster_": {
+      "monster_category": "Beast",
+      "monster_tags": [
+        "beast",
+        "fast_movement",
+        "insect",
+        "not_int",
+        "not_str",
+        "red_blood",
+        "Unarmed_onhit_audio"
+      ]
+    },
+    "Metadata/Monsters/NettleAnt/NettleAnt__": {
+      "monster_category": "Beast",
+      "monster_tags": [
+        "beast",
+        "fast_movement",
+        "insect",
+        "not_int",
+        "not_str",
+        "red_blood",
+        "Unarmed_onhit_audio"
+      ]
+    }
+  }
 }

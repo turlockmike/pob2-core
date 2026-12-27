@@ -34,6 +34,10 @@ pub struct StatSetOverlay {
 pub struct SkillSemanticOverlay {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name_override: Option<String>,
+    /// Upstream's name of a hidden skill (monster attacks, commands). [`apply_skill_overlay`] uses it
+    /// only where the client has no usable display name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_name: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub from_item: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -165,6 +169,8 @@ pub struct SemanticExtensions {
     /// `minionList` of a skill that has none in the bundle.
     pub minion_lists: BTreeMap<String, Vec<String>>,
     pub minions: Vec<MinionSemanticEntry>,
+    /// Bindable monsters missing from the bundle's list. The numbers come from their client rows.
+    pub spectres: BTreeMap<String, SpectreSemanticOverlay>,
 }
 
 impl SemanticExtensions {
@@ -196,6 +202,12 @@ impl SemanticBundle {
                 return taken("minion", &m.id);
             }
             self.minions.push(m.clone());
+        }
+        for (id, ov) in &ext.spectres {
+            if self.spectre_allowlist.contains(id) || self.spectre_overlays.insert(id.clone(), ov.clone()).is_some() {
+                return taken("spectre", id);
+            }
+            self.spectre_allowlist.push(id.clone());
         }
         Ok(())
     }
@@ -278,6 +290,8 @@ pub fn export_semantics_from_pack(
         if let Some(nm) = obj.get("name").and_then(J::as_str) {
             if nm.starts_with("Spectre") || nm.starts_with("Companion") {
                 ov.name_override = Some(nm.to_string());
+            } else if !nm.is_empty() && nm != id && obj.get("hidden").and_then(J::as_bool).unwrap_or(false) {
+                ov.fallback_name = Some(nm.to_string());
             }
         }
         ov.from_item = obj.get("fromItem").and_then(J::as_bool).unwrap_or(false);
@@ -344,6 +358,7 @@ pub fn export_semantics_from_pack(
             }
         }
         let non_empty = ov.name_override.is_some()
+            || ov.fallback_name.is_some()
             || ov.from_item
             || ov.from_tree
             || ov.plus_version_of.is_some()
@@ -621,13 +636,14 @@ mod tests {
     #[test]
     fn extensions_add_to_the_bundle_but_never_override_it() {
         let ext: SemanticExtensions = serde_json::from_value(json!({
-            "description": "", "evidence": {}, "skill_stat_map": {"new_stat": []}, "minion_lists": {"S": ["M"]}, "minions": []
+            "description": "", "evidence": {}, "skill_stat_map": {"new_stat": []}, "minion_lists": {"S": ["M"]}, "minions": [], "spectres": {"Ant": {}}
         }))
         .unwrap();
         let mut b = SemanticBundle::default();
         b.extend(&ext).unwrap();
         assert!(b.skill_stat_map.contains_key("new_stat"));
         assert_eq!(b.skill_overlays["S"].minion_list.as_deref(), Some(&["M".to_string()][..]));
+        assert_eq!(b.spectre_allowlist, ["Ant"]);
         assert!(b.extend(&ext).unwrap_err().contains("already in the bundle"));
     }
 
@@ -637,7 +653,7 @@ mod tests {
         let mut b = SemanticBundle::load(&dir.join("skill-stat-map-1.0.1.json")).unwrap();
         let ext = SemanticExtensions::load(&dir.join("semantics-extensions-1.0.1.json")).unwrap();
         b.extend(&ext).unwrap();
-        for k in ext.skill_stat_map.keys().chain(ext.minion_lists.keys()) {
+        for k in ext.skill_stat_map.keys().chain(ext.minion_lists.keys()).chain(ext.spectres.keys()) {
             assert!(ext.evidence.contains_key(k), "{k} has no evidence");
         }
     }
