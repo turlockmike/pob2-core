@@ -21,7 +21,7 @@ use std::sync::OnceLock;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The embedded catalog (patch 0.5.5, verified 2026-11-28).
+/// The embedded catalog.
 pub const BUILTIN_JSON: &str = include_str!("../data/poe2_mechanics_1_0_0.json");
 
 /// Lifecycle of a mechanic relative to the current PoE2 patch.
@@ -89,7 +89,7 @@ pub struct EncyclopediaEntry {
     pub title: String,
     pub category: String,
     pub status: Status,
-    /// Patch the entry describes (`0.5.5`, or `1.0` for announced content).
+    /// Patch the entry describes (such as `1.0.1`).
     pub patch: String,
     pub summary: String,
     pub poe2_formula: Option<String>,
@@ -289,7 +289,7 @@ pub struct Encyclopedia {
 }
 
 impl Encyclopedia {
-    /// The embedded 0.5.5 catalog, parsed once per process.
+    /// The embedded catalog, parsed once per process.
     pub fn builtin() -> &'static Encyclopedia {
         static BUILTIN: OnceLock<Encyclopedia> = OnceLock::new();
         BUILTIN.get_or_init(|| Encyclopedia::from_json(BUILTIN_JSON).expect("embedded encyclopedia catalog is valid"))
@@ -358,7 +358,7 @@ impl Encyclopedia {
         Ok(Encyclopedia { catalog, indexed, by_name })
     }
 
-    /// Catalog patch (e.g. `0.5.5`).
+    /// Catalog patch (such as `1.0.1`).
     pub fn patch(&self) -> &str {
         &self.catalog.patch
     }

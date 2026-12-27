@@ -60,8 +60,8 @@
       "category": "Items",
       "status": "Live",
       "patch": "1.0.1",
-      "summary": "Charms automatically trigger when a condition is met and consume charges. In PoE2 1.0.0, every character gets 1 free baseline charm slot without a belt (so a 1-slot belt gives 2 total charm slots), and CharmLimit caps at 6 (up from 3 in 0.5.5).",
-      "poe2_formula": "CharmLimit = min(1 + belt_and_mod_limit, 6) in 1.0.0 (min(belt_and_mod_limit, 3) in 0.5)",
+      "summary": "Charms automatically trigger when a condition is met and consume charges. In PoE2 1.0.0, every character gets 1 free baseline charm slot without a belt (so a 1-slot belt gives 2 total charm slots), and CharmLimit caps at 6 (up from 3 before 1.0).",
+      "poe2_formula": "CharmLimit = min(1 + belt_and_mod_limit, 6)",
       "poe1_difference": "PoE1 has no charms; its closest analogue is manually-used utility flasks.",
       "engine_stats": [
         "CharmLimit",
@@ -438,7 +438,7 @@
           "unless": [
             "sorcery"
           ],
-          "correction": "PoE2 0.5.5 Runic Ward never breaks on hit: it is a pool below 1 Life that keeps absorbing damage and regenerates at 5%/s (engine: Ward, WardRegenRecovery). PoB2 still zeroes Ward on multi-hit passes; pob2-calc fixed that as oracle_bug.runic_ward_multihit."
+          "correction": "PoE2 Runic Ward never breaks on hit: it is a pool below 1 Life that keeps absorbing damage and regenerates at 5%/s (engine: Ward, WardRegenRecovery). PoB2 still zeroes Ward on multi-hit passes; pob2-calc fixed that as oracle_bug.runic_ward_multihit."
         },
         {
           "claim": "Runic Ward regeneration is interrupted by hits / has a recharge delay like ES",
@@ -505,7 +505,7 @@
           "unless": [
             "poison"
           ],
-          "correction": "In PoE2 0.5.5 Chaos damage does NOT bypass Energy Shield: it hits ES first and removes it at double rate (2x). Only Poison (and similar explicit \"bypass\" effects) goes straight to Life."
+          "correction": "In PoE2 Chaos damage does NOT bypass Energy Shield: it hits ES first and removes it at double rate (2x). Only Poison (and similar explicit \"bypass\" effects) goes straight to Life."
         }
       ]
     },
@@ -534,7 +534,7 @@
       "sources": [
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
         "crates/pob2-calc (recovery stage)",
-        "PoB2 0.5.5 Data/Misc.lua:104 (BaseShieldRegenCooldownTimeMs = 4000)",
+        "PoB2 0.28.1 Data/Misc.lua(BaseShieldRegenCooldownTimeMs = 4000)",
         "docs/POE2-BEYOND-POB-AUDIT.md §4 item 2 and Profile 2 (PackSwarm)"
       ],
       "traps": [
@@ -650,7 +650,7 @@
       "category": "Ailments",
       "status": "Redesigned",
       "patch": "1.0.1",
-      "summary": "Impale stores 30% of hit physical damage per stack, up to 20 stacks in PoE2 1.0.0 (raised from 5 base cap in 0.5.5). Impale Support grants 'Supported Skills cannot Extract Impale', so another Attack source (such as Raging Spirits, Ravenous Swarm, Skeletal Reavers, or Skeletal Warriors on minion builds) must hit the target to extract stored Impales.",
+      "summary": "Impale stores 30% of hit physical damage per stack, up to 20 stacks in PoE2 1.0.0 (raised from 5). Impale Support grants 'Supported Skills cannot Extract Impale', so another Attack source (such as Raging Spirits, Ravenous Swarm, Skeletal Reavers, or Skeletal Warriors on minion builds) must hit the target to extract stored Impales.",
       "poe2_formula": "impale damage per stack = 30% of impaling hit physical damage; ImpaleStacksMax = 20 in 1.0.0; Impale Support cannot self-extract",
       "poe1_difference": "PoE1 impale stores 10% for 5 hits with 5 stacks and the impaling skill extracts its own stacks.",
       "engine_stats": [
@@ -665,7 +665,7 @@
       "sources": [
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
         "crates/pob2-calc/src/ailments.rs",
-        "PoB2 0.5.5 Data/Misc.lua (impale constants)"
+        "PoB2 0.28.1 Data/Misc.lua (impale constants)"
       ],
       "traps": [
         {
@@ -696,7 +696,7 @@
       "category": "Ailments",
       "status": "Redesigned",
       "patch": "1.0.1",
-      "summary": "Fire hits build cumulative Flammability on the target: each hit adds (fire damage / enemy Ailment Threshold) x 20 x Flammability Magnitude percent, accumulating over an 8 s window (4 s on players); the target ignites once Flammability reaches the roll (100% guarantees it). Non-hit fire sources (Ignited Ground, Flame Wall, Infernal Legion) have no hit roll, so they build Flammability at 0.8x effectiveness and automatically trigger Ignite once cumulative Flammability reaches 50% (`NonHitFlammabilityPermyriadThresholdToIgnite = 5000`). Fast multi-hit skills prime Ignite for slow nukes. Ignite deals fire damage over time based on the igniting hit (5 s base duration in PoE2 1.0.0, up from 4 s in 0.5.5). pob2-calc models cumulative 8 s Flammability in Realism Mode; Static Parity Mode matches PoB2's per-hit chance. Infernal Legion: PoB2's half-crit scaling (-0.5 x INC) kept in Static Parity Mode is an unverified empirical community approximation preserved for PoB2 build parity, not a confirmed GGG server formula.",
+      "summary": "Fire hits build cumulative Flammability on the target: each hit adds (fire damage / enemy Ailment Threshold) x 20 x Flammability Magnitude percent, accumulating over an 8 s window (4 s on players); the target ignites once Flammability reaches the roll (100% guarantees it). Non-hit fire sources (Ignited Ground, Flame Wall, Infernal Legion) have no hit roll, so they build Flammability at 0.8x effectiveness and automatically trigger Ignite once cumulative Flammability reaches 50% (`NonHitFlammabilityPermyriadThresholdToIgnite = 5000`). Fast multi-hit skills prime Ignite for slow nukes. Ignite deals fire damage over time based on the igniting hit (5 s base duration in PoE2 1.0.0, up from 4 s before 1.0). pob2-calc models cumulative 8 s Flammability in Realism Mode; Static Parity Mode matches PoB2's per-hit chance. Infernal Legion: PoB2's half-crit scaling (-0.5 x INC) kept in Static Parity Mode is an unverified empirical community approximation preserved for PoB2 build parity, not a confirmed GGG server formula.",
       "poe2_formula": "f_hit = (D_fire / AilmentThreshold) * 20 * M_flam (%); F(k) = min(100, k * f_hit) within the 8 s window (N_W = floor(8 * M_dur * hit_rate) hits); non-hit sources x0.8, auto-ignite at F >= 50",
       "poe1_difference": "PoE1 ignite uses a flat, independent chance to ignite per hit; nothing accumulates between hits.",
       "engine_stats": [
@@ -715,8 +715,8 @@
       "sources": [
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
         "crates/pob2-calc/src/ailments.rs",
-        "PoB2 0.5.5 Data/Misc.lua (IgniteChanceMultiplier = 20, BaseFlammabilityDuration = 8, IgniteNonHitFlammabilityModifier = 0.8)",
-        "PoB2 0.5.5 Data/ModCache.lua:1836",
+        "PoB2 0.28.1 Data/Misc.lua (IgniteChanceMultiplier = 20, BaseFlammabilityDuration = 8, IgniteNonHitFlammabilityModifier = 0.8)",
+        "PoB2 0.28.1 Data/ModCache.lua",
         "docs/POE2-BEYOND-POB-AUDIT.md §2.A"
       ],
       "traps": [
@@ -727,7 +727,7 @@
             "flat|static|independent|fixed|per hit roll|resets each hit|reset every hit"
           ],
           "unless": [],
-          "correction": "PoE2 0.5.5 Flammability is cumulative: every fire hit adds (damage / Ailment Threshold) x 20 x magnitude percent over an 8 s window and Ignite triggers when the total reaches the roll (100% = guaranteed); non-hit fire applies 0.8x and ignites at 50%. Hit rate matters, not just hit size (engine: Ignite, IgniteDPS)."
+          "correction": "PoE2 Flammability is cumulative: every fire hit adds (damage / Ailment Threshold) x 20 x magnitude percent over an 8 s window and Ignite triggers when the total reaches the roll (100% = guaranteed); non-hit fire applies 0.8x and ignites at 50%. Hit rate matters, not just hit size (engine: Ignite, IgniteDPS)."
         }
       ]
     },
@@ -737,7 +737,7 @@
       "category": "Ailments",
       "status": "Redesigned",
       "patch": "1.0.1",
-      "summary": "In PoE2 1.0.0, Bleed deals 30% of pre-mitigation Physical hit damage per second over an 8 s base duration (up from 15% and 5 s in 0.5.5). Aggravated or moving targets take doubled bleed damage.",
+      "summary": "In PoE2 1.0.0, Bleed deals 30% of pre-mitigation Physical hit damage per second over an 8 s base duration (up from 15% and 5 s before 1.0). Aggravated or moving targets take doubled bleed damage.",
       "poe2_formula": "BleedPercentBase = 0.30, BleedDurationBase = 8.0 s (1.0.0)",
       "poe1_difference": "PoE1 bleed deals 3x damage while the target moves for all actors.",
       "engine_stats": [
@@ -774,7 +774,7 @@
       "category": "Ailments",
       "status": "Redesigned",
       "patch": "1.0.1",
-      "summary": "By default only one poison stack applies (the strongest) unless PoisonStacksMax > 1. In PoE2 1.0.0 base Poison duration doubled to 4 s (up from 2 s in 0.5.5).",
+      "summary": "By default only one poison stack applies (the strongest) unless PoisonStacksMax > 1. In PoE2 1.0.0 base Poison duration doubled to 4 s (up from 2 s before 1.0).",
       "poe2_formula": "PoisonDurationBase = 4.0 s (1.0.0); PoisonDPS = strongest stack unless PoisonStacksMax > 1",
       "poe1_difference": "PoE1 poison stacks without limit.",
       "engine_stats": [
@@ -942,7 +942,7 @@
       ],
       "sources": [
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
-        "PoB2 0.5.5 Data/Misc.lua:45-70, 189-190, 207-208, 217, 222-224, 268-271",
+        "PoB2 0.28.1 Data/Misc.lua",
         "docs/POE2-BEYOND-POB-AUDIT.md §2.B"
       ],
       "traps": [
@@ -953,7 +953,7 @@
             "10|200|poe1"
           ],
           "unless": [],
-          "correction": "PoE2 0.5.5 Light Stun chance = damage / stun threshold x 58 (44 vs players) x1.5 melee x1.5 physical, with a 15% minimum (lower rolls become 0) and a 500 ms duration; Heavy Stun is a separate poise meter (engine: StunThreshold, HeavyStun, StunDuration)."
+          "correction": "PoE2 Light Stun chance = damage / stun threshold x 58 (44 vs players) x1.5 melee x1.5 physical, with a 15% minimum (lower rolls become 0) and a 500 ms duration; Heavy Stun is a separate poise meter (engine: StunThreshold, HeavyStun, StunDuration)."
         }
       ]
     },
@@ -1243,7 +1243,7 @@
             "dodge|spell|evasion|evade"
           ],
           "unless": [],
-          "correction": "Acrobatics does not exist in PoE2 0.5.5. Evasion applies to every hit (attacks and spells) by default; there is no spell dodge. Use Evasion, Deflect and Block (engine: EvadeChance, DeflectChance, BlockChance)."
+          "correction": "Acrobatics does not exist in PoE2. Evasion applies to every hit (attacks and spells) by default; there is no spell dodge. Use Evasion, Deflect and Block (engine: EvadeChance, DeflectChance, BlockChance)."
         }
       ]
     },
@@ -1275,7 +1275,7 @@
             "cap|max|75|separate|own"
           ],
           "unless": [],
-          "correction": "PoE2 0.5.5 has one Block chance for attacks, spells and projectiles: base maximum 50%, raised to at most 75% (e.g. Turtle Charm). There is no Spell Block stat (engine: BlockChance / BlockChanceMax)."
+          "correction": "PoE2 has one Block chance for attacks, spells and projectiles: base maximum 50%, raised to at most 75% (e.g. Turtle Charm). There is no Spell Block stat (engine: BlockChance / BlockChanceMax)."
         }
       ]
     },
@@ -1440,9 +1440,9 @@
       "category": "Minions",
       "status": "Redesigned",
       "patch": "1.0.1",
-      "summary": "In 0.5.5 Grim Feast is a Minion Revival skill (30 Spirit): when a reviving Minion dies in your Presence, 35% of its maximum Life is stored in a Grim Remnant (capped at 66,124 Life at level 20) that Grim Resurrection consumes. It gives the player no Energy Shield, remnants or overflow.",
+      "summary": "Grim Feast is a Minion Revival skill (30 Spirit): when a reviving Minion dies in your Presence, 35% of its maximum Life is stored in a Grim Remnant (capped at 66,124 Life at level 20) that Grim Resurrection consumes. It gives the player no Energy Shield, remnants or overflow.",
       "poe2_formula": "GrimRemnant += 0.35 * MinionMaxLife on reviving-minion death in Presence (cap 66,124 at gem level 20); consumed by Grim Resurrection",
-      "poe1_difference": "PoE1 has no such skill; legacy PoE2 0.1 guides describe Grim Feast as an Energy Shield remnant / 2x ES overflow generator, which 0.5 removed.",
+      "poe1_difference": "PoE1 has no such skill; legacy PoE2 0.1 guides describe Grim Feast as an Energy Shield remnant / 2x ES overflow generator, which no longer exists.",
       "engine_stats": [
         "Spirit"
       ],
@@ -1452,7 +1452,7 @@
         "grim feast minion revival"
       ],
       "sources": [
-        "PoB2 0.5.5 Data/Skills/act_int.lua:11140-11234",
+        "PoB2 0.28.1 Data/Skills/act_int.lua",
         "docs/POE2-BEYOND-POB-AUDIT.md §3.3 (Critical 0.1 -> 0.5 correction)"
       ],
       "traps": [
@@ -1463,7 +1463,7 @@
             "es|energy shield|overflow|shield remnant"
           ],
           "unless": [],
-          "correction": "PoE2 0.5.5 Grim Feast is a Minion Revival skill: it stores 35% of dead reviving Minions' max Life in a Grim Remnant for Grim Resurrection and gives the player no ES. ES overflow comes from Meditate; Runic Ward remnants come from Remnants of Kalguur."
+          "correction": "PoE2 Grim Feast is a Minion Revival skill: it stores 35% of dead reviving Minions' max Life in a Grim Remnant for Grim Resurrection and gives the player no ES. ES overflow comes from Meditate; Runic Ward remnants come from Remnants of Kalguur."
         }
       ]
     },
@@ -1473,7 +1473,7 @@
       "category": "Resources",
       "status": "Live",
       "patch": "1.0.1",
-      "summary": "Mana Remnants (30 Spirit) drop Mana remnants worth 281 Mana at gem level 20 (+2 per quality) that last 8 s and can overflow Mana up to 2x maximum. Bosses: a critical hit against an enemy with an elemental ailment creates one at most every 2 s (<= 0.5/s). Packs: +25% chance on killing an enemy with an elemental ailment. Not modelled by PoB2 or pob2-calc (0 recovery, Phase 10).",
+      "summary": "Mana Remnants (30 Spirit) drop Mana remnants worth 281 Mana at gem level 20 (+2 per quality) that last 8 s and can overflow Mana up to 2x maximum. Bosses: a critical hit against an enemy with an elemental ailment creates one at most every 2 s (<= 0.5/s). Packs: +25% chance on killing an enemy with an elemental ailment. Not modelled by PoB2; the pob2 realism report estimates it.",
       "poe2_formula": "R_remnant = g_scenario * 281 * (1 + potency) * pickup; boss g <= 0.5/s (2 s cooldown); overflow cap 2.0 x Mana; duration 8 s",
       "poe1_difference": "PoE1 has no remnant mechanic.",
       "engine_stats": [
@@ -1486,7 +1486,7 @@
         "mana globes"
       ],
       "sources": [
-        "PoB2 0.5.5 Data/Skills/act_int.lua:15087",
+        "PoB2 0.28.1 Data/Skills/act_int.lua",
         "docs/POE2-BEYOND-POB-AUDIT.md §3.3 Remnant table"
       ],
       "traps": [
@@ -1510,7 +1510,7 @@
       "category": "Resources",
       "status": "Live",
       "patch": "1.0.1",
-      "summary": "Life Remnants are a Blood Mage ascendancy skill (0 Spirit): remnants worth 410 Life that last 8 s and can overflow Life up to 1.5x maximum (per source). Bosses: on hit, at most every 3 s (<= 0.333/s). Packs: +25% (+0.5% per quality) chance on kill. Not modelled by PoB2 or pob2-calc (0 recovery, Phase 10).",
+      "summary": "Life Remnants are a Blood Mage ascendancy skill (0 Spirit): remnants worth 410 Life that last 8 s and can overflow Life up to 1.5x maximum (per source). Bosses: on hit, at most every 3 s (<= 0.333/s). Packs: +25% (+0.5% per quality) chance on kill. Not modelled by PoB2; the pob2 realism report estimates it.",
       "poe2_formula": "R_remnant = g_scenario * 410 * (1 + potency) * pickup; boss g <= 1/3 per s (3 s cooldown); overflow cap 1.5 x Life; duration 8 s",
       "poe1_difference": "PoE1 has no remnant mechanic.",
       "engine_stats": [
@@ -1522,7 +1522,7 @@
         "blood mage remnants"
       ],
       "sources": [
-        "PoB2 0.5.5 Data/Skills/other.lua:10200",
+        "PoB2 0.28.1 Data/Skills/other.lua",
         "docs/POE2-BEYOND-POB-AUDIT.md §3.3 Remnant table"
       ],
       "traps": [
@@ -1545,8 +1545,8 @@
       "category": "Resources",
       "status": "Live",
       "patch": "1.0.1",
-      "summary": "Remnants of Kalguur (30 Spirit, 0.5) drop Runic Ward remnants worth 205 Ward that last 8 s and can overflow Ward up to 2x maximum. Bosses: on stun (Light/Heavy Stun cadence). Packs: +25% chance on kill. Not modelled by PoB2 or pob2-calc (0 recovery, Phase 10).",
-      "poe2_formula": "R_remnant = g_scenario * 205 Ward * (1 + potency) * pickup; boss g = stun rate; overflow cap 2.0 x Ward; duration 8 s",
+      "summary": "Remnants of Kalguur (30 Spirit) drop Runic Ward remnants worth 205 Ward that last 8 s and can overflow Ward up to 2x maximum. Bosses: 50% chance when you Immobilise, at most every 3 s. Packs: +25% chance on kill. Not modelled by PoB2; the pob2 realism report estimates it.",
+      "poe2_formula": "R_remnant = g_scenario * 205 Ward * (1 + potency) * pickup; boss g = 50% of the immobilise rate, at most 1/3 per s; overflow cap 2.0 x Ward; duration 8 s",
       "poe1_difference": "PoE1 has no remnant mechanic; PoE1 Ward cannot be restored by globes.",
       "engine_stats": [
         "Ward",
@@ -1560,7 +1560,7 @@
         "meta remnants of kalguur"
       ],
       "sources": [
-        "PoB2 0.5.5 Data/Skills/other.lua (MetaRemnantsOfKalguurPlayer)",
+        "PoB2 0.28.1 Data/Skills/other.lua (MetaRemnantsOfKalguurPlayer)",
         "docs/POE2-BEYOND-POB-AUDIT.md §3.3 Remnant table"
       ],
       "traps": [
@@ -1573,7 +1573,7 @@
           "unless": [
             "ward"
           ],
-          "correction": "Remnants of Kalguur restore Runic Ward only (205 Ward per remnant at level 20, 8 s, overflow to 2x Ward), generated on stun against bosses and with a 25% chance per kill in packs."
+          "correction": "Remnants of Kalguur restore Runic Ward only (205 Ward per remnant at level 20, 8 s, overflow to 2x Ward), generated with a 50% chance on Immobilise against bosses and with a 25% chance per kill in packs."
         }
       ]
     },
@@ -1583,7 +1583,7 @@
       "category": "Skills",
       "status": "Live",
       "patch": "1.0.1",
-      "summary": "Meditate (Monk Invoker) restores Energy Shield while channelled and can overflow Energy Shield above its maximum. In 0.5.5 it is the ES overflow source that legacy guides attribute to Grim Feast. Not modelled by PoB2 or pob2-calc (Phase 10).",
+      "summary": "Meditate (Monk Invoker) restores Energy Shield while channelled and can overflow Energy Shield above its maximum. It is the ES overflow source that legacy guides attribute to Grim Feast. Not modelled by PoB2 or pob2-calc (Phase 10).",
       "poe2_formula": null,
       "poe1_difference": "PoE1 has no Meditate skill; PoE1 Energy Shield cannot overflow its maximum.",
       "engine_stats": [
@@ -1596,7 +1596,7 @@
         "meditate overflow"
       ],
       "sources": [
-        "PoB2 0.5.5 Data/Skills/other.lua:10955",
+        "PoB2 0.28.1 Data/Skills/other.lua",
         "docs/POE2-BEYOND-POB-AUDIT.md §3.3"
       ],
       "traps": [
@@ -1609,7 +1609,7 @@
           "unless": [
             "ward"
           ],
-          "correction": "Meditate (Monk Invoker) can overflow Energy Shield above its maximum in 0.5.5."
+          "correction": "Meditate (Monk Invoker) can overflow Energy Shield above its maximum."
         }
       ]
     },
@@ -1649,7 +1649,7 @@
             "dodge roll",
             "non red flash"
           ],
-          "correction": "Red-flash boss attacks are unevadable and unblockable in PoE2 0.5.5 (Evasion = Block = 0% against them). Size the guaranteed max hit instead (engine: PhysicalMaximumHitTaken and the other *MaximumHitTaken keys); dodge roll timing is the only avoidance."
+          "correction": "Red-flash boss attacks are unevadable and unblockable in PoE2 (Evasion = Block = 0% against them). Size the guaranteed max hit instead (engine: PhysicalMaximumHitTaken and the other *MaximumHitTaken keys); dodge roll timing is the only avoidance."
         }
       ]
     },
@@ -1731,7 +1731,7 @@
       "category": "Debuffs",
       "status": "Redesigned",
       "patch": "1.0.1",
-      "summary": "In PoE2 1.0.0, base Elemental Exposure lowers matching enemy elemental resistance by -30% (upgraded from -20% in 0.5.5).",
+      "summary": "In PoE2 1.0.0, base Elemental Exposure lowers matching enemy elemental resistance by -30% (upgraded from -20% before 1.0).",
       "poe2_formula": "Enemy<Elem>Resist -= floor((30 + extra) * (1 + ExposureEffect/100)) (1.0.0)",
       "poe1_difference": "PoE1 standard Exposure is -10% (or -25% with Mastermind of Discord).",
       "engine_stats": [],
@@ -1746,7 +1746,7 @@
       ],
       "traps": [
         {
-          "claim": "Elemental Exposure lowers enemy resistance by -10% (PoE1) or -20% (outdated 0.5.5)",
+          "claim": "Elemental Exposure lowers enemy resistance by -10% (PoE1) or -20% (outdated)",
           "match_all": [
             "exposure",
             "10|20"
@@ -1754,7 +1754,7 @@
           "unless": [
             "poe1|0 5|30|upgraded from|previously|was 20"
           ],
-          "correction": "In PoE2 1.0.1, base Elemental Exposure lowers matching enemy elemental resistance by -30% (upgraded from -20% in 0.5.5, and much stronger than PoE1's -10%)."
+          "correction": "In PoE2 1.0.1, base Elemental Exposure lowers matching enemy elemental resistance by -30% (upgraded from -20% before 1.0, and much stronger than PoE1's -10%)."
         }
       ]
     },
@@ -1764,7 +1764,7 @@
       "category": "Classes",
       "status": "Redesigned",
       "patch": "1.0.1",
-      "summary": "Oracle Inevitable Critical Hits (Forced Outcome) causes missed critical strikes to re-roll until they crit, with 50% less Critical Damage Bonus per miss in PoE2 1.0.0 (reworked from 0.5.5's 70%/40%/10% multi-tier fallback).",
+      "summary": "Oracle Inevitable Critical Hits (Forced Outcome) causes missed critical strikes to re-roll until they crit, with 50% less Critical Damage Bonus per miss in PoE2 1.0.0 (before 1.0: a 70%/40%/10% multi-tier fallback).",
       "poe2_formula": "bonus_mult = cc + 0.5 * (1 - cc) * cc (1.0.0 Forced Outcome)",
       "poe1_difference": "No PoE1 ascendancy keystone equivalent.",
       "engine_stats": [
