@@ -418,6 +418,66 @@ fn minion_curses(env: &Env<'_>, cat: &SkillCatalog, minion: &MinionSkillBuffs<'_
     out
 }
 
+/// Stacks of a debuff: its stack multiplier up to the limit, else the skill's `stackCount`.
+fn debuff_stacks(sq: &SkillQ<'_, '_>, b: &SkillBuff) -> f64 {
+    match &b.stack_var {
+        Some(v) => {
+            let mut c = sq.sum(ModKind::Base, &[&format!("Multiplier:{v}")]);
+            if let Some(l) = b.stack_limit {
+                c = f64::min(c, l);
+            } else if let Some(lv) = &b.stack_limit_var {
+                c = f64::min(c, sq.sum(ModKind::Base, &[&format!("Multiplier:{lv}")]));
+            }
+            c
+        }
+        None => sq.s.skill_data.get("stackCount").copied().unwrap_or(1.0),
+    }
+}
+
+/// The curses and marks that act: the strongest up to each limit, then those that ignore the limit.
+fn fill_curse_slots(env: &Env<'_>, curses: &[Curse], diagnostics: &mut Vec<Diagnostic>) -> Vec<Curse> {
+    let (curse_limit, mark_limit) = crate::perform::curse_limits(env);
+    let mut curse_slots: Vec<Option<Curse>> = vec![None; curse_limit.max(0.0) as usize];
+    let mut mark_slots: Vec<Option<Curse>> = vec![None; mark_limit.max(0.0) as usize];
+    for c in curses.iter().filter(|c| !c.ignore_limit) {
+        let slots = if c.is_mark { &mut mark_slots } else { &mut curse_slots };
+        let mut slot = None;
+        for (i, cur) in slots.iter().enumerate() {
+            match cur {
+                None => {
+                    slot = Some(i);
+                    break;
+                }
+                Some(x) if x.name == c.name => {
+                    slot = if x.priority < c.priority { Some(i) } else { None };
+                    break;
+                }
+                Some(x) => {
+                    if x.priority < c.priority {
+                        slot = Some(i);
+                    }
+                }
+            }
+        }
+        if let Some(i) = slot {
+            slots[i] = Some(c.clone());
+        }
+    }
+    let mut final_slots: Vec<Curse> = curse_slots.into_iter().chain(mark_slots).flatten().collect();
+    diagnostics.extend(dropped_curses(curses, &final_slots, curse_limit, mark_limit));
+    for c in curses.iter().filter(|c| c.ignore_limit) {
+        match final_slots.iter_mut().find(|x| x.name == c.name) {
+            Some(x) => {
+                if x.priority < c.priority {
+                    *x = c.clone();
+                }
+            }
+            None => final_slots.push(c.clone()),
+        }
+    }
+    final_slots
+}
+
 /// Swap weapon-set Parry facts for PoE2 1.0 `Greentusk` + `Engage` when `Greentusk` is
 /// equipped in the inactive weapon set (potentially with swap-set passive tree `ParryDebuffMagnitude`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -666,18 +726,7 @@ pub fn collect_effects_ex(
                     merge_player_buff(&mut player_buffs, &mut order, &b.name, src, false);
                 }
                 "Debuff" | "AuraDebuff" => {
-                    let stacks = match &b.stack_var {
-                        Some(v) => {
-                            let mut c = sq.sum(ModKind::Base, &[&format!("Multiplier:{v}")]);
-                            if let Some(l) = b.stack_limit {
-                                c = f64::min(c, l);
-                            } else if let Some(lv) = &b.stack_limit_var {
-                                c = f64::min(c, sq.sum(ModKind::Base, &[&format!("Multiplier:{lv}")]));
-                            }
-                            c
-                        }
-                        None => s.skill_data.get("stackCount").copied().unwrap_or(1.0),
-                    };
+                    let stacks = debuff_stacks(&sq, b);
                     if !env.mode_effective || stacks <= 0.0 {
                         continue;
                     }
@@ -752,18 +801,7 @@ pub fn collect_effects_ex(
                     if b.enemy_cond.as_deref().is_some_and(|c| !env.enemy.get_condition(c, &enemy_q)) {
                         continue;
                     }
-                    let stacks = match &b.stack_var {
-                        Some(v) => {
-                            let mut c = sq.sum(ModKind::Base, &[&format!("Multiplier:{v}")]);
-                            if let Some(l) = b.stack_limit {
-                                c = f64::min(c, l);
-                            } else if let Some(lv) = &b.stack_limit_var {
-                                c = f64::min(c, sq.sum(ModKind::Base, &[&format!("Multiplier:{lv}")]));
-                            }
-                            c
-                        }
-                        None => s.skill_data.get("stackCount").copied().unwrap_or(1.0),
-                    };
+                    let stacks = debuff_stacks(&sq, b);
                     if stacks <= 0.0 {
                         continue;
                     }
@@ -822,46 +860,7 @@ pub fn collect_effects_ex(
         }
     }
 
-    // Curse slots.
-    let (curse_limit, mark_limit) = crate::perform::curse_limits(env);
-    let mut curse_slots: Vec<Option<Curse>> = vec![None; curse_limit.max(0.0) as usize];
-    let mut mark_slots: Vec<Option<Curse>> = vec![None; mark_limit.max(0.0) as usize];
-    for c in curses.iter().filter(|c| !c.ignore_limit) {
-        let slots = if c.is_mark { &mut mark_slots } else { &mut curse_slots };
-        let mut slot = None;
-        for (i, cur) in slots.iter().enumerate() {
-            match cur {
-                None => {
-                    slot = Some(i);
-                    break;
-                }
-                Some(x) if x.name == c.name => {
-                    slot = if x.priority < c.priority { Some(i) } else { None };
-                    break;
-                }
-                Some(x) => {
-                    if x.priority < c.priority {
-                        slot = Some(i);
-                    }
-                }
-            }
-        }
-        if let Some(i) = slot {
-            slots[i] = Some(c.clone());
-        }
-    }
-    let mut final_slots: Vec<Curse> = curse_slots.into_iter().chain(mark_slots).flatten().collect();
-    fx.diagnostics.extend(dropped_curses(&curses, &final_slots, curse_limit, mark_limit));
-    for c in curses.iter().filter(|c| c.ignore_limit) {
-        match final_slots.iter_mut().find(|x| x.name == c.name) {
-            Some(x) => {
-                if x.priority < c.priority {
-                    *x = c.clone();
-                }
-            }
-            None => final_slots.push(c.clone()),
-        }
-    }
+    let final_slots = fill_curse_slots(env, &curses, &mut fx.diagnostics);
 
     // Apply buff / debuff modifiers.
     let mut pb: Vec<(usize, String, Vec<Mod>, bool)> = player_buffs.into_iter().map(|(k, (o, m, nb))| (o, k, m, nb)).collect();

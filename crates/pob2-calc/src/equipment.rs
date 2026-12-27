@@ -286,6 +286,136 @@ struct ChosenSlot {
     active: bool,
 }
 
+/// Slots whose item another item disables, `forced` ones first: `DisablesItem` tags and Thief's
+/// Torment. An item that is itself disabled disables nothing.
+fn disabled_slots(chosen: &[ChosenSlot], resolved: &[ResolvedItem], forced: Vec<String>) -> Vec<String> {
+    let mut disablers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut disabled: BTreeMap<String, String> = BTreeMap::new();
+    let add_disabler = |src: &str, target: String, disablers: &mut BTreeMap<String, Vec<String>>, disabled: &mut BTreeMap<String, String>| {
+        if target.is_empty() || target == src {
+            return;
+        }
+        let entry = disablers.entry(src.to_string()).or_default();
+        if !entry.contains(&target) {
+            entry.push(target.clone());
+        }
+        disabled.entry(target).or_insert_with(|| src.to_string());
+    };
+    for (ChosenSlot { env_slot: slot, slot_num: snum, .. }, r) in chosen.iter().zip(resolved) {
+        for m in &r.mods {
+            // Respect `SlotNumber` tag so slot-specific disablers (e.g. Ring 1 vs Ring 2)
+            // only fire when equipped in that slot number.
+            if let Some(sn_tag) = m.tags.iter().find(|t| t.kind == Some(TagKind::SlotNumber)) {
+                if let Some(req_num) = sn_tag.num("num") {
+                    if *snum != Some(req_num as u32) {
+                        continue;
+                    }
+                }
+            }
+            if m.name == "CanNotUseOtherRings" {
+                for rslot in ["Ring 1", "Ring 2", "Ring 3"] {
+                    if rslot != slot.as_str() {
+                        add_disabler(slot, rslot.to_string(), &mut disablers, &mut disabled);
+                    }
+                }
+                continue;
+            }
+            if m.name == "CanNotUseBody" && !m.tags.iter().any(|t| t.kind == Some(TagKind::DisablesItem)) {
+                add_disabler(slot, "Body Armour".to_string(), &mut disablers, &mut disabled);
+                continue;
+            }
+            if let Some(t) = m.tags.iter().find(|t| t.kind == Some(TagKind::DisablesItem)) {
+                let target = t.str("slotName").unwrap_or("").to_string();
+                if let Some(ex) = t.str("excludeItemType") {
+                    if chosen.iter().any(|c| c.env_slot == target && c.parsed.base.item_type == ex) {
+                        continue;
+                    }
+                }
+                add_disabler(slot, target, &mut disablers, &mut disabled);
+                // Thief's Torment (`CanNotUseRightRing`/`CanNotUseLeftRing`) also disables Ring 3
+                // when Ritualist's `AdditionalRingSlot` is active.
+                if matches!(m.name.as_str(), "CanNotUseRightRing" | "CanNotUseLeftRing") && slot.starts_with("Ring ") {
+                    for rslot in ["Ring 1", "Ring 2", "Ring 3"] {
+                        if rslot != slot.as_str() {
+                            add_disabler(slot, rslot.to_string(), &mut disablers, &mut disabled);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut visited: BTreeMap<String, bool> = BTreeMap::new();
+    let mut true_disabled = forced;
+    for start in disablers.keys() {
+        if visited.contains_key(start) {
+            continue;
+        }
+        let mut slot = start.clone();
+        let mut chain = vec![slot.clone()];
+        while let Some(prev) = disabled.get(&slot) {
+            if chain.contains(prev) {
+                break;
+            }
+            slot = prev.clone();
+            chain.push(slot.clone());
+        }
+        let mut queue = std::collections::VecDeque::new();
+        queue.push_back(slot);
+        while let Some(cur) = queue.pop_front() {
+            if visited.insert(cur.clone(), true).is_some() {
+                continue;
+            }
+            if let Some(targets) = disablers.get(&cur) {
+                for next in targets {
+                    if !true_disabled.contains(next) {
+                        true_disabled.push(next.clone());
+                    }
+                    visited.insert(next.clone(), true);
+                    if let Some(after) = disablers.get(next) {
+                        for a in after {
+                            if !visited.contains_key(a) {
+                                queue.push_back(a.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    true_disabled
+}
+
+/// Report augments over their limit (`augmentLimitWarning`); their mods still apply.
+fn check_augment_limits(game: &GameData, counts: &BTreeMap<String, u32>, diagnostics: &mut Vec<Diagnostic>) {
+    let mut limits: BTreeMap<String, (u32, f64, Vec<String>)> = BTreeMap::new();
+    for (name, count) in counts {
+        if let Some(e) = game.rune(name).and_then(|m| m.values().next()) {
+            if let Some(max) = e.limit {
+                // PoE2 1.0 `Limited to: 1` augments packed with the synthetic `"GenericLimit1"`
+                // tag are limited per distinct augment name (e.g. Rabbit Idol + Greatwolf's Rune
+                // of Willpower may both be socketed simultaneously), whereas real shared group
+                // IDs (e.g. BondLimit) continue to share a single cap across members.
+                let key = match e.limit_id.as_deref() {
+                    Some("GenericLimit1") | None => name.clone(),
+                    Some(shared) => shared.to_owned(),
+                };
+                let l = limits.entry(key).or_insert((0, max, Vec::new()));
+                l.0 += count;
+                l.2.push(name.clone());
+            }
+        }
+    }
+    for (key, (count, max, mut names)) in limits {
+        if count as f64 > max {
+            names.sort();
+            diagnostics.push(
+                Diagnostic::warning("item.augment_limit_exceeded", CAP05, &key, format!("You are exceeding augment limit with: {}", names.join(", ")))
+                    .with_data(serde_json::json!({"count": count, "limit": max, "names": names})),
+            );
+        }
+    }
+}
+
 /// CAP-05 §5 `equipment_state`: parse the BuildDoc's items, then resolve every slot for the
 /// active weapon set (`parse_build_items` + `equipment_state_parsed`).
 pub fn equipment_state(game: &GameData, parser: &ModParser, doc: &BuildDoc, tree: &TreeInput, config: &ConfigContext, opts: &EquipmentOptions) -> EquipmentState {
@@ -451,112 +581,9 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
     // Item disablers (`CanNotUseHelm`, `CanNotUseBody` / The Bringer of Rain,
     // `CanNotUseOtherRings` / Thief's Torment, and general `DisablesItem` tags).
     if !config.flag("ignoreItemDisablers") {
-        let mut disablers: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        let mut disabled: BTreeMap<String, String> = BTreeMap::new();
-        let mut forced_disabled: Vec<String> = Vec::new();
-        let add_disabler = |src: &str, target: String, disablers: &mut BTreeMap<String, Vec<String>>, disabled: &mut BTreeMap<String, String>| {
-            if target.is_empty() || target == src {
-                return;
-            }
-            let entry = disablers.entry(src.to_string()).or_default();
-            if !entry.contains(&target) {
-                entry.push(target.clone());
-            }
-            disabled.entry(target).or_insert_with(|| src.to_string());
-        };
-        if flag("CanNotUseHelm") {
-            forced_disabled.push("Helmet".into());
-        }
-        if flag("CanNotUseBody") {
-            forced_disabled.push("Body Armour".into());
-        }
-        if flag("CanNotUseOtherRings") {
-            for rslot in ["Ring 2", "Ring 3"] {
-                forced_disabled.push(rslot.into());
-            }
-        }
-        for (ChosenSlot { env_slot: slot, slot_num: snum, .. }, r) in chosen.iter().zip(&resolved) {
-            for m in &r.mods {
-                // Respect `SlotNumber` tag so slot-specific disablers (e.g. Ring 1 vs Ring 2)
-                // only fire when equipped in that slot number.
-                if let Some(sn_tag) = m.tags.iter().find(|t| t.kind == Some(TagKind::SlotNumber)) {
-                    if let Some(req_num) = sn_tag.num("num") {
-                        if *snum != Some(req_num as u32) {
-                            continue;
-                        }
-                    }
-                }
-                if m.name == "CanNotUseOtherRings" {
-                    for rslot in ["Ring 1", "Ring 2", "Ring 3"] {
-                        if rslot != slot.as_str() {
-                            add_disabler(slot, rslot.to_string(), &mut disablers, &mut disabled);
-                        }
-                    }
-                    continue;
-                }
-                if m.name == "CanNotUseBody" && !m.tags.iter().any(|t| t.kind == Some(TagKind::DisablesItem)) {
-                    add_disabler(slot, "Body Armour".to_string(), &mut disablers, &mut disabled);
-                    continue;
-                }
-                if let Some(t) = m.tags.iter().find(|t| t.kind == Some(TagKind::DisablesItem)) {
-                    let target = t.str("slotName").unwrap_or("").to_string();
-                    if let Some(ex) = t.str("excludeItemType") {
-                        if chosen.iter().any(|c| c.env_slot == target && c.parsed.base.item_type == ex) {
-                            continue;
-                        }
-                    }
-                    add_disabler(slot, target, &mut disablers, &mut disabled);
-                    // Thief's Torment (`CanNotUseRightRing`/`CanNotUseLeftRing`) also disables Ring 3
-                    // when Ritualist's `AdditionalRingSlot` is active.
-                    if matches!(m.name.as_str(), "CanNotUseRightRing" | "CanNotUseLeftRing") && slot.starts_with("Ring ") {
-                        for rslot in ["Ring 1", "Ring 2", "Ring 3"] {
-                            if rslot != slot.as_str() {
-                                add_disabler(slot, rslot.to_string(), &mut disablers, &mut disabled);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let mut visited: BTreeMap<String, bool> = BTreeMap::new();
-        let mut true_disabled: Vec<String> = forced_disabled;
-        for start in disablers.keys() {
-            if visited.contains_key(start) {
-                continue;
-            }
-            let mut slot = start.clone();
-            let mut chain = vec![slot.clone()];
-            while let Some(prev) = disabled.get(&slot) {
-                if chain.contains(prev) {
-                    break;
-                }
-                slot = prev.clone();
-                chain.push(slot.clone());
-            }
-            let mut queue = std::collections::VecDeque::new();
-            queue.push_back(slot);
-            while let Some(cur) = queue.pop_front() {
-                if visited.insert(cur.clone(), true).is_some() {
-                    continue;
-                }
-                if let Some(targets) = disablers.get(&cur) {
-                    for next in targets {
-                        if !true_disabled.contains(next) {
-                            true_disabled.push(next.clone());
-                        }
-                        visited.insert(next.clone(), true);
-                        if let Some(after) = disablers.get(next) {
-                            for a in after {
-                                if !visited.contains_key(a) {
-                                    queue.push_back(a.clone());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        for d in true_disabled {
+        let forced = [("CanNotUseHelm", &["Helmet"][..]), ("CanNotUseBody", &["Body Armour"]), ("CanNotUseOtherRings", &["Ring 2", "Ring 3"])];
+        let forced = forced.iter().filter(|(name, _)| flag(name)).flat_map(|(_, slots)| *slots).map(|slot| slot.to_string()).collect();
+        for d in disabled_slots(&chosen, &resolved, forced) {
             let had = chosen.iter().any(|c| c.env_slot == d);
             if had {
                 st.diagnostics.push(Diagnostic::warning("item.disabled_by_item", CAP05, &d, "item disabled by another item's DisablesItem"));
@@ -737,34 +764,7 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
     for t in toggled_flasks.iter().chain(toggled_charms.iter()) {
         st.diagnostics.push(Diagnostic::warning("item.slot_invalid", CAP05, t, "toggle target holds no flask / charm"));
     }
-    // Augment limits (`augmentLimitWarning`); mods are still applied.
-    let mut limits: BTreeMap<String, (u32, f64, Vec<String>)> = BTreeMap::new();
-    for (name, count) in &augment_counts {
-        if let Some(e) = game.rune(name).and_then(|m| m.values().next()) {
-            if let Some(max) = e.limit {
-                // PoE2 1.0 `Limited to: 1` augments packed with the synthetic `"GenericLimit1"`
-                // tag are limited per distinct augment name (e.g. Rabbit Idol + Greatwolf's Rune
-                // of Willpower may both be socketed simultaneously), whereas real shared group
-                // IDs (e.g. BondLimit) continue to share a single cap across members.
-                let key = match e.limit_id.as_deref() {
-                    Some("GenericLimit1") | None => name.clone(),
-                    Some(shared) => shared.to_owned(),
-                };
-                let l = limits.entry(key).or_insert((0, max, Vec::new()));
-                l.0 += count;
-                l.2.push(name.clone());
-            }
-        }
-    }
-    for (key, (count, max, mut names)) in limits {
-        if count as f64 > max {
-            names.sort();
-            st.diagnostics.push(
-                Diagnostic::warning("item.augment_limit_exceeded", CAP05, &key, format!("You are exceeding augment limit with: {}", names.join(", ")))
-                    .with_data(serde_json::json!({"count": count, "limit": max, "names": names})),
-            );
-        }
-    }
+    check_augment_limits(game, &augment_counts, &mut st.diagnostics);
     if doc.squire_item_set().is_some() {
         st.squire_gear = Some(crate::squire::extract_squire_gear(game, Some(parser), Some(doc)));
     }
