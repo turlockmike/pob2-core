@@ -87,7 +87,7 @@ fn whatif_rpc_scorecard_red_flags_and_snapshot_reuse() {
     let w = e.call("whatif", json!({ "remove": [INT_NODE], "fulldps": false, "stats": ["Life", "Mana"] })).unwrap();
     assert_eq!((w["build_id"].as_str(), w["snapshot_id"].as_str()), (Some("b1"), Some("s1")));
     assert_eq!(w["stats"], json!(["Life", "Mana"]));
-    assert_eq!((w["before"]["Mana"].as_f64(), w["after"]["Mana"].as_f64(), w["delta"]["Mana"].as_f64()), (Some(912.0), Some(903.0), Some(-9.0)), "{w}");
+    assert_eq!((w["before"]["Mana"].as_f64(), w["after"]["Mana"].as_f64(), w["delta"]["Mana"].as_f64()), (Some(1002.0), Some(992.0), Some(-10.0)), "{w}");
     assert_eq!(w["delta"]["Life"].as_f64(), Some(0.0));
     assert!((w["pct"]["Mana"].as_f64().unwrap() - (-9.0 / 912.0 * 100.0)).abs() < 1e-9, "{w}");
     let dims: Vec<&str> = w["scorecard"]["dimensions"].as_array().unwrap().iter().map(|d| d["dimension"].as_str().unwrap()).collect();
@@ -148,7 +148,7 @@ fn whatif_and_cancel_honour_tokens() {
     let e = engine();
     let p: pob2_sdk::WhatifParams = serde_json::from_value(json!({ "remove": [ALLOC], "fulldps": false, "stats": ["Life"] })).unwrap();
     let live = CancelToken::new();
-    assert_eq!(e.whatif(&p, &live).unwrap().delta["Life"], Some(-10.0));
+    assert_eq!(e.whatif(&p, &live).unwrap().delta["Life"], Some(-11.0));
     // A request whose token is tripped never returns a result.
     let hub = e.hub();
     let conn = hub.new_conn();
@@ -176,7 +176,7 @@ fn whatif_and_cancel_honour_tokens() {
 fn whatif_cli_one_shot() {
     let (c, v) = pob2(&["whatif", "fixtures/moonlaif.char.json", "--remove", &INT_NODE.to_string(), "--stat", "Life,Mana", "--no-fulldps", "--scorecard"]);
     assert_eq!(c, 0, "{v}");
-    assert_eq!(v["delta"], json!({ "Life": 0.0, "Mana": -9.0 }));
+    assert_eq!(v["delta"], json!({ "Life": 0.0, "Mana": -10.0 }));
     assert_eq!(v["red_flags"][0]["code"], "attribute_unmet");
     assert_eq!(v["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5));
     assert!(v.get("build_id").is_none() && v.get("snapshot_id").is_none(), "one-shot output has no server identity");
@@ -209,7 +209,7 @@ fn hover_delta_path_orphans_and_swap() {
     // Allocated: the node and its orphans are evaluated as `remove`.
     let r = e.call("hover_delta", json!({ "node": ALLOC, "fulldps": false, "stats": ["Life"] })).unwrap();
     assert_eq!((r["action"].as_str(), r["path"].clone(), r["path_cost"].as_u64(), r["orphans"].clone()), (Some("remove"), json!([ALLOC]), Some(7), json!(ALLOC_ORPHANS)), "{r}");
-    assert_eq!(r["delta"]["Life"].as_f64(), Some(-10.0));
+    assert_eq!(r["delta"]["Life"].as_f64(), Some(-11.0));
     let mut ids = vec![ALLOC];
     ids.extend(ALLOC_ORPHANS);
     assert_eq!(r["edits"], json!([{ "kind": "remove_nodes", "ids": ids }]));

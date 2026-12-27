@@ -80,8 +80,8 @@ fn moonlaif_end_to_end_is_exact_with_the_real_effective_tree() {
     m.extend(adapter_mismatches(&c, &e));
     assert!(m.is_empty(), "{}", m.join("\n"));
     let o = |k: &str| e.output(k).unwrap_or(f64::NAN);
-    assert_eq!((o("Str"), o("Dex"), o("Int")), (82.0, 49.0, 157.0));
-    assert_eq!((o("Life"), o("Mana"), o("EnergyShield"), o("Spirit")), (1747.0, 912.0, 10404.0, 451.0));
+    assert_eq!((o("Str"), o("Dex"), o("Int")), (87.0, 54.0, 178.0));
+    assert_eq!((o("Life"), o("Mana"), o("EnergyShield"), o("Spirit")), (1837.0, 1002.0, 9712.0, 462.0));
     assert_eq!((o("Armour"), o("Evasion")), (0.0, 229.0));
     for el in ["Fire", "Cold", "Lightning", "Chaos"] {
         assert_eq!(o(&format!("{el}Resist")), 75.0, "{el}");
@@ -125,7 +125,7 @@ fn end_to_end_is_deterministic_and_never_mutates_the_build() {
     // The default weapon set is the BuildDoc's own; an explicit one is honoured.
     let ws1 = evaluate_build_phase1(pack(), game(), parser(), tree_data(), &c.doc, &BuildOptions { weapon_set: Some(1), ..Default::default() });
     assert_eq!((ws1.equipment.weapon_set, a.equipment.weapon_set), (1, 2));
-    assert_eq!((ws1.output("Spirit"), a.output("Spirit")), (Some(248.0), Some(251.0)));
+    assert_eq!((ws1.output("Spirit"), a.output("Spirit")), (Some(144.0), Some(147.0)));
 }
 
 #[test]

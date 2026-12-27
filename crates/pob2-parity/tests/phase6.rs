@@ -201,7 +201,7 @@ fn nudged_whatif_value_turns_the_gate_red() {
         let row = &mut s["units"]["g4_whatif"]["results"]["whatif_unalloc"][0];
         assert_eq!(row["id"], "4");
         let v = &mut row["stats"]["AllDPS"]["after"];
-        assert_eq!(v.as_f64(), Some(58965.52393253295));
+        assert_eq!(v.as_f64(), Some(55954.62781288975));
         nudge(v, 1e-6);
     });
     let out = run(&opts(dir.clone(), None, 2)).unwrap();

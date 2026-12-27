@@ -145,7 +145,7 @@ fn nudged_frost_bomb_dps_turns_the_gate_red() {
     assert!(codes(&out).contains(&"parity.value_mismatch".to_owned()), "{:?}", codes(&out));
     assert_eq!(failures(&out), vec!["moonlaif/saved g5 offence.TotalDPS"]);
     let m = offence(&out, "moonlaif", "saved", 5, "offence.TotalDPS");
-    assert_eq!((m.verdict, m.rust.as_ref().and_then(Value::as_f64)), (MetricVerdict::Fail, Some(575.6031666666668)));
+    assert_eq!((m.verdict, m.rust.as_ref().and_then(Value::as_f64)), (MetricVerdict::Fail, Some(541.2278554778554)));
     assert!(m.rel_err.unwrap() > 1e-9);
     assert_eq!(m.explain.as_ref().map(|x| x.build.as_str()), Some("moonlaif/saved"));
 }

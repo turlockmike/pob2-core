@@ -71,9 +71,9 @@ fn moonlaif_spirit_reservation_is_exact() {
     let b = json("fixtures/snapshots/moonlaif.phase2.oracle.json");
     let doc = load_doc(&b["input"]);
     let r = evaluate_build_phase2(pack(), game(), parser(), tree_data(), catalog(), &doc, &options(&b["variants"]["saved"]["variant"], 5));
-    assert_eq!((r.output("Spirit"), r.output("SpiritReserved"), r.output("SpiritUnreserved")), (Some(451.0), Some(219.0), Some(232.0)));
+    assert_eq!((r.output("Spirit"), r.output("SpiritReserved"), r.output("SpiritUnreserved")), (Some(462.0), Some(207.0), Some(255.0)));
     let g = pob2_calc::reservation::group_breakdown(&r.reservations, "Spirit");
-    assert_eq!(g.iter().map(|x| (x.group, x.flat)).collect::<Vec<_>>(), vec![(3, 12.0), (4, 54.0), (7, 26.0), (8, 35.0), (9, 74.0), (10, 18.0)]);
+    assert_eq!(g.iter().map(|x| (x.group, x.flat)).collect::<Vec<_>>(), vec![(3, 12.0), (4, 54.0), (7, 26.0), (8, 23.0), (9, 74.0), (10, 18.0)]);
     assert!(!r.diagnostics.iter().any(|d| d.code == "skill.over_reserved"));
 }
 

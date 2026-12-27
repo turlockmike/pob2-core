@@ -38,8 +38,8 @@ fn moonlaif_phase1_pools_and_defences_are_exact() {
     assert!(m.is_empty(), "{}", m.join("\n"));
     let (_, r) = c.evaluate();
     let o = |k: &str| r.output.get(k).unwrap_or(f64::NAN);
-    assert_eq!((o("Str"), o("Dex"), o("Int")), (82.0, 49.0, 157.0));
-    assert_eq!((o("Life"), o("Mana"), o("EnergyShield"), o("Spirit")), (1747.0, 912.0, 10404.0, 451.0));
+    assert_eq!((o("Str"), o("Dex"), o("Int")), (87.0, 54.0, 178.0));
+    assert_eq!((o("Life"), o("Mana"), o("EnergyShield"), o("Spirit")), (1837.0, 1002.0, 9712.0, 462.0));
     assert_eq!((o("Armour"), o("Evasion"), o("BlockChance"), o("SpellBlockChance")), (0.0, 229.0, 0.0, 0.0));
     for e in ["Fire", "Cold", "Lightning", "Chaos"] {
         assert_eq!(o(&format!("{e}Resist")), 75.0, "{e}");
@@ -63,7 +63,7 @@ fn adversarial_phase1_outputs_are_exact_for_every_variant() {
 #[test]
 fn adversarial_named_values() {
     let get = |b: &str, v: &str, k: &str| adversarial(b, v).evaluate().1.output.get(k).unwrap_or(f64::NAN);
-    assert_eq!(get("adv01_warrior_armour_block", "saved", "Armour"), 1392.0);
+    assert_eq!(get("adv01_warrior_armour_block", "saved", "Armour"), 1490.0);
     assert_eq!(get("adv01_warrior_armour_block", "saved", "BlockChance"), 39.0);
     assert_eq!(get("adv02_ranger_evasion_bow", "saved", "Evasion"), 670.0);
     assert_eq!(get("adv02_ranger_evasion_bow", "saved", "EffectiveMovementSpeedMod"), 1.251);
@@ -71,18 +71,18 @@ fn adversarial_named_values() {
     assert_eq!(get("adv03_sorceress_ci_es", "saved", "EnergyShield"), 906.0);
     assert_eq!(get("adv03_sorceress_ci_es", "saved", "ChaosResist"), 20.0);
     assert_eq!(get("adv04_eb_mom_keystones", "saved", "EnergyShield"), 0.0);
-    assert_eq!(get("adv04_eb_mom_keystones", "saved", "Mana"), 1271.0);
-    assert_eq!(get("adv05_dual_weapon_sets", "ws1", "Spirit"), 248.0);
-    assert_eq!(get("adv05_dual_weapon_sets", "ws2", "Spirit"), 251.0);
-    assert_eq!(get("adv06_resist_cap_stress", "saved", "FireResist"), 40.0);
+    assert_eq!(get("adv04_eb_mom_keystones", "saved", "Mana"), 1324.0);
+    assert_eq!(get("adv05_dual_weapon_sets", "ws1", "Spirit"), 144.0);
+    assert_eq!(get("adv05_dual_weapon_sets", "ws2", "Spirit"), 147.0);
+    assert_eq!(get("adv06_resist_cap_stress", "saved", "FireResist"), 30.0);
     assert_eq!(get("adv06_resist_cap_stress", "penalty_0", "FireResist"), 78.0);
-    assert_eq!(get("adv06_resist_cap_stress", "penalty_30_no_override", "FireResist"), 70.0);
-    assert_eq!(get("adv06_resist_cap_stress", "saved", "ColdResist"), -66.0);
+    assert_eq!(get("adv06_resist_cap_stress", "penalty_30_no_override", "FireResist"), 60.0);
+    assert_eq!(get("adv06_resist_cap_stress", "saved", "ColdResist"), -68.0);
     assert_eq!(get("adv07_attributes_anoint_orphans", "saved", "Str"), 34.0);
     assert_eq!(get("adv09_flasks_charms_limits", "saved", "CharmLimit"), 2.0);
     assert_eq!(get("adv09_flasks_charms_limits", "charm_limit_3", "CharmLimit"), 3.0);
     assert_eq!(get("adv09_flasks_charms_limits", "cannot_use_charms", "CharmLimit"), 0.0);
-    assert_eq!(get("adv09_flasks_charms_limits", "saved", "LightningResist"), -50.0, "third charm is over the limit");
+    assert_eq!(get("adv09_flasks_charms_limits", "saved", "LightningResist"), -60.0, "third charm is over the limit");
     let r = adversarial("adv09_flasks_charms_limits", "saved").evaluate().1;
     assert!(r.diagnostics.iter().any(|d| d.code == "calc.charm_over_limit" && d.subject == "Charm 3"));
     assert_eq!(get("adv10_moddb_more_rounding", "saved", "Life"), 678.0);
@@ -101,9 +101,9 @@ fn adv09_crlf_xml_matches_lf_charms_and_resists() {
     let eval = pob2_calc::evaluate_build_phase1(pack(), game(), parser(), &tree, &doc_crlf, &pob2_calc::BuildOptions::default());
     let o = |k: &str| eval.result.output.get(k).unwrap_or(f64::NAN);
     assert_eq!(o("CharmLimit"), 2.0, "Valley of the Titans quest reward (+1 Charm Slot) survives CRLF");
-    assert_eq!(o("FireResist"), -25.0);
-    assert_eq!(o("ColdResist"), -25.0);
-    assert_eq!(o("LightningResist"), -50.0);
+    assert_eq!(o("FireResist"), -35.0);
+    assert_eq!(o("ColdResist"), -35.0);
+    assert_eq!(o("LightningResist"), -60.0);
     assert!(eval.result.diagnostics.iter().any(|d| d.code == "calc.charm_over_limit" && d.subject == "Charm 3"));
     assert!(!eval.result.diagnostics.iter().any(|d| d.code == "config.invalid_value"));
 }

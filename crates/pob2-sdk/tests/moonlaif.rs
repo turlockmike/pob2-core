@@ -98,7 +98,7 @@ Implicits: 0</Item><ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet><
 /// `Spec@nodes`, the oracle's count excludes them (moonlaif GGG JSON lists none).
 #[test]
 fn allocated_nodes_exclude_class_and_ascendancy_starts() {
-    assert_eq!(build::info_in(moonlaif(), Identity::default(), 0.0, pack()).allocated_nodes, 128);
+    assert_eq!(build::info_in(moonlaif(), Identity::default(), 0.0, pack()).allocated_nodes, 148);
     let adv = read_json("fixtures/adversarial/phase1_adversarial.oracle.json");
     let mut checked = 0;
     for b in adv["build_order"].as_array().unwrap().iter().map(|b| b.as_str().unwrap()) {

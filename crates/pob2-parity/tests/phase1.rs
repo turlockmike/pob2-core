@@ -168,7 +168,7 @@ fn mutated_player_stat_turns_the_gate_red() {
     assert!(codes(&out).contains(&"parity.value_mismatch".to_owned()), "{:?}", codes(&out));
     assert_eq!(failures(&out), vec!["moonlaif/saved player.Life"], "exactly the injected fault fails");
     let m = metric(&out, "moonlaif", "saved", "phase1.player", "player.Life");
-    assert_eq!((m.verdict, m.abs_err), (MetricVerdict::Fail, Some(1.0)));
+    assert_eq!((m.verdict, m.abs_err), (MetricVerdict::Fail, Some(89.0)));
     assert_eq!(m.explain.as_ref().unwrap().build, "moonlaif/saved", "non-pass numeric metrics carry explain");
     assert_eq!(m.explain.as_ref().unwrap().stat, "player.Life");
 }

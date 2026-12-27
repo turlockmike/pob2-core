@@ -185,7 +185,7 @@ fn moonlaif_key_edits() -> Vec<TreeEdit> {
         .filter(|r| seen.insert(format!("{}{}", r["modKey"].as_str().unwrap(), r["key_suffix"].as_str().unwrap())))
         .map(|r| TreeEdit { add: vec![r["id"].as_u64().unwrap() as u32], ..Default::default() })
         .collect();
-    assert_eq!(edits.len(), 1453);
+    assert_eq!(edits.len(), 1500);
     edits
 }
 

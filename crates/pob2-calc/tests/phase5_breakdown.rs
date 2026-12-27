@@ -481,7 +481,7 @@ fn breakdown_off_builds_no_rows_and_adds_no_overhead() {
     reset_rows_built();
     let off = evaluate_build_phase2(pack(), game(), parser(), tree_data(), catalog(), doc, &opts);
     assert_eq!(rows_built(), 0, "the breakdown-off path built breakdown rows");
-    assert_eq!(off.output("Life"), Some(1747.0));
+    assert_eq!(off.output("Life"), Some(1837.0));
     // The on path does build rows and leaves the evaluation unchanged.
     let on = run(doc, &opts, "Life", None);
     assert!(rows_built() > 0, "the breakdown-on path builds rows");

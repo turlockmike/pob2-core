@@ -180,7 +180,7 @@ fn phase4_gate_is_green_complete_deterministic_and_schema_valid() {
 
     // The template sweep: 701 templates, 3,317 swept (template, level) evaluations.
     let t = &p4["templates"];
-    assert_eq!((t["templates"].as_u64(), t["evaluations"].as_u64()), (Some(701), Some(3317)), "{t}");
+    assert_eq!((t["templates"].as_u64(), t["evaluations"].as_u64()), (Some(695), Some(3283)), "{t}");
     for (sec, n, e) in [("minion", 32, 160), ("spectre", 617, 3085), ("companion", 20, 40), ("minion_exhausted", 32, 32)] {
         assert_eq!(t["sections"][sec], json!({ "templates": n, "evaluations": e }), "{sec}");
     }
@@ -226,7 +226,7 @@ fn phase4_gate_is_green_complete_deterministic_and_schema_valid() {
 fn nudged_minion_life_turns_the_gate_red() {
     let dir = mutated_snapshots("life", |s| {
         let m = &mut s["variants"]["saved"]["evaluations"]["4"]["minion"];
-        assert_eq!(m["named"]["Life"], json!(81173));
+        assert_eq!(m["named"]["Life"], json!(78256));
         nudge(&mut m["named"]["Life"], 1e-6);
     });
     let out = run(&opts(dir.clone(), None, None, 2)).unwrap();
@@ -234,7 +234,7 @@ fn nudged_minion_life_turns_the_gate_red() {
     assert_red_value_mismatch(&out);
     assert_eq!(failures(&out), vec!["moonlaif/saved g4 minion.output.Life"]);
     let m = minion_metric(&out, "moonlaif", "saved", 4, "minion.output.Life");
-    assert_eq!((m.verdict, m.rust.as_ref().and_then(Value::as_f64), m.class), (MetricVerdict::Fail, Some(81173.0), Some(ToleranceClass::Float)));
+    assert_eq!((m.verdict, m.rust.as_ref().and_then(Value::as_f64), m.class), (MetricVerdict::Fail, Some(78256.0), Some(ToleranceClass::Float)));
     assert!(m.rel_err.unwrap() > 1e-9);
     assert_eq!(m.explain.as_ref().map(|x| x.build.as_str()), Some("moonlaif/saved"));
 }
@@ -251,7 +251,7 @@ fn nudged_infernal_legion_ignite_dps_turns_the_gate_red() {
     assert_red_value_mismatch(&out);
     assert_eq!(failures(&out), vec!["p4_03_infernal_legion_tiers/saved g2 derived[0].IL_IgniteDPS"]);
     let m = minion_metric(&out, "p4_03_infernal_legion_tiers", "saved", 2, "derived[0].IL_IgniteDPS");
-    assert_eq!((m.verdict, m.rust.as_ref().and_then(Value::as_f64), m.class), (MetricVerdict::Fail, Some(21.900000000000002), Some(ToleranceClass::Float)));
+    assert_eq!((m.verdict, m.rust.as_ref().and_then(Value::as_f64), m.class), (MetricVerdict::Fail, Some(22.0), Some(ToleranceClass::Float)));
 }
 
 #[test]

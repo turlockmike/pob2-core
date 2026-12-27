@@ -161,7 +161,7 @@ fn moonlaif_item_lines_match_oracle_parse_status() {
     let p = parser();
     let snap = load("fixtures/snapshots/moonlaif.phase1.oracle.json");
     let lines = oracle_item_lines(&snap["probe"]);
-    assert_eq!(lines.len(), 102, "moonlaif oracle item lines");
+    assert_eq!(lines.len(), 103, "moonlaif oracle item lines");
     let bad: Vec<String> = lines.iter().filter_map(|l| check_item_line(&p, l)).collect();
     let pob_unparsed = lines.iter().filter(|l| l.unparsed.is_some()).count();
     eprintln!("moonlaif items: lines={} pob_unparsed={pob_unparsed} mismatches={}", lines.len(), bad.len());
@@ -207,7 +207,7 @@ fn moonlaif_passive_nodes_match_oracle_mods() {
     let p = parser();
     let snap = load("fixtures/snapshots/moonlaif.phase1.oracle.json");
     let nodes = snap.pointer("/probe/tree/nodes").and_then(J::as_object).expect("tree nodes");
-    assert_eq!(nodes.len(), 128);
+    assert_eq!(nodes.len(), 148);
     let mut bad = Vec::new();
     let (mut n_lines, mut n_unparsed) = (0, 0);
     for (id, n) in nodes {

@@ -175,8 +175,8 @@ fn moonlaif_equipment_matches_oracle_for_every_slot() {
     assert!(eq.active_charms().next().is_none() && eq.active_flasks().next().is_none());
     let (_, r) = case.evaluate();
     assert_eq!(r.output.get("CharmLimit"), Some(3.0));
-    assert_eq!(r.output.get("IntRequirementsOnWeapon 2"), Some(115.0));
-    assert_eq!(r.output.get("IntRequirementsOnBody Armour"), Some(121.0));
+    assert_eq!(r.output.get("IntRequirementsOnWeapon 2"), Some(0.0));
+    assert_eq!(r.output.get("IntRequirementsOnBody Armour"), Some(0.0));
 }
 
 #[test]
@@ -193,7 +193,7 @@ fn adversarial_equipment_matches_oracle_for_every_variant() {
     }
     assert!(all.is_empty(), "{} mismatches:\n{}", all.len(), all.join("\n"));
     assert_eq!(cases, 19, "every adversarial variant (builds 1-12)");
-    assert_eq!(total, 79, "oracle item slots across all variants");
+    assert_eq!(total, 76, "oracle item slots across all variants");
 }
 
 #[test]

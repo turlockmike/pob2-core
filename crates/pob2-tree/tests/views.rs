@@ -56,7 +56,7 @@ fn tree_layout_covers_every_pack_node_in_id_order_at_pack_positions() {
     let l = layout();
     let g = &ctx().graph;
     assert_eq!(l.tree_version, "1_0");
-    assert_eq!(l.nodes.len(), 4914);
+    assert_eq!(l.nodes.len(), 5459);
     assert_eq!(l.nodes.len(), g.len());
     assert!(l.nodes.windows(2).all(|w| w[0].id < w[1].id), "nodes strictly ascending by id");
     for n in &l.nodes {
@@ -71,10 +71,10 @@ fn tree_layout_covers_every_pack_node_in_id_order_at_pack_positions() {
     for n in &l.nodes {
         *types.entry(n.node_type).or_default() += 1;
     }
-    assert_eq!(types.get("jewel_socket"), Some(&18));
-    assert_eq!(types.get("keystone"), Some(&33));
+    assert_eq!(types.get("jewel_socket"), Some(&66));
+    assert_eq!(types.get("keystone"), Some(&38));
     assert_eq!(types.get("class_start"), Some(&6));
-    assert_eq!(types.get("ascendancy_start"), Some(&22));
+    assert_eq!(types.get("ascendancy_start"), Some(&26));
     let witch = l.nodes.iter().find(|n| n.id == 54447).unwrap();
     assert_eq!(witch.node_type, "class_start");
     assert!(witch.class_start.as_deref().unwrap().split('/').any(|c| c == "Witch"), "{:?}", witch.class_start);
@@ -111,12 +111,12 @@ fn tree_layout_edges_omit_hidden_links_and_carry_arcs() {
 #[test]
 fn tree_layout_groups_ascendancies_classes_and_content_address() {
     let l = layout();
-    assert_eq!(l.groups.len(), 1609);
+    assert_eq!(l.groups.len(), 2042);
     assert!(l.groups.windows(2).all(|w| w[0].id < w[1].id));
-    assert_eq!(l.classes.len(), 8);
+    assert_eq!(l.classes.len(), 12);
     let witch = l.classes.iter().find(|c| c.name == "Witch").unwrap();
     assert_eq!(witch.start_node, 54447);
-    assert_eq!(l.ascendancies.len(), 22);
+    assert_eq!(l.ascendancies.len(), 26);
     assert!(l.ascendancies.windows(2).all(|w| w[0].name < w[1].name), "ascendancies by name");
     let lich = l.ascendancies.iter().find(|a| a.name == "Lich").expect("Lich cluster");
     let start = l.nodes.iter().find(|n| n.ascendancy.as_deref() == Some("Lich") && n.node_type == "ascendancy_start").unwrap();
@@ -176,7 +176,7 @@ fn tree_state_moonlaif_matches_oracle_allocation_granted_and_points() {
 
     let by = |src: &str| -> Vec<u32> { s.nodes.iter().filter(|n| n.source == Some(src)).map(|n| n.id).collect() };
     assert_eq!(by("allocated"), hashes(&o["allocated"]));
-    assert_eq!(by("allocated").len(), 128);
+    assert_eq!(by("allocated").len(), 148);
     let granted: Vec<u32> = o["granted"].as_array().unwrap().iter().map(|g| g["id"].as_u64().unwrap() as u32).collect();
     assert_eq!(by("granted"), granted);
     assert_eq!(by("granted"), vec![1546, 14761, 31925]);

@@ -226,7 +226,7 @@ fn sniffing_three_real_inputs() {
     assert_eq!(sniff(&format!("\u{feff}\n  {xml}")).unwrap(), SourceFormat::Xml);
     let wrapped: String = code.as_bytes().chunks(76).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join("\n");
     assert_eq!(sniff(&wrapped).unwrap(), SourceFormat::Code);
-    assert_eq!(import(&wrapped, Some(pack()), &opts()).unwrap().passives.nodes.len(), 128);
+    assert_eq!(import(&wrapped, Some(pack()), &opts()).unwrap().passives.nodes.len(), 148);
     // Forced format overrides sniffing.
     let forced = ImportOptions { format: Some(SourceFormat::Xml), ..opts() };
     assert_eq!(import(&json, Some(pack()), &forced).unwrap_err().code, "import.xml_malformed");

@@ -83,7 +83,7 @@ fn nodepower_rpc_depth_per_point_allocated_and_shard() {
     let rows = v["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 3);
     assert_ranked(rows);
-    assert_eq!((rows[0]["id"].as_u64(), rows[0]["alloc"].as_bool(), rows[0]["value"].as_f64(), rows[0]["perPoint"].as_f64()), (Some(44299), Some(true), Some(92.0), Some(92.0)), "{v}");
+    assert_eq!((rows[0]["id"].as_u64(), rows[0]["alloc"].as_bool(), rows[0]["value"].as_f64(), rows[0]["perPoint"].as_f64()), (Some(44299), Some(true), Some(97.0), Some(97.0)), "{v}");
     // Shards partition the candidates.
     let full = e.call("nodepower", json!({ "stat": "Life", "max_depth": 1, "fulldps": false, "limit": 1000 })).unwrap();
     let ids = |v: &Value| v["rows"].as_array().unwrap().iter().map(|r| r["id"].as_u64().unwrap()).collect::<std::collections::BTreeSet<_>>();
@@ -98,7 +98,7 @@ fn nodepower_and_power_report_cli_one_shot() {
     let (c, v) = pob2(&["nodepower", "fixtures/moonlaif.char.json", "--stat", "Life", "--max-depth", "1", "--per-point", "--allocated", "--limit", "3", "--fulldps", "none"]);
     assert_eq!(c, 0, "{v}");
     let sw: SweepResult = serde_json::from_value(v.clone()).unwrap();
-    assert_eq!((sw.rows.len(), sw.rows[0].id, sw.rows[0].per_point), (3, 44299, Some(92.0)));
+    assert_eq!((sw.rows.len(), sw.rows[0].id, sw.rows[0].per_point), (3, 44299, Some(97.0)));
     assert!(v.get("build_id").is_none(), "one-shot output has no server identity");
     let (c, v) = pob2(&["nodepower", "fixtures/moonlaif.char.json", "--stat", "Life", "--max-depth", "1", "--shard", "1/2", "--limit", "2", "--fulldps", "none"]);
     assert_eq!((c, v["rows"].as_array().map(Vec::len)), (0, Some(2)), "{v}");
@@ -147,7 +147,7 @@ fn heatmap_scale_quantiles() {
     let (min, max) = vals.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| (a.min(x), b.max(x)));
     assert_eq!((s.min, s.max), (Some(min), Some(max)), "{}", v["scale"]);
     assert!(s.min <= s.p50 && s.p50 <= s.p95 && s.p95 <= s.max, "{:?}", s);
-    assert_eq!(max, 92.0, "Enhanced Barrier");
+    assert_eq!(max, 97.0, "Enhanced Barrier");
     let pp: HeatmapResult = serde_json::from_value(e.call("heatmap", json!({ "stat": "Life", "max_depth": 1, "per_point": true, "fulldps": false })).unwrap()).unwrap();
     assert_eq!(pp.scale.field.as_deref(), Some("perPoint"));
 }
@@ -181,7 +181,7 @@ fn upgrade_rpc_anoint_support_item() {
     let i: UpgradeResult = serde_json::from_value(v.clone()).unwrap();
     assert_upgrade(&i, "item");
     let r = &i.rows[0];
-    assert_eq!((r.label.as_str(), r.value, r.delta["Life"]), ("Doom Crown", Some(85.0), Some(85.0)), "{v}");
+    assert_eq!((r.label.as_str(), r.value, r.delta["Life"]), ("Doom Crown", Some(88.0), Some(88.0)), "{v}");
     assert_eq!(v["rows"][0]["edits"][0]["kind"], "replace_item");
     // Red flags fire through the same pipeline (whatif shares the row builder).
     let w: DeltaResult = serde_json::from_value(e.call("whatif", json!({ "remove": [INT_NODE], "fulldps": false, "stats": ["Life", "Mana"] })).unwrap()).unwrap();
@@ -198,7 +198,7 @@ fn upgrade_cli_item_swap() {
     assert_eq!(c, 0, "{v}");
     let u: UpgradeResult = serde_json::from_value(v).unwrap();
     assert_upgrade(&u, "item");
-    assert_eq!(u.rows[0].delta["Life"], Some(85.0));
+    assert_eq!(u.rows[0].delta["Life"], Some(88.0));
     let (c, v) = pob2(&["upgrade", "anoint", "fixtures/moonlaif.char.json", "--stat", "Life", "--sample", "2", "--limit", "1", "--scorecard", "--fulldps", "none"]);
     assert_eq!(c, 0, "{v}");
     assert_eq!((v["kind"].as_str(), v["rows"].as_array().map(Vec::len)), (Some("anoint"), Some(1)));

@@ -165,7 +165,7 @@ fn real_tree_views_convert_to_schema_valid_results() {
     let ctx = Arc::new(pob2_tree::TreeContext::new(pack(), "1_0", &parser).expect("tree 1_0"));
     let tree = pob2_tree::EffectiveTree::from_doc(&ctx, pack(), &parser, moonlaif());
     let layout = TreeLayoutResult::from_view(pob2_tree::tree_layout(pack(), "1_0").unwrap(), Some(pack().pack_hash()));
-    assert_eq!(layout.nodes.len(), 4914);
+    assert_eq!(layout.nodes.len(), 5459);
     let lv = serde_json::to_value(&layout).unwrap();
     assert_valid("TreeLayoutResult", &lv);
     // Byte-identical to the view's own serialization apart from the result envelope members.
@@ -176,8 +176,8 @@ fn real_tree_views_convert_to_schema_valid_results() {
     assert_eq!(view, lv);
     let id = Identity::build("b1", "s1");
     let state = TreeStateResult::from_view(pob2_tree::tree_state(&tree, 0), id.clone(), Some(pack().pack_hash()));
-    assert_eq!(state.nodes.iter().filter(|n| n.source.as_deref() == Some("allocated")).count(), 128);
-    assert_eq!(state.nodes.iter().filter(|n| n.source.as_deref() == Some("granted")).count(), 3);
+    assert_eq!(state.nodes.iter().filter(|n| n.source.as_deref() == Some("allocated")).count(), 148);
+    assert_eq!(state.nodes.iter().filter(|n| n.source.as_deref() == Some("granted")).count(), 1);
     assert_valid("TreeStateResult", &serde_json::to_value(&state).unwrap());
     let hash = ctx.graph.hash(tree.allocated()[0]);
     let detail = NodeDetailResult::from_view(pob2_tree::node_detail(&tree, hash, 0).unwrap(), id, Some(pack().pack_hash()));

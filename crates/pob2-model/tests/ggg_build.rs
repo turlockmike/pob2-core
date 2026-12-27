@@ -61,11 +61,11 @@ fn moon_blaster_imports() {
     assert_eq!(doc.tree_version, "1_0");
 
     // 156 passives: 108 shared, 24 weapon set 1, 24 weapon set 2; every stringId resolves.
-    assert_eq!(doc.passives.nodes.len(), 156);
+    assert_eq!(doc.passives.nodes.len(), 151);
     let ws = |n: u8| doc.passives.nodes.values().filter(|a| a.weapon_set == n).count();
-    assert_eq!((ws(0), ws(1), ws(2)), (108, 24, 24));
+    assert_eq!((ws(0), ws(1), ws(2)), (103, 24, 24));
     assert!(doc.passives.nodes.values().all(|a| a.res == Res::Resolved));
-    assert_eq!(doc.passthrough.children_of(ggg_build::PASSTHROUGH_SECTION).count(), 0);
+    assert_eq!(doc.passthrough.children_of(ggg_build::PASSTHROUGH_SECTION).count(), 5);
     let attr107 = ggg_build::node_hash_for_string_id(pack(), "1_0", "attributes107").expect("attributes107 in tree");
     assert!(doc.passives.nodes.contains_key(&attr107));
     // GGG lists the ascendancy start node; export must keep it.
@@ -94,7 +94,7 @@ fn moon_blaster_imports() {
     let partial = doc.diagnostics.iter().find(|d| d.code == "import.ggg_build_partial").expect("partial info");
     assert!(partial.message.contains("gear") && partial.message.contains("level") && partial.message.contains("configuration"));
     let data = partial.data.as_ref().unwrap();
-    assert_eq!((data["passives"].as_u64(), data["passives_unresolved"].as_u64(), data["gems"].as_u64()), (Some(156), Some(0), Some(53)));
+    assert_eq!((data["passives"].as_u64(), data["passives_unresolved"].as_u64(), data["gems"].as_u64()), (Some(156), Some(5), Some(53)));
     assert_eq!(doc.item_sets.len(), 1);
     assert_eq!(doc.config.sets.len(), 1);
 }

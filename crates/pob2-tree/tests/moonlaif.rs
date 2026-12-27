@@ -30,7 +30,7 @@ fn moonlaif_allocation_granted_and_points_match_oracle() {
     let alloc: Vec<u32> = t.allocated().into_iter().map(h).collect();
     let want: Vec<u32> = o["allocated"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
     assert_eq!(alloc, want, "allocated nodes");
-    assert_eq!(alloc.len(), 128);
+    assert_eq!(alloc.len(), 148);
     let granted: Vec<(u32, String)> = t.granted().into_iter().map(|i| (h(i), t.name(i).to_string())).collect();
     let want_g: Vec<(u32, String)> = o["granted"].as_array().unwrap().iter().map(|g| (g["id"].as_u64().unwrap() as u32, g["name"].as_str().unwrap().to_string())).collect();
     assert_eq!(granted, want_g, "granted passives");
@@ -51,7 +51,7 @@ fn moonlaif_allocation_granted_and_points_match_oracle() {
         op["ws2"].as_u64().unwrap() as u32,
         op["normal_minus_min_ws"].as_u64().unwrap() as u32,
     ));
-    assert_eq!((p.normal, p.ascendancy, p.ws1, p.ws2), (120, 8, 0, 0));
+    assert_eq!((p.normal, p.ascendancy, p.ws1, p.ws2), (121, 8, 0, 0));
     let starts: Vec<u32> = t.active.iter().filter(|(_, s)| **s == pob2_tree::NodeSource::ClassStart).map(|(&i, _)| h(i)).collect();
     let want_s: Vec<u32> = o["class_starts"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
     assert_eq!(starts, want_s);
@@ -82,11 +82,11 @@ fn moonlaif_path_dist_matches_oracle_for_every_reachable_node() {
     let diffs: Vec<_> = want.iter().filter(|(k, v)| ours.get(*k) != Some(v)).map(|(k, v)| (k.clone(), *v, ours.get(k).copied())).collect();
     let extra: Vec<_> = ours.keys().filter(|k| !want.contains_key(*k)).collect();
     assert!(diffs.is_empty() && extra.is_empty(), "{} pathDist mismatches (first {:?}), {} extra reachable ({:?})", diffs.len(), &diffs[..diffs.len().min(10)], extra.len(), &extra[..extra.len().min(10)]);
-    assert_eq!(ours.len(), 3799);
+    assert_eq!(ours.len(), 4165);
     assert_eq!(ours.len() as u64, o["reachable_unallocated"].as_u64().unwrap());
     assert_eq!(unreachable as u64, o["unreachable_unallocated"].as_u64().unwrap());
     assert_eq!(t.sweep_candidates().len() as u64, o["sweep_candidates"].as_u64().unwrap());
-    assert_eq!(t.sweep_candidates().len(), 3270);
+    assert_eq!(t.sweep_candidates().len(), 3447);
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn moonlaif_orphans_if_removed_match_oracle_depends() {
             bad.push((k.clone(), want.len(), ours.len()));
         }
     }
-    assert_eq!(o["depends"].as_object().unwrap().len(), 128);
+    assert_eq!(o["depends"].as_object().unwrap().len(), 148);
     assert!(bad.is_empty(), "{} depends mismatches: {:?}", bad.len(), &bad[..bad.len().min(10)]);
 }
 
@@ -114,7 +114,7 @@ fn moonlaif_attribute_choices_and_raw_node_mods_match_oracle() {
     let o = moonlaif_oracle();
     let g = &ctx().graph;
     let attrs = o["attribute_overrides"].as_object().unwrap();
-    assert_eq!(attrs.len(), 33);
+    assert_eq!(attrs.len(), 43);
     for (k, v) in attrs {
         let i = g.index(k.parse().unwrap()).unwrap();
         assert_eq!(t.name(i), v.as_str().unwrap(), "attribute choice of {k}");
@@ -141,7 +141,7 @@ fn moonlaif_attribute_choices_and_raw_node_mods_match_oracle() {
         assert_eq!(eff, raw_or_keystone, "effective mods of {k}");
     }
     assert!(bad.is_empty(), "{} node mod mismatches:\n{}", bad.len(), bad[..bad.len().min(6)].join("\n"));
-    assert_eq!(compared, 188, "oracle mods compared");
+    assert_eq!(compared, 218, "oracle mods compared");
     let _: &J = o;
 }
 

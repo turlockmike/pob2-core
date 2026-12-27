@@ -77,7 +77,7 @@ fn assert_tree_parity(t: &EffectiveTree, o: &J, with_paths: bool) {
 fn adv05_dual_weapon_sets_counts_paths_and_condition_tags() {
     let t = build("adv05_dual_weapon_sets");
     assert_tree_parity(&t, &adversarial("adv05_dual_weapon_sets", "ws1"), true);
-    assert_eq!((t.points.ws1, t.points.ws2, t.points.normal), (6, 4, 21));
+    assert_eq!((t.points.ws1, t.points.ws2, t.points.normal), (5, 4, 17));
     // Weapon Set II variant: same tree facts (the oracle re-probed the unchanged allocation).
     let doc = doc("fixtures/adversarial/adv05_dual_weapon_sets.xml");
     let items = pob2_tree::TreeItems::from_doc(pack(), &ctx().graph, parser(), &doc);

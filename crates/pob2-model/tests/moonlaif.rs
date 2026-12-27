@@ -37,7 +37,7 @@ fn identity_matches_oracle_info() {
     assert_eq!(u64::from(doc.character.level), info["level"].as_u64().unwrap());
     assert_eq!(doc.tree_version, "1_0");
     assert_eq!(doc.tree_version, info["treeVersion"]);
-    assert_eq!(doc.passives.allocated_count(), 128);
+    assert_eq!(doc.passives.allocated_count(), 148);
     assert_eq!(doc.passives.allocated_count() as u64, info["allocatedNodes"].as_u64().unwrap());
     assert_eq!(u64::from(doc.selection.main_socket_group), info["mainSocketGroup"].as_u64().unwrap());
     assert!(doc.selection.main_group_guessed);
@@ -288,7 +288,7 @@ fn pack_open_and_moonlaif_import_meet_latency_budgets() {
     let open_ms = best_ms(3, || Pack::open(&path).expect("pack opens"));
     let text = moonlaif_json();
     let opts = ImportOptions::default();
-    assert_eq!(import(&text, Some(pack()), &opts).unwrap().passives.nodes.len(), 128);
+    assert_eq!(import(&text, Some(pack()), &opts).unwrap().passives.nodes.len(), 148);
     let import_ms = best_ms(5, || import(&text, Some(pack()), &opts).unwrap());
     eprintln!("pack_open_ms {open_ms:.2} moonlaif_import_ms {import_ms:.2} (slack {slack}x)");
     if !enforce_budgets() {

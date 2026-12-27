@@ -63,7 +63,7 @@ fn candidates() -> &'static Vec<(u32, String)> {
         let o = json("fixtures/snapshots/moonlaif.phase6.oracle.json");
         let rows = o["units"]["g4_whatif"]["results"]["candidates"]["rows"].as_array().unwrap().clone();
         let v: Vec<(u32, String)> = rows.iter().map(|r| (r["id"].as_u64().unwrap() as u32, format!("{}{}", r["modKey"].as_str().unwrap(), r["key_suffix"].as_str().unwrap()))).collect();
-        assert_eq!(v.len(), 3270);
+        assert_eq!(v.len(), 3447);
         v
     })
 }
@@ -298,7 +298,7 @@ fn skip_rates_and_n150_timings() {
     // One representative per unique Patch-0002 cache key, AllDPS (Full DPS group 4).
     let mut seen = BTreeSet::new();
     let keys: Vec<TreeEdit> = cands.iter().filter(|(_, k)| seen.insert(k.clone())).map(|&(h, _)| add(h)).collect();
-    assert_eq!(keys.len(), 1453);
+    assert_eq!(keys.len(), 1500);
     let run = |th: usize| {
         let t = Instant::now();
         let fps = par_map(&keys, th, |e| fd_fp(delta(s4, e, FULLDPS).fulldps.as_deref().unwrap()));

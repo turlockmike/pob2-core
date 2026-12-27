@@ -149,7 +149,7 @@ fn phase5_gate_is_green_complete_deterministic_and_schema_valid() {
     // moonlaif anchors: Full DPS {4, 8} (float), TotalEHP and the physical maximum hit (iterative),
     // the Life breakdown with its reconstruct and BASE bucket.
     let m = metric(a, "phase5.fulldps", "moonlaif", "saved", "selection", "il_4_8", "fulldps.FullDPS");
-    assert_eq!((m.oracle.as_ref().and_then(Value::as_f64), m.verdict, m.class), (Some(289312.36818375153), MetricVerdict::Pass, Some(ToleranceClass::Float)));
+    assert_eq!((m.oracle.as_ref().and_then(Value::as_f64), m.verdict, m.class), (Some(78166.76305682182), MetricVerdict::Pass, Some(ToleranceClass::Float)));
     let m = metric(a, "phase5.fulldps", "moonlaif", "saved", "selection", "il_4_8", "fulldps.best.IgniteDPS.source");
     assert_eq!((m.rust.clone(), m.verdict), (Some(json!("Spectre: Gargantuan Wasp (Infernal Legion)")), MetricVerdict::Pass));
     let m = metric(a, "phase5.defence", "moonlaif", "saved", "", "", "defence.named.TotalEHP");
@@ -182,7 +182,7 @@ fn phase5_gate_is_green_complete_deterministic_and_schema_valid() {
 fn nudged_full_dps_turns_the_gate_red() {
     let dir = mutated_snapshots("fulldps", |s| {
         let f = &mut s["variants"]["saved"]["evaluation"]["fulldps"]["il_4_8"]["FullDPS"];
-        assert_eq!(f.as_f64(), Some(289312.36818375153));
+        assert_eq!(f.as_f64(), Some(78166.76305682182));
         nudge(f, 1e-6);
     });
     let out = run(&opts(dir.clone(), None, 2)).unwrap();
@@ -213,7 +213,7 @@ fn nudged_total_ehp_turns_the_gate_red() {
 fn nudged_breakdown_bucket_turns_the_gate_red() {
     let dir = mutated_snapshots("bucket", |s| {
         let q = &mut s["variants"]["saved"]["evaluation"]["breakdowns"]["Life"]["queries"][0];
-        assert_eq!((q["label"].as_str(), q["sums"]["BASE"].as_f64()), (Some("Life"), Some(1657.0)));
+        assert_eq!((q["label"].as_str(), q["sums"]["BASE"].as_f64()), (Some("Life"), Some(1667.0)));
         nudge(&mut q["sums"]["BASE"], 1e-6);
     });
     let out = run(&opts(dir.clone(), None, 2)).unwrap();
@@ -221,5 +221,5 @@ fn nudged_breakdown_bucket_turns_the_gate_red() {
     assert_red_value_mismatch(&out);
     assert_eq!(failures(&out), vec!["moonlaif/saved breakdown.Life.BASE"]);
     let m = metric(&out, "phase5.breakdown", "moonlaif", "saved", "breakdown", "Life", "breakdown.Life.BASE");
-    assert_eq!((m.verdict, m.rust.as_ref().and_then(Value::as_f64), m.class), (MetricVerdict::Fail, Some(1657.0), Some(ToleranceClass::Float)));
+    assert_eq!((m.verdict, m.rust.as_ref().and_then(Value::as_f64), m.class), (MetricVerdict::Fail, Some(1667.0), Some(ToleranceClass::Float)));
 }

@@ -246,7 +246,7 @@ fn summary_main_group_offence_presets_and_errors() {
     assert_eq!(code, 0, "{out}");
     let s = json_out(&out);
     let p = &s["player"];
-    assert_eq!((p["TotalDPS"].as_f64(), p["CombinedDPS"].as_f64()), (Some(575.6031666666668), Some(575.6031666666668)), "{p}");
+    assert_eq!((p["TotalDPS"].as_f64(), p["CombinedDPS"].as_f64()), (Some(541.2278554778554), Some(541.2278554778554)), "{p}");
     assert_eq!((p["AverageHit"].as_f64(), p["CritChance"].as_f64(), p["CritMultiplier"].as_f64(), p["HitChance"].as_f64()), (Some(1328.315), Some(13.0), Some(2.0), Some(100.0)));
     assert_eq!(p["Speed"].as_f64(), Some(0.43333333333333335));
     assert_eq!((p["Life"].as_f64(), p["EnergyShield"].as_f64(), p["Spirit"].as_f64()), (Some(1747.0), Some(10404.0), Some(451.0)));
@@ -293,7 +293,7 @@ fn summary_main_minion_group_emits_minion_and_infernal_legion() {
     let m = &s["minion"];
     assert_eq!(m["MinionType"], "Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer", "{m}");
     assert!(m["MinionName"].is_string() && m["MinionLevel"].is_number(), "{m}");
-    assert_eq!((m["Life"].as_f64(), m["LifeInc"].as_f64(), m["LifeMore"].as_f64()), (Some(81173.0), Some(279.0), Some(1.2)), "{m}");
+    assert_eq!((m["Life"].as_f64(), m["LifeInc"].as_f64(), m["LifeMore"].as_f64()), (Some(78256.0), Some(314.0), Some(1.2)), "{m}");
     assert_eq!((m["FireResist"].as_f64(), m["ColdResist"].as_f64(), m["LightningResist"].as_f64(), m["ChaosResist"].as_f64()), (Some(86.0), Some(83.0), Some(83.0), Some(27.0)));
     assert!(close(m["CombinedDPS"].as_f64(), 58965.52393253295), "{m}");
     assert!(close(m["TotalDPS"].as_f64(), 58965.52393253295), "{m}");
