@@ -761,12 +761,12 @@ export interface EncyclopediaParams {
   query?: string;
   topic?: string;
   check_trap?: string;
-  status?: 'live' | 'redesigned' | '1.0' | 'coming' | 'poe1-only' | 'poe1' | 'unconfirmed' | (string & {});
+  status?: 'live' | 'redesigned' | 'poe1-only' | 'poe1' | 'unconfirmed' | (string & {});
   category?: string;
   /** Max search results (default 20, 0 = all). */
   limit?: number;
 }
-export type EncyclopediaStatus = 'Live' | 'Redesigned' | 'Coming1_0' | 'PoE1Only' | 'Unconfirmed';
+export type EncyclopediaStatus = 'Live' | 'Redesigned' | 'PoE1Only' | 'Unconfirmed';
 export interface EncyclopediaHit {
   id: string; title: string; category: string; status: EncyclopediaStatus; patch: string;
   match_kind: 'Exact' | 'Prefix' | 'Keyword' | 'Text'; summary: string; engine_stats: string[];

@@ -1,7 +1,7 @@
 // Zero-dependency ESM WASM loader for pob2-wasm (CAP-11 §5.4, §10.1).
 // Loads a compiled .wasm module via standard WebAssembly.instantiate, initializes it with
-// in-memory Data Pack + parser-rules.json + config-rules.json bytes, and exposes { call(reqObj) }
-// for Pob2Client({ transport: 'wasm', wasm }).
+// in-memory Data Pack bytes (the pack carries its rules), and exposes { call(reqObj) } for
+// Pob2Client({ transport: 'wasm', wasm }).
 
 const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder('utf-8');
@@ -36,13 +36,13 @@ function readResultJson(exports) {
 }
 
 /**
- * Instantiate the pure-Rust WASM module and initialize it with in-memory pack & rule bytes.
+ * Instantiate the pure-Rust WASM module and initialize it with in-memory pack bytes.
  * Returns a transport handle `{ packHash, treeVersions, call(reqObj), dispose() }` suitable for
  * `new Pob2Client({ transport: 'wasm', wasm })`.
  */
 export async function createWasmEngine(opts) {
   if (!opts || typeof opts !== 'object') throw new TypeError('createWasmEngine needs an options object');
-  const { wasm, pack, parserRules, configRules } = opts;
+  const { wasm, pack } = opts;
   if (!wasm) throw new TypeError('createWasmEngine needs opts.wasm (ArrayBuffer, Uint8Array or WebAssembly.Module)');
 
   let instance;
@@ -60,23 +60,15 @@ export async function createWasmEngine(opts) {
   }
 
   const packBytes = toBytes(pack, 'pack');
-  const parserBytes = parserRules == null ? new Uint8Array(0) : toBytes(parserRules, 'parserRules');
-  const configBytes = configRules == null ? new Uint8Array(0) : toBytes(configRules, 'configRules');
 
   let packBuf = null;
-  let parserBuf = null;
-  let configBuf = null;
   let rc;
   let initPayload;
   try {
     packBuf = writeBytes(exports, packBytes);
-    parserBuf = writeBytes(exports, parserBytes);
-    configBuf = writeBytes(exports, configBytes);
-    rc = exports.pob2_init(packBuf.ptr, packBuf.len, parserBuf.ptr, parserBuf.len, configBuf.ptr, configBuf.len);
+    rc = exports.pob2_init(packBuf.ptr, packBuf.len);
     initPayload = readResultJson(exports);
   } finally {
-    freeBytes(exports, configBuf);
-    freeBytes(exports, parserBuf);
     freeBytes(exports, packBuf);
   }
 

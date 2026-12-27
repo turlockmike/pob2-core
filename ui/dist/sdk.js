@@ -743,7 +743,7 @@ export class Pob2Client {
     return this.call('search', { ...params, query }, call);
   }
   /**
-   * `encyclopedia` (Phase 9, ungated, pack-free): offline PoE2 0.5.5 mechanics lookup. A string is a ranked
+   * `encyclopedia` (Phase 9, ungated, pack-free): offline PoE2 1.0.1 mechanics lookup. A string is a ranked
    * search; a params object takes exactly one of `query`, `topic` (one entry, `not_found` with `suggestions`)
    * or `check_trap` (PoE1-trap check: `traps`, `ok`), plus the search filters `status`
    * (live | redesigned | 1.0 | poe1-only | unconfirmed), `category` and `limit` (0 = all, default 20).
@@ -776,7 +776,7 @@ export class Pob2Client {
   }
   /**
    * `realism` (Phase 10, CAP-08 §6.11): deterministic PoE2-Native Realism Layer — 4-Profile Survival Matrix,
-   * Sustained Resource Economy & verified 0.5.5 Remnants, Hit Geometry & Cumulative Ailments, and Realism Red Flags.
+   * Sustained Resource Economy & verified Remnants, Hit Geometry & Cumulative Ailments, and Realism Red Flags.
    * Accepts `(params?, opts?)` or `(build, params?, opts?)`.
    */
   realism(build, params, opts) {
@@ -955,7 +955,7 @@ export class Pob2Client {
    */
   async treeLayout(treeVersion, opts = {}) {
     if (typeof treeVersion !== 'string' || !treeVersion) {
-      throw new Pob2Error('bad_args', 'treeLayout needs a tree version such as "0_5"', { method: 'tree_layout' });
+      throw new Pob2Error('bad_args', 'treeLayout needs a tree version such as "1_0"', { method: 'tree_layout' });
     }
     if (!this.caps) {
       if (!this.autoConnect) throw new Pob2Error('version', 'call connect() before other methods');
@@ -1310,9 +1310,9 @@ export function compareSummaries(a, b, { ignore = ROUND_TRIP_IGNORE } = {}) {
   return { ok: matched === out.length, total: out.length, matched, rows: out };
 }
 
-/** `encyclopedia` `status` filters the server accepts (case-insensitive; `coming` / `poe1` are aliases). */
+/** `encyclopedia` `status` filters the server accepts (case-insensitive; `redesign` / `poe1` are aliases). */
 // (compared case-insensitively ignoring punctuation, like the server's `Status::from_str`.)
-export const ENCYCLOPEDIA_STATUSES = Object.freeze(['live', 'redesigned', 'redesign', '1.0', 'coming', 'coming1_0', 'poe1-only', 'poe1', 'unconfirmed']);
+export const ENCYCLOPEDIA_STATUSES = Object.freeze(['live', 'redesigned', 'redesign', 'poe1-only', 'poe1', 'unconfirmed']);
 
 /** `realism` combat scenarios (CAP-08 §6.11). */
 export const REALISM_SCENARIOS = Object.freeze(['single-boss', 'boss-adds', 'pack-clear']);

@@ -207,9 +207,9 @@ export const PANELS = [
   { id: 'export', title: 'Export & round-trip', feature: 'export', methods: ['export'], milestone: 'M2', needsServer: true,
     blurb: 'PoB2 XML, share code or (when advertised) GGG JSON / .build of the committed build or any edit-session revision, with copy, download and an M4 round-trip check (re-import via load, compare summaries).' },
   { id: 'realism', title: 'PoE2 Realism', feature: null, methods: ['realism'], milestone: 'P10', needsServer: true,
-    blurb: '4-Profile Survival Matrix (Red-Flash Slam, Pack Swarm, Sustained DoT, Pinnacle Boss Cycle), TimeToOOM / SustainableDPS / 0.5.5 Remnants, HitGeometry / Flammability / Light Stun, and Realism Red Flags.' },
+    blurb: '4-Profile Survival Matrix (Red-Flash Slam, Pack Swarm, Sustained DoT, Pinnacle Boss Cycle), TimeToOOM / SustainableDPS / Remnants, HitGeometry / Flammability / Light Stun, and Realism Red Flags.' },
   { id: 'encyclopedia', title: 'PoE2 Encyclopedia', feature: null, methods: ['encyclopedia'], milestone: 'P10', needsServer: true,
-    blurb: 'Offline PoE2 0.5.5 mechanics search, status / category filters (live, redesigned, 1.0, poe1-only), and PoE1 Trap Checker with [PoE2 0.5.5] citations and engine stat links.' },
+    blurb: 'Offline PoE2 1.0.1 mechanics search, status / category filters (live, redesigned, 1.0, poe1-only), and PoE1 Trap Checker with [PoE2 1.0.1] citations and engine stat links.' },
   { id: 'authoring', title: 'Build authoring', feature: 'edit_session', methods: SESSION_METHODS, milestone: 'P10', needsServer: true,
     blurb: 'Interactive CAP-11 edit-session authoring: add / replace items (clipboard auto-detect), manage gems & supports, add custom modifiers, set config options, undo / redo / commit, and export .build / share code.' },
   { id: 'combo', title: 'Combo / APL & Optimizer', feature: null, milestone: 'P10', needsServer: true,
@@ -411,7 +411,7 @@ export function allocatedBounds(layoutIdx, state) {
   return boundsOf((state?.nodes ?? []).filter((n) => n.allocated).map((n) => layoutIdx.get(n.id)).filter(Boolean));
 }
 
-/** Node id from a number, `"59"` or a version-scoped `"0_5:59"` (README §5.1). */
+/** Node id from a number, `"59"` or a version-scoped `"1_0:59"` (README §5.1). */
 export function normNodeId(x) {
   if (typeof x === 'number') return x;
   const s = String(x ?? '');
@@ -1719,7 +1719,7 @@ export function realismSurvivalView(res) {
   };
 }
 
-/** Presentation model for TimeToOOM, SustainableDPS, and PoE2 0.5.5 Remnants (zero game math). */
+/** Presentation model for TimeToOOM, SustainableDPS, and PoE2 1.0.1 Remnants (zero game math). */
 export function realismResourcesView(res) {
   const r = res?.resources ?? {};
   const rem = r.remnants ?? {};
@@ -1861,12 +1861,11 @@ export function encyclopediaQueryParams(f = {}) {
   return p;
 }
 
-/** Badge styling for PoE2 Encyclopedia entry status (`Live`, `Redesigned`, `Coming1_0`, `PoE1Only`, `Unconfirmed`). */
+/** Badge styling for PoE2 Encyclopedia entry status (`Live`, `Redesigned`, `PoE1Only`, `Unconfirmed`). */
 export function encyclopediaStatusBadge(status) {
   const s = String(status ?? '');
   if (s === 'Live') return { text: 'Live', kind: 'ok' };
   if (s === 'Redesigned') return { text: 'Redesigned', kind: 'info' };
-  if (s === 'Coming1_0') return { text: '1.0', kind: 'warn' };
   if (s === 'PoE1Only') return { text: 'PoE1-Only', kind: 'bad' };
   return { text: s || 'Unconfirmed', kind: 'warn' };
 }
@@ -1875,7 +1874,7 @@ export function encyclopediaStatusBadge(status) {
 export function encyclopediaHitsView(res) {
   const hits = Array.isArray(res?.results) ? res.results : [];
   return {
-    patch: String(res?.patch ?? '0.5.5'),
+    patch: String(res?.patch ?? '1.0.1'),
     total: typeof res?.total === 'number' ? res.total : hits.length,
     rows: hits.map((e) => ({
       id: String(e?.id ?? ''),
@@ -1883,21 +1882,21 @@ export function encyclopediaHitsView(res) {
       category: String(e?.category ?? ''),
       status: String(e?.status ?? ''),
       badge: encyclopediaStatusBadge(e?.status),
-      patch: String(e?.patch ?? res?.patch ?? '0.5.5'),
+      patch: String(e?.patch ?? res?.patch ?? '1.0.1'),
       matchKind: String(e?.match_kind ?? ''),
       summary: String(e?.summary ?? ''),
       engineStats: Array.isArray(e?.engine_stats) ? e.engine_stats.map(String) : [],
-      citations: Array.isArray(e?.citations) ? e.citations.map(String) : [`[PoE2 ${String(e?.patch ?? res?.patch ?? '0.5.5')}]`],
+      citations: Array.isArray(e?.citations) ? e.citations.map(String) : [`[PoE2 ${String(e?.patch ?? res?.patch ?? '1.0.1')}]`],
     })),
   };
 }
 
-/** Normalize a `checkTrap` response for rendering (verbatim warnings, corrections, `[PoE2 0.5.5]` citations). */
+/** Normalize a `checkTrap` response for rendering (verbatim warnings, corrections, `[PoE2 1.0.1]` citations). */
 export function trapCheckView(res) {
   const traps = Array.isArray(res?.traps) ? res.traps : [];
   return {
     ok: res?.ok === true && traps.length === 0,
-    patch: String(res?.patch ?? '0.5.5'),
+    patch: String(res?.patch ?? '1.0.1'),
     query: String(res?.query ?? ''),
     traps: traps.map((t) => ({
       id: String(t?.id ?? ''),
@@ -1909,7 +1908,7 @@ export function trapCheckView(res) {
       claim: t?.claim ? String(t.claim) : '',
       correction: String(t?.correction ?? t?.message ?? ''),
       engineStats: Array.isArray(t?.engine_stats) ? t.engine_stats.map(String) : [],
-      citations: Array.isArray(t?.citations) && t.citations.length ? t.citations.map(String) : [`[PoE2 ${String(t?.patch ?? res?.patch ?? '0.5.5')}]`],
+      citations: Array.isArray(t?.citations) && t.citations.length ? t.citations.map(String) : [`[PoE2 ${String(t?.patch ?? res?.patch ?? '1.0.1')}]`],
     })),
   };
 }
@@ -4469,7 +4468,7 @@ function viewRealism() {
     tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)}`, 'info') : badge('committed build', 'info'));
 
   const out = [section(`PoE2 Realism — ${tab.label}`, controls,
-    h('p', { class: 'muted' }, 'CAP-08 §6.11 4-Profile Survival Matrix, Resource Economy & 0.5.5 Remnants, HitGeometry & Flammability. Every figure is an engine response field verbatim.'))];
+    h('p', { class: 'muted' }, 'CAP-08 §6.11 4-Profile Survival Matrix, Resource Economy & Remnants, HitGeometry & Flammability. Every figure is an engine response field verbatim.'))];
 
   if (!fresh) {
     out.push(section('Realism evaluation', rv.error
@@ -4542,7 +4541,7 @@ function viewRealism() {
   out.push(h('div', { class: 'realism-grid' }, cardSlam, cardSwarm, cardDot, cardBoss));
 
   const rem = rs.remnants;
-  const cardRes = section('Resource Economy — TimeToOOM, SustainableDPS & 0.5.5 Remnants',
+  const cardRes = section('Resource Economy — TimeToOOM, SustainableDPS & Remnants',
     h('div', { class: 'row' },
       badge(rs.oomBadge.text, rs.oomBadge.kind),
       rem.manaActive ? badge('Mana Remnants', 'ok') : null,
@@ -4674,7 +4673,7 @@ function openEngineStat(stat) {
   UI.render();
 }
 
-/** Panel 2: PoE2 Encyclopedia (search, status/category filter, PoE1 Trap checker, [PoE2 0.5.5] citations). */
+/** Panel 2: PoE2 Encyclopedia (search, status/category filter, PoE1 Trap checker, [PoE2 1.0.1] citations). */
 function viewEncyclopedia() {
   const ev = encVS();
   const ready = S.conn === 'ready';
@@ -4688,7 +4687,7 @@ function viewEncyclopedia() {
     : badge(st, 'info')));
 
   const searchBar = h('div', { class: 'row enc-controls' },
-    h('input', { type: 'search', placeholder: 'Search PoE2 0.5.5 mechanics (e.g. ward, flammability, chaos, remnants)…', value: ev.query,
+    h('input', { type: 'search', placeholder: 'Search PoE2 1.0.1 mechanics (e.g. ward, flammability, chaos, remnants)…', value: ev.query,
       oninput: (e) => { ev.query = e.target.value; },
       onkeydown: (e) => { if (e.key === 'Enter') runEncyclopediaSearch(); } }),
     h('label', null, 'category ', h('select', { onchange: (e) => { ev.category = e.target.value; runEncyclopediaSearch(); } },
@@ -4716,7 +4715,7 @@ function viewEncyclopedia() {
         t.claim ? h('p', { class: 'muted' }, 'False claim: ', h('code', null, t.claim)) : null,
         h('p', null, t.correction),
         h('div', { class: 'row' }, t.citations.map((c) => badge(c, 'info')), statChips(t.engineStats)))));
-    })() : h('p', { class: 'muted' }, 'Checks claims and mechanic names against PoE2 0.5.5 rules and flags PoE1-only traps with patch-stamped citations.'));
+    })() : h('p', { class: 'muted' }, 'Checks claims and mechanic names against PoE2 1.0.1 rules and flags PoE1-only traps with patch-stamped citations.'));
 
   const hv = encyclopediaHitsView(ev.result);
   const results = section(`Mechanics entries (${hv.rows.length} of ${hv.total} · PoE2 ${hv.patch})`,

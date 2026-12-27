@@ -32,7 +32,6 @@ pub enum Status {
     /// Exists in live PoE2 but works differently from the PoE1 mechanic of the same name.
     Redesigned,
     /// Announced for PoE2 1.0 (2026-12-11); not in the live game yet.
-    Coming1_0,
     /// Exists only in PoE1. Any PoE2 advice that relies on it is a hallucination.
     PoE1Only,
     /// Reported but not verified against the game.
@@ -41,14 +40,13 @@ pub enum Status {
 
 impl Status {
     /// All statuses in declaration order.
-    pub const ALL: [Status; 5] = [Status::Live, Status::Redesigned, Status::Coming1_0, Status::PoE1Only, Status::Unconfirmed];
+    pub const ALL: [Status; 4] = [Status::Live, Status::Redesigned, Status::PoE1Only, Status::Unconfirmed];
 
     /// Canonical serialized name.
     pub fn as_str(self) -> &'static str {
         match self {
             Status::Live => "Live",
             Status::Redesigned => "Redesigned",
-            Status::Coming1_0 => "Coming1_0",
             Status::PoE1Only => "PoE1Only",
             Status::Unconfirmed => "Unconfirmed",
         }
@@ -64,12 +62,11 @@ impl fmt::Display for Status {
 impl FromStr for Status {
     type Err = String;
 
-    /// Case-insensitive; also accepts `coming`, `1.0`, `poe1`, `redesign`.
+    /// Case-insensitive; also accepts `poe1`, `redesign`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match normalize(s).replace(' ', "").as_str() {
             "live" => Ok(Status::Live),
             "redesigned" | "redesign" => Ok(Status::Redesigned),
-            "coming10" | "coming" | "10" => Ok(Status::Coming1_0),
             "poe1only" | "poe1" => Ok(Status::PoE1Only),
             "unconfirmed" => Ok(Status::Unconfirmed),
             _ => Err(format!(
@@ -840,7 +837,7 @@ mod tests {
             assert_eq!(s.to_string(), s.as_str());
             assert_eq!(serde_json::to_value(s).unwrap(), serde_json::json!(s.as_str()));
         }
-        assert_eq!("coming 1.0".parse::<Status>().unwrap(), Status::Coming1_0);
+        assert!("coming 1.0".parse::<Status>().is_err());
         assert_eq!("poe1".parse::<Status>().unwrap(), Status::PoE1Only);
         assert!("nope".parse::<Status>().is_err());
     }
@@ -853,7 +850,7 @@ mod tests {
         assert_eq!(back.catalog(), enc.catalog());
         let schema = catalog_schema();
         let s = schema.to_string();
-        assert!(s.contains("engine_stats") && s.contains("PoE1Only") && s.contains("Coming1_0"));
+        assert!(s.contains("engine_stats") && s.contains("PoE1Only"));
     }
 
     #[test]

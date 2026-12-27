@@ -222,14 +222,14 @@ test('encyclopedia: query / topic / check_trap reach the server unchanged; check
     assert.equal((await c.encyclopedia({ topic: 'Runic Ward' })).entry.id, 'runic-ward');
     await c.encyclopedia('energy shield', {});
     await c.encyclopedia({ status: 'PoE1Only', limit: 0 });
-    await c.encyclopedia({ status: '1.0', category: 'Classes' });
+    await c.encyclopedia({ status: 'live', category: 'Classes' });
     await assert.rejects(c.encyclopedia({ topic: 'nope' }), (e) => e.code === 'not_found' && e.data.suggestions[0] === 'deflect');
     assert.deepEqual(seen, [
       { check_trap: 'Grim Feast gives ES remnants' },
       { topic: 'Runic Ward' },
       { query: 'energy shield' },
       { status: 'PoE1Only', limit: 0 },
-      { status: '1.0', category: 'Classes' },
+      { status: 'live', category: 'Classes' },
       { topic: 'nope' },
     ]);
     // Client-side validation rejects before any request.

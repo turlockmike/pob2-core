@@ -60,7 +60,6 @@ def _find_pack(override=None):
         override,
         os.environ.get("POB2_PACK"),
         str(REPO_ROOT / "packs" / "poe2-1_0.pack"),
-        str(REPO_ROOT / "packs" / "poe2-0_5.pack"),
     ]
     for c in candidates:
         if c and Path(c).is_file():
@@ -222,30 +221,18 @@ def _build_runtime_overrides(meta, overrides, include_combat_kit=True):
     cfg_flags = []
     notes = []
 
-    # 1. Campaign quests & baseline endgame Spirit
-    # Only inject baseline campaign Spirit when XML came from poe.ninja AND omits both the Spirit
-    # quest config inputs (King In The Mists / Ignagduk / Lythara) and the campaign Skull passive
-    # nodes (14354 Gemrot +30, 46213 Gembloom +30, 55625 Gemcrust +40) exported by GGG OAuth sync.
+    # 1. Campaign Spirit: in 1.0 it comes from the campaign passives (14354 Gemrot +30, 46213
+    # Gembloom +30, 55625 Gemcrust +40), which poe.ninja exports leave out.
     cq = overrides.get("campaign_quests") or {}
     lvl = int(_to_float(meta["build_attrib"].get("level")) or 0)
     min_lvl = int(cq.get("endgame_spirit_min_level", 60))
     sp_bonus = int(cq.get("endgame_spirit_bonus", 0))
-    spirit_keys = cq.get("spirit_quest_keys") or ["King In The Mists", "Ignagduk", "Lythara"]
     cfg_inputs = meta.get("config_inputs", {})
-    node_id_set = set(meta.get("node_ids", []))
-    has_spirit_quests = any(any(sk in k for sk in spirit_keys) for k in cfg_inputs)
-    has_spirit_skulls = bool(node_id_set & {14354, 46213, 55625})
+    has_spirit_skulls = bool(set(meta.get("node_ids", [])) & {14354, 46213, 55625})
     has_ninja_spirit = _to_float(meta.get("xml_player_stats", {}).get("Spirit")) is not None
-    if sp_bonus > 0 and lvl >= min_lvl and has_ninja_spirit and not has_spirit_quests and not has_spirit_skulls:
+    if sp_bonus > 0 and lvl >= min_lvl and has_ninja_spirit and not has_spirit_skulls:
         mods.append("+%d to Spirit" % sp_bonus)
         notes.append("Campaign Spirit +%d (lvl %d >= %d)" % (sp_bonus, lvl, min_lvl))
-    cfg_map = cq.get("config_var_mods") or {}
-    for var_name, template in cfg_map.items():
-        val = cfg_inputs.get(var_name)
-        if val and isinstance(val, str):
-            line = template.replace("{value}", val)
-            mods.append(line)
-            notes.append("Quest %s -> %s" % (var_name.split("Dead")[-1], line))
 
     # Active equipped item text (excluding weapon swap) for config rules & regex rewrites
     active_item_texts = []

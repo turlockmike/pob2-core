@@ -127,7 +127,7 @@
           <article class="entry">
             <div class="erow">
               <strong>{e.title}</strong>
-              <span class="pill" class:ok={e.status === "Live"} class:info={e.status === "Redesigned"} class:warn={e.status === "Coming1_0"} class:bad={e.status === "PoE1Only"}>{e.status}</span>
+              <span class="pill" class:ok={e.status === "Live"} class:info={e.status === "Redesigned"} class:bad={e.status === "PoE1Only"}>{e.status}</span>
               <span class="muted">{e.category}</span>
               <button class="linkbtn" onclick={() => toggleTopic(e.id)}>{openId === e.id ? "Hide" : "Formula & Diff"}</button>
             </div>

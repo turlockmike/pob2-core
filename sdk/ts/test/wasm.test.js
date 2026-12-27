@@ -1,7 +1,7 @@
 // Node.js conformance & byte-identity suite for pob2-wasm (CAP-11 §5.4, §5.5, §15).
 // Loads the compiled wasm32-unknown-unknown binary via @pob2/sdk/wasm, runs the CAP-11 §15
 // scripted session through Pob2Client({ transport: 'wasm', wasm }), replays the identical RPC
-// sequence against native `./target/release/pob2 serve --stdio --workers 1`, and asserts
+// sequence against native `target/release/pob2 serve --stdio --workers 1`, and asserts
 // 100% byte-identical JSON outputs (minus timing fields) on every single call.
 
 import assert from 'node:assert/strict';
@@ -18,12 +18,14 @@ import { createWasmEngine } from '../src/wasm.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
 
+const TARGET = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : path.join(ROOT, 'target');
+
 const TIMING_KEYS = new Set(['ms', 'wall_ms', 'load_ms', 'boot_ms', 'cold_ms', 'timeline_ms']);
 
 function resolveWasmPath() {
   const candidates = [
     path.join(ROOT, 'target-wasm/wasm32-unknown-unknown/release/pob2_wasm.wasm'),
-    path.join(ROOT, 'target/wasm32-unknown-unknown/release/pob2_wasm.wasm'),
+    path.join(TARGET, 'wasm32-unknown-unknown/release/pob2_wasm.wasm'),
   ];
   for (const p of candidates) {
     if (fs.existsSync(p)) return p;
@@ -63,7 +65,7 @@ function assertByteIdentical(label, wasmValue, nativeValue) {
 
 /** Persistent JSON-lines stdio driver for native `./target/release/pob2 serve --stdio`. */
 function startNativeServer(packPath) {
-  const bin = path.join(ROOT, 'target/release/pob2');
+  const bin = path.join(TARGET, 'release', process.platform === 'win32' ? 'pob2.exe' : 'pob2');
   const child = spawn(bin, ['--pack', packPath, 'serve', '--stdio', '--workers', '1'], {
     cwd: ROOT,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -124,16 +126,8 @@ test('WASM transport validation, capabilities handshake, batching and error hand
   );
 
   const wasmBytes = fs.readFileSync(resolveWasmPath());
-  const packBytes = fs.readFileSync(path.join(ROOT, 'packs/poe2-0_5.pack'));
-  const packSchema = new DataView(packBytes.buffer, packBytes.byteOffset, packBytes.byteLength).getUint32(8, true);
-  const wasmOpts = packSchema >= 2
-    ? { wasm: wasmBytes, pack: packBytes }
-    : {
-        wasm: wasmBytes,
-        pack: packBytes,
-        parserRules: fs.readFileSync(path.join(ROOT, 'packs/parser-rules.json')),
-        configRules: fs.readFileSync(path.join(ROOT, 'packs/config-rules.json')),
-      };
+  const packBytes = fs.readFileSync(path.join(ROOT, 'packs/poe2-1_0.pack'));
+  const wasmOpts = { wasm: wasmBytes, pack: packBytes };
 
   const wasm = await createWasmEngine(wasmOpts);
   const client = new Pob2Client({ transport: 'wasm', wasm });
@@ -173,18 +167,10 @@ test('WASM transport validation, capabilities handshake, batching and error hand
 });
 
 test('CAP-11 §15 scripted session: WASM vs native pob2 100% byte-identical JSON', async () => {
-  const packPath = path.join(ROOT, 'packs/poe2-0_5.pack');
+  const packPath = path.join(ROOT, 'packs/poe2-1_0.pack');
   const wasmBytes = fs.readFileSync(resolveWasmPath());
   const packBytes = fs.readFileSync(packPath);
-  const packSchema = new DataView(packBytes.buffer, packBytes.byteOffset, packBytes.byteLength).getUint32(8, true);
-  const wasmOpts = packSchema >= 2
-    ? { wasm: wasmBytes, pack: packBytes }
-    : {
-        wasm: wasmBytes,
-        pack: packBytes,
-        parserRules: fs.readFileSync(path.join(ROOT, 'packs/parser-rules.json')),
-        configRules: fs.readFileSync(path.join(ROOT, 'packs/config-rules.json')),
-      };
+  const wasmOpts = { wasm: wasmBytes, pack: packBytes };
   const moonlaifJson = fs.readFileSync(path.join(ROOT, 'fixtures/moonlaif.char.json'), 'utf8');
 
   const wasm = await createWasmEngine(wasmOpts);
@@ -270,8 +256,8 @@ test('CAP-11 §15 scripted session: WASM vs native pob2 100% byte-identical JSON
     assertByteIdentical('optimize(respec K=1)', wasmOptRespec, nativeOptRespec);
 
     // 4. tree_layout & tree_state
-    const wasmLayout = await client.treeLayout('0_5');
-    const nativeLayout = await native.call('tree_layout', { tree_version: '0_5' });
+    const wasmLayout = await client.treeLayout('1_0');
+    const nativeLayout = await native.call('tree_layout', { tree_version: '1_0' });
     assertByteIdentical('tree_layout', wasmLayout, nativeLayout);
 
     const wasmTreeState = await client.treeState();

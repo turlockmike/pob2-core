@@ -190,20 +190,20 @@ test('fetchTreeData binds layout + tree_state from the SDK; layout fetched once 
       setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } };
     const client = new Pob2Client({ url: srv.url, token: srv.token, layoutStore: app.makeLayoutStore(fake) });
     const b = (await client.load({ xml: '<PathOfBuilding2/>' })).build_id;
-    const d = await app.fetchTreeData(client, b, '0_5', 0);
+    const d = await app.fetchTreeData(client, b, '1_0', 0);
     assert.equal(d.layout.layout_hash, M1_LAYOUT.layout_hash);
     assert.equal(d.index.size, M1_LAYOUT.nodes.length);
     assert.deepEqual(d.missing, [99999], 'allocated node without coordinates is listed, not drawn');
     assert.equal(d.stateIdx.get(18).weapon_set, 1);
     const ab = app.allocatedBounds(d.index, d.state);
     assert.deepEqual(ab, { min_x: -1000, min_y: -700, max_x: 1200, max_y: 500 });
-    const d2 = await app.fetchTreeData(client, b, '0_5', 2);
+    const d2 = await app.fetchTreeData(client, b, '1_0', 2);
     assert.equal(d2.mode, 2);
     assert.equal(d2.stateIdx.get(19).reachable, false);
     assert.equal(srv.state.calls.filter((c) => c.method === 'tree_layout').length, 1, 'layout cached in memory');
     assert.ok(store.has(`pob2.ui.layout.layout:${M1_LAYOUT.layout_hash}`), 'layout persisted to browser storage');
     const fresh = new Pob2Client({ url: srv.url, token: srv.token, layoutStore: app.makeLayoutStore(fake) });
-    await app.fetchTreeData(fresh, b, '0_5', 0);
+    await app.fetchTreeData(fresh, b, '1_0', 0);
     assert.equal(srv.state.calls.filter((c) => c.method === 'tree_layout').length, 1, 'layout served from browser storage after reload');
   } finally { await srv.close(); }
 });
@@ -230,7 +230,7 @@ test('makeLayoutStore: JSON round trip, corrupt entries ignored, quota clears on
 });
 
 test('search highlight: SDK search result ids, version-scoped ids, local name fallback', () => {
-  assert.deepEqual([...app.searchResultIds({ results: [{ id: 12 }, { node: '0_5:14' }, { id: 'x' }] })], [12, 14]);
+  assert.deepEqual([...app.searchResultIds({ results: [{ id: 12 }, { node: '1_0:14' }, { id: 'x' }] })], [12, 14]);
   assert.deepEqual([...app.searchResultIds([10, '11'])], [10, 11]);
   assert.deepEqual([...app.searchResultIds({ nodes: [{ id: 3 }] })], [3]);
   assert.equal(app.normNodeId(''), null);

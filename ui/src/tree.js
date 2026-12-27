@@ -170,7 +170,7 @@ export function allocatedBounds(layoutIdx, state) {
   return boundsOf((state?.nodes ?? []).filter((n) => n.allocated).map((n) => layoutIdx.get(n.id)).filter(Boolean));
 }
 
-/** Node id from a number, `"59"` or a version-scoped `"0_5:59"` (README §5.1). */
+/** Node id from a number, `"59"` or a version-scoped `"1_0:59"` (README §5.1). */
 export function normNodeId(x) {
   if (typeof x === 'number') return x;
   const s = String(x ?? '');

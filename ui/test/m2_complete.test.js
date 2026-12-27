@@ -188,7 +188,7 @@ test('breakdown source.ref is clickable: tree_node → canvas node, item → slo
     const gemRow = app.skillGroupRows((await client.groups(b)).groups, ins).find((g) => g.index === 1);
     assert.equal(gemRow.gems[targets['player.Life/inc/gem:1:1'].index - 1].name, 'Raise Spectre', 'gem index is 1-based within the group');
   });
-  assert.deepEqual(app.sourceTarget('tree_node', '0_5:59'), { panel: 'tree', node: 59 }, 'version-scoped node ids');
+  assert.deepEqual(app.sourceTarget('tree_node', '1_0:59'), { panel: 'tree', node: 59 }, 'version-scoped node ids');
   assert.deepEqual(app.sourceTarget('node', { id: 7 }), { panel: 'tree', node: 7 });
   assert.deepEqual(app.sourceTarget('rune', { slot: 'Body Armour', index: 1 }), { panel: 'items', slot: 'Body Armour' });
   assert.equal(app.sourceTarget('tree_node', null), null);

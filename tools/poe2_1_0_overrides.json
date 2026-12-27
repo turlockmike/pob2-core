@@ -1,22 +1,9 @@
 {
   "schema": "pob2-audit-overrides/1",
-  "description": "Zero-rebuild PoE2 1.0 runtime overrides & unmodelled-mechanic calculators consumed by tools/pob2-audit.py. Edit directly to hot-patch new 1.0 uniques, timeless keystones, campaign quests, or companion formulas with zero Rust compilation.",
+  "description": "Zero-rebuild PoE2 1.0 runtime overrides & unmodelled-mechanic calculators consumed by tools/pob2-audit.py. Edit directly to hot-patch new 1.0 uniques, timeless keystones, or companion formulas with zero Rust compilation.",
   "campaign_quests": {
     "endgame_spirit_min_level": 60,
-    "endgame_spirit_bonus": 100,
-    "spirit_quest_keys": [
-      "King In The Mists",
-      "Ignagduk",
-      "Lythara"
-    ],
-    "config_var_mods": {
-      "questAct 4Halls Of The DeadNgamahu's Test": "{value}",
-      "questAct 4Halls Of The DeadTasalio's Test": "{value}",
-      "questAct 4Halls Of The DeadTawhoa's Test": "{value}",
-      "questAct 4Eye of HinekoraTribal Medicine": "{value}",
-      "questAct 3Venom CryptsVenom Draught": "{value}",
-      "questAct 4Abandoned PrisonGoddess of Justice": "{value}"
-    }
+    "endgame_spirit_bonus": 100
   },
   "item_config_rules": [
     {
@@ -162,10 +149,6 @@
     {
       "name": "Mageblood",
       "note": "Permanent Utility Flask / Charm effects (unmodelled in pob2; explains low pob2 Res/EHP vs poe.ninja XML)"
-    },
-    {
-      "name": "Pale Sovereign's Demand",
-      "note": "PoE2 1.0 Affinity Diamond Jewel (Affinity tiers not yet modelled in pob2-core)"
     }
   ],
   "squire_model": {

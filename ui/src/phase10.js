@@ -136,7 +136,7 @@ export function realismSurvivalView(res) {
   };
 }
 
-/** Presentation model for TimeToOOM, SustainableDPS, and PoE2 0.5.5 Remnants (zero game math). */
+/** Presentation model for TimeToOOM, SustainableDPS, and PoE2 1.0.1 Remnants (zero game math). */
 export function realismResourcesView(res) {
   const r = res?.resources ?? {};
   const rem = r.remnants ?? {};
@@ -278,12 +278,11 @@ export function encyclopediaQueryParams(f = {}) {
   return p;
 }
 
-/** Badge styling for PoE2 Encyclopedia entry status (`Live`, `Redesigned`, `Coming1_0`, `PoE1Only`, `Unconfirmed`). */
+/** Badge styling for PoE2 Encyclopedia entry status (`Live`, `Redesigned`, `PoE1Only`, `Unconfirmed`). */
 export function encyclopediaStatusBadge(status) {
   const s = String(status ?? '');
   if (s === 'Live') return { text: 'Live', kind: 'ok' };
   if (s === 'Redesigned') return { text: 'Redesigned', kind: 'info' };
-  if (s === 'Coming1_0') return { text: '1.0', kind: 'warn' };
   if (s === 'PoE1Only') return { text: 'PoE1-Only', kind: 'bad' };
   return { text: s || 'Unconfirmed', kind: 'warn' };
 }
@@ -292,7 +291,7 @@ export function encyclopediaStatusBadge(status) {
 export function encyclopediaHitsView(res) {
   const hits = Array.isArray(res?.results) ? res.results : [];
   return {
-    patch: String(res?.patch ?? '0.5.5'),
+    patch: String(res?.patch ?? '1.0.1'),
     total: typeof res?.total === 'number' ? res.total : hits.length,
     rows: hits.map((e) => ({
       id: String(e?.id ?? ''),
@@ -300,21 +299,21 @@ export function encyclopediaHitsView(res) {
       category: String(e?.category ?? ''),
       status: String(e?.status ?? ''),
       badge: encyclopediaStatusBadge(e?.status),
-      patch: String(e?.patch ?? res?.patch ?? '0.5.5'),
+      patch: String(e?.patch ?? res?.patch ?? '1.0.1'),
       matchKind: String(e?.match_kind ?? ''),
       summary: String(e?.summary ?? ''),
       engineStats: Array.isArray(e?.engine_stats) ? e.engine_stats.map(String) : [],
-      citations: Array.isArray(e?.citations) ? e.citations.map(String) : [`[PoE2 ${String(e?.patch ?? res?.patch ?? '0.5.5')}]`],
+      citations: Array.isArray(e?.citations) ? e.citations.map(String) : [`[PoE2 ${String(e?.patch ?? res?.patch ?? '1.0.1')}]`],
     })),
   };
 }
 
-/** Normalize a `checkTrap` response for rendering (verbatim warnings, corrections, `[PoE2 0.5.5]` citations). */
+/** Normalize a `checkTrap` response for rendering (verbatim warnings, corrections, `[PoE2 1.0.1]` citations). */
 export function trapCheckView(res) {
   const traps = Array.isArray(res?.traps) ? res.traps : [];
   return {
     ok: res?.ok === true && traps.length === 0,
-    patch: String(res?.patch ?? '0.5.5'),
+    patch: String(res?.patch ?? '1.0.1'),
     query: String(res?.query ?? ''),
     traps: traps.map((t) => ({
       id: String(t?.id ?? ''),
@@ -326,7 +325,7 @@ export function trapCheckView(res) {
       claim: t?.claim ? String(t.claim) : '',
       correction: String(t?.correction ?? t?.message ?? ''),
       engineStats: Array.isArray(t?.engine_stats) ? t.engine_stats.map(String) : [],
-      citations: Array.isArray(t?.citations) && t.citations.length ? t.citations.map(String) : [`[PoE2 ${String(t?.patch ?? res?.patch ?? '0.5.5')}]`],
+      citations: Array.isArray(t?.citations) && t.citations.length ? t.citations.map(String) : [`[PoE2 ${String(t?.patch ?? res?.patch ?? '1.0.1')}]`],
     })),
   };
 }

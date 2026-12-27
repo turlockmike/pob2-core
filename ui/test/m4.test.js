@@ -225,11 +225,11 @@ test('transport status: launch param, WASM readiness (WebAssembly, engine handle
   assert.equal(app.launchTransport(new URLSearchParams('transport=ws')), 'ws');
   assert.equal(app.launchTransport(new URLSearchParams('transport=bogus')), 'http');
   assert.equal(app.launchTransport(null), 'http');
-  const caps = { transport: 'loopback-http', pack_hash: 'packmock0001', tree_versions: ['0_4', '0_5'] };
+  const caps = { transport: 'loopback-http', pack_hash: 'packmock0001', tree_versions: ['1_0'] };
   const none = app.transportStatus(caps, 'http', { hasWasm: false });
   assert.equal(none.wasm.state, 'unavailable');
   assert.match(none.wasm.reason, /WebAssembly/);
-  assert.deepEqual([none.label, none.server, none.pack_hash, none.tree_versions], ['loopback-http', 'loopback-http', 'packmock0001', ['0_4', '0_5']]);
+  assert.deepEqual([none.label, none.server, none.pack_hash, none.tree_versions], ['loopback-http', 'loopback-http', 'packmock0001', ['1_0']]);
   const noEngine = app.transportStatus(caps, 'ws', { hasWasm: true });
   assert.equal(noEngine.wasm.state, 'unavailable');
   assert.match(noEngine.wasm.reason, /--wasm/);

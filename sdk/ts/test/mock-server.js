@@ -12,7 +12,7 @@ const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 export const PHASE0_METHODS = ['capabilities', 'hello', 'ping', 'load', 'info', 'inspect', 'groups', 'builds', 'drop', 'selftest', 'cancel'];
 
 export const MOCK_DIAGNOSTICS = [
-  { code: 'tree.unknown_node', severity: 'warning', cap: 'CAP-04', subject: 'node:99999', message: 'node 99999 is not in tree 0_5', location: 'passives.hashes[3]' },
+  { code: 'tree.unknown_node', severity: 'warning', cap: 'CAP-04', subject: 'node:99999', message: 'node 99999 is not in tree 1_0', location: 'passives.hashes[3]' },
   { code: 'import.unknown_base', severity: 'error', cap: 'CAP-02', subject: 'item:Weapon 1', message: 'unknown base "Mystery Sceptre"', location: 'items[0]' },
   { code: 'parse.unparsed_line', severity: 'info', cap: 'CAP-03', subject: 'item:Helmet', message: 'line not parsed: "+1 to nothing"' },
 ];
@@ -56,7 +56,7 @@ function defaultState() {
 function buildInfo(b) {
   return {
     build_id: b.id, snapshot_id: b.snapshot_id, name: b.name, class: 'Witch', ascendancy: 'Lich', level: 97,
-    treeVersion: '0_5', allocatedNodes: 128, mainSocketGroup: b.main ?? 8, source: b.source, load_ms: 12.5,
+    treeVersion: '1_0', allocatedNodes: 128, mainSocketGroup: b.main ?? 8, source: b.source, load_ms: 12.5,
   };
 }
 
@@ -65,7 +65,7 @@ export const DEFAULT_HANDLERS = {
   capabilities: (_p, ctx) => ({
     protocol: 'pob2-rpc/1', schemas: ['pob2/1'], methods: [...PHASE0_METHODS, ...(ctx.opts.extraMethods ?? [])],
     features: ctx.opts.features ?? [], version: '0.0.0-mock', pack_hash: ctx.opts.packHash ?? 'packmock0001',
-    tree_versions: ['0_4', '0_5'], platform: { os: 'linux', arch: 'x86_64', target: 'x86_64-unknown-linux-gnu' },
+    tree_versions: ['1_0'], platform: { os: 'linux', arch: 'x86_64', target: 'x86_64-unknown-linux-gnu' },
     transport: ctx.transport, limits: { max_request_bytes: 67108864, max_batch: 64 },
     ...(ctx.opts.capabilities ?? {}),
   }),
@@ -88,7 +88,7 @@ export const DEFAULT_HANDLERS = {
     ],
     runes: [{ slot: 'Helmet', index: 0, name: 'Greater Iron Rune', status: 'resolved' }],
     gems: [{ group: 8, id: 'Metadata/Items/Gems/SkillGemInfernalLegionSupportThree', name: 'Infernal Legion', status: 'resolved' }],
-    tree: { version: '0_5', allocated: 128, ws1: 4, ws2: 3, unknown: [99999] },
+    tree: { version: '1_0', allocated: 128, ws1: 4, ws2: 3, unknown: [99999] },
     config: [{ var: 'enemyIsBoss', value: 'Pinnacle', status: 'resolved' }],
     diagnostics: [MOCK_DIAGNOSTICS[1]],
   })),
@@ -128,7 +128,7 @@ const Q = Math.PI / 2;
 
 /** A 20-node tree in pack units: every node type, line and arc edges, an ascendancy and a jewel socket. */
 export const M1_LAYOUT = {
-  tree_version: '0_5', layout_hash: 'layout-0_5-packmock0001',
+  tree_version: '1_0', layout_hash: 'layout-1_0-packmock0001',
   bounds: { min_x: -1000, min_y: -700, max_x: 1200, max_y: 500 },
   nodes: [
     { id: 1, name: 'Witch', type: 'class_start', x: 0, y: 0, group: 1, orbit: 0, orbit_index: 0, class_start: 'Witch', icon_key: 'start', is_jewel_socket: false, is_attribute: false },
@@ -219,13 +219,13 @@ export const M1_SUMMARY = {
 
 /** Phase 1 method implementations; `startMockServer({ m1: true })` layers them over the Phase 0 set. */
 export const M1_HANDLERS = {
-  tree_layout: (p) => (p.tree_version === '0_5' ? M1_LAYOUT : { error: { code: 'not_found', message: `no tree ${p.tree_version}` } }),
+  tree_layout: (p) => (p.tree_version === '1_0' ? M1_LAYOUT : { error: { code: 'not_found', message: `no tree ${p.tree_version}` } }),
   tree_state: (p, ctx) => withBuild(p, ctx, (b) => ({
     build_id: b.id, snapshot_id: b.snapshot_id, nodes: m1TreeNodes(p.mode ?? 0),
     points: { normal: 6, ascendancy: 2, secondary: 0, ws1: 1, ws2: 2, available: 3 },
     jewels: [{ socket: 15, item: 'Grand Spectrum' }],
     diagnostics: [
-      { code: 'tree.unknown_node', severity: 'warning', cap: 'CAP-04', subject: 'node:99999', message: 'node 99999 is not in tree 0_5' },
+      { code: 'tree.unknown_node', severity: 'warning', cap: 'CAP-04', subject: 'node:99999', message: 'node 99999 is not in tree 1_0' },
       { code: 'tree.weapon_set_imbalance', severity: 'warning', cap: 'CAP-04', subject: 'tree', message: 'Weapon Set I has 1 point, Weapon Set II has 2' },
     ],
   })),
@@ -261,7 +261,7 @@ export const M1_HANDLERS = {
     charms: [{ slot: 'Charm 1', name: 'Thawing Charm', base: 'Thawing Charm', status: 'resolved', active: false, lines: [{ text: 'Used when you become Frozen', scope: 'local', parse_status: 'parsed' }] }],
     runes: [{ slot: 'Helmet', index: 0, name: 'Greater Iron Rune', status: 'resolved' }],
     gems: [{ group: 8, id: 'Metadata/Items/Gems/SkillGemInfernalLegionSupportThree', name: 'Infernal Legion', status: 'resolved' }],
-    tree: { version: '0_5', allocated: 128, ws1: 4, ws2: 3, unknown: [99999] },
+    tree: { version: '1_0', allocated: 128, ws1: 4, ws2: 3, unknown: [99999] },
     config: [{ var: 'enemyIsBoss', value: 'Pinnacle', status: 'resolved' }],
     diagnostics: [MOCK_DIAGNOSTICS[1], { code: 'parse.unparsed_line', severity: 'info', cap: 'CAP-03', subject: 'item:Helmet', message: 'line not parsed: "+1 to nothing"' }],
   })),
@@ -488,7 +488,7 @@ function applyEdits(doc, edits) {
   for (const e of edits) {
     if (e?.kind === 'add_nodes' || e?.kind === 'remove_nodes') {
       for (const id of e.ids ?? []) {
-        if (!M1_LAYOUT.nodes.some((n) => n.id === Number(id))) return { error: { code: 'bad_args', message: `node ${id} is not in tree 0_5`, data: { diagnostic: 'tree.unknown_node' } } };
+        if (!M1_LAYOUT.nodes.some((n) => n.id === Number(id))) return { error: { code: 'bad_args', message: `node ${id} is not in tree 1_0`, data: { diagnostic: 'tree.unknown_node' } } };
         doc.alloc.set(Number(id), e.kind === 'add_nodes');
       }
     } else if (e?.kind === 'set_fulldps') {
@@ -615,7 +615,7 @@ export const M2_FULL_HANDLERS = {
     const format = p.format ?? 'xml';
     if (format !== 'xml' && format !== 'code') return { error: { code: 'bad_args', message: `unknown export format ${format}` } };
     const xml = `<PathOfBuilding2>\n<Build className="Witch" ascendClassName="Lich" level="97" mainSocketGroup="${t.doc.main}"/>\n` +
-      `<Tree activeSpec="1"><Spec treeVersion="0_5" nodes="${allocatedIds(t.doc).join(',')}"/></Tree>\n` +
+      `<Tree activeSpec="1"><Spec treeVersion="1_0" nodes="${allocatedIds(t.doc).join(',')}"/></Tree>\n` +
       `<Skills fullDPS="${[...t.doc.fulldps].sort((a, b) => a - b).join(',')}"/>\n</PathOfBuilding2>\n`;
     return { ...t.ident, format, ...(format === 'xml' ? { xml } : { code: Buffer.from(xml, 'utf8').toString('base64url') }) };
   },
@@ -1256,20 +1256,20 @@ function applyPhase10Edit(doc, e) {
   return null;
 }
 
-/** Phase 10 mock PoE2 0.5.5 Encyclopedia entries (pack-free mechanics reference + PoE1 trap checks). */
+/** Phase 10 mock PoE2 1.0.1 Encyclopedia entries (pack-free mechanics reference + PoE1 trap checks). */
 export const PHASE10_ENCYCLOPEDIA = [
   {
     id: 'runic_ward',
     title: 'Runic Ward (Kalguuran Remnants)',
     category: 'defences',
     status: 'Live',
-    patch: '0.5.5',
+    patch: '1.0.1',
     summary: 'Runic Ward absorbs incoming hit damage before Energy Shield and Life; unlike ES Recharge, Kalguuran Ward Remnants recover Ward directly during pack swarms without interruption.',
     poe2_formula: 'WardAbsorb = min(HitDamage, CurrentWard); WardRemnantRecovery = GlobesPerSec * WardPerGlobe * Potency',
-    poe1_difference: 'PoE1 Ward breaks completely on a single hit and waits on a fixed 2s restoration cooldown; PoE2 0.5.5 Runic Ward integrates with Remnant globe recovery.',
+    poe1_difference: 'PoE1 Ward breaks completely on a single hit and waits on a fixed 2s restoration cooldown; PoE2 1.0.1 Runic Ward integrates with Remnant globe recovery.',
     engine_stats: ['Ward', 'WardRecoveryPerSec', 'WardOverflowCap'],
     aliases: ['ward', 'kalguur', 'ward remnants'],
-    sources: ['PoE2 0.5.5 Patch Notes — Defences & Remnants'],
+    sources: ['PoE2 1.0.1 Patch Notes — Defences & Remnants'],
     traps: [],
   },
   {
@@ -1277,18 +1277,18 @@ export const PHASE10_ENCYCLOPEDIA = [
     title: 'Poison & Chaos Damage vs Energy Shield',
     category: 'ailments',
     status: 'Live',
-    patch: '0.5.5',
+    patch: '1.0.1',
     summary: 'In PoE2, Poison bypasses Energy Shield 100% directly to Life, whereas non-poison Chaos hits and Chaos DoTs deal 2x damage to Energy Shield before reaching Life.',
     poe2_formula: 'PoisonESBypass = 1.0; NonPoisonChaosESMult = 2.0',
     poe1_difference: 'In PoE1 ALL Chaos damage bypasses Energy Shield; in PoE2 only Poison and Bleed bypass ES (non-poison Chaos hits ES at 2x).',
     engine_stats: ['ChaosResist', 'EnergyShield', 'Life'],
     aliases: ['chaos damage', 'chaos es', 'poison bypass'],
-    sources: ['PoE2 0.5.5 Core Mechanics — Energy Shield & Chaos'],
+    sources: ['PoE2 1.0.1 Core Mechanics — Energy Shield & Chaos'],
     traps: [{
       claim: 'All chaos damage bypasses Energy Shield',
       match_all: ['chaos', 'bypass', 'energy shield'],
       unless: ['poison', '2x'],
-      correction: 'In PoE2 0.5.5, non-poison Chaos damage does NOT bypass Energy Shield — it deals 2x damage to Energy Shield. Only Poison bypasses ES directly to Life.',
+      correction: 'In PoE2 1.0.1, non-poison Chaos damage does NOT bypass Energy Shield — it deals 2x damage to Energy Shield. Only Poison bypasses ES directly to Life.',
     }],
   },
   {
@@ -1296,13 +1296,13 @@ export const PHASE10_ENCYCLOPEDIA = [
     title: 'Flammability & Rolling Ignite Window',
     category: 'ailments',
     status: 'Redesigned',
-    patch: '0.5.5',
+    patch: '1.0.1',
     summary: 'Fire hits accumulate Flammability stacks over a 4-second rolling window; Ignite chance scales with accumulated Flammability rather than an isolated per-hit roll.',
     poe2_formula: 'SteadyFlammability = min(100, PerHitFlammability * HitsIn4sWindow)',
-    poe1_difference: 'PoE1 rolled independent Chance to Ignite per hit; PoE2 0.5.5 uses a 4s rolling Flammability window.',
+    poe1_difference: 'PoE1 rolled independent Chance to Ignite per hit; PoE2 1.0.1 uses a 4s rolling Flammability window.',
     engine_stats: ['IgniteDPS', 'FlammabilityPct'],
     aliases: ['ignite', 'burn', 'rolling window'],
-    sources: ['PoE2 0.5.5 Ailments Rework — Flammability'],
+    sources: ['PoE2 1.0.1 Ailments Rework — Flammability'],
     traps: [],
   },
   {
@@ -1310,13 +1310,13 @@ export const PHASE10_ENCYCLOPEDIA = [
     title: 'Mana & Life Remnants (Overflow Caps)',
     category: 'resources',
     status: 'Redesigned',
-    patch: '0.5.5',
+    patch: '1.0.1',
     summary: 'Remnant globes restore Mana, Life, or Runic Ward on pickup and can overflow resource pools up to their configured overflow cap, scaled by pickup efficiency and remnant potency.',
     poe2_formula: 'RemnantRecovery = GlobesPerSec * BaseRestore * Potency * PickupEfficiency',
     poe1_difference: 'Remnants and overflow caps are PoE2-native mechanics with no PoE1 equivalent.',
     engine_stats: ['ManaRegenRecovery', 'LifeRegenRecovery', 'SustainableDPS'],
     aliases: ['remnants', 'globes', 'meditate', 'overflow'],
-    sources: ['PoE2 0.5.5 Patch Notes — Remnant Skills'],
+    sources: ['PoE2 1.0.1 Patch Notes — Remnant Skills'],
     traps: [],
   },
   {
@@ -1324,32 +1324,18 @@ export const PHASE10_ENCYCLOPEDIA = [
     title: 'Spell Suppression',
     category: 'defences',
     status: 'PoE1Only',
-    patch: '0.5.5',
+    patch: '1.0.1',
     summary: 'Spell Suppression does not exist in Path of Exile 2. PoE2 Evasion applies to both attacks and spells (except red-flash slams), paired with Deflection for partial hit mitigation.',
     poe2_formula: null,
     poe1_difference: 'PoE1 capped 100% Spell Suppression halved all spell damage; PoE2 removed Spell Suppression in favour of universal Evasion + Deflection.',
     engine_stats: ['Evasion', 'DeflectionChance'],
     aliases: ['suppression', 'suppress'],
-    sources: ['PoE2 0.5.5 Mechanics FAQ — Removed PoE1 Defences'],
+    sources: ['PoE2 1.0.1 Mechanics FAQ — Removed PoE1 Defences'],
     traps: [{
       claim: 'Cap 100% Spell Suppression for bossing',
       match_all: ['spell suppression'],
-      correction: 'Spell Suppression does NOT exist in PoE2 0.5.5. Use Evasion, Deflection, Block, and Guaranteed Max Hit planning instead.',
+      correction: 'Spell Suppression does NOT exist in PoE2 1.0.1. Use Evasion, Deflection, Block, and Guaranteed Max Hit planning instead.',
     }],
-  },
-  {
-    id: 'swords_daggers',
-    title: 'Swords, Daggers & Traps',
-    category: 'items',
-    status: 'Coming1_0',
-    patch: '0.5.5',
-    summary: 'Swords, Daggers, and Traps are scheduled for a future milestone leading into PoE2 1.0 and are not yet live in patch 0.5.5.',
-    poe2_formula: null,
-    poe1_difference: 'Core weapon classes in PoE1; deferred to pre-1.0 / 1.0 in PoE2.',
-    engine_stats: [],
-    aliases: ['sword', 'dagger', 'traps'],
-    sources: ['PoE2 0.5.5 Roadmap — Weapon & Class Schedule'],
-    traps: [],
   },
 ];
 
@@ -1520,7 +1506,7 @@ function phase10Encyclopedia(p) {
     if (!entry) {
       return { error: { code: 'not_found', message: `unknown topic ${p.topic}`, data: { suggestions: PHASE10_ENCYCLOPEDIA.map((e) => e.id) } } };
     }
-    return { mode: 'topic', patch: '0.5.5', verified: '2026-11-29', query: p.topic, entry };
+    return { mode: 'topic', patch: '1.0.1', verified: '2026-11-29', query: p.topic, entry };
   }
   if (p.check_trap) {
     const text = String(p.check_trap).toLowerCase();
@@ -1548,9 +1534,9 @@ function phase10Encyclopedia(p) {
         }
       }
     }
-    return { mode: 'check_trap', patch: '0.5.5', verified: '2026-11-29', query: p.check_trap, traps, ok: traps.length === 0 };
+    return { mode: 'check_trap', patch: '1.0.1', verified: '2026-11-29', query: p.check_trap, traps, ok: traps.length === 0 };
   }
-  const statusMap = { live: 'Live', redesigned: 'Redesigned', redesign: 'Redesigned', '10': 'Coming1_0', coming: 'Coming1_0', coming10: 'Coming1_0', poe1only: 'PoE1Only', poe1: 'PoE1Only', unconfirmed: 'Unconfirmed' };
+  const statusMap = { live: 'Live', redesigned: 'Redesigned', redesign: 'Redesigned', poe1only: 'PoE1Only', poe1: 'PoE1Only', unconfirmed: 'Unconfirmed' };
   const wantStatus = p.status ? statusMap[norm(p.status)] ?? p.status : null;
   const wantCat = p.category ? p.category.toLowerCase() : null;
   const q = String(p.query ?? '').trim().toLowerCase();
@@ -1575,7 +1561,7 @@ function phase10Encyclopedia(p) {
     });
   }
   const limit = p.limit === 0 ? hits.length : (p.limit ?? 20);
-  return { mode: 'search', patch: '0.5.5', verified: '2026-11-29', query: p.query ?? '', results: hits.slice(0, limit), total: hits.length };
+  return { mode: 'search', patch: '1.0.1', verified: '2026-11-29', query: p.query ?? '', results: hits.slice(0, limit), total: hits.length };
 }
 
 /** Phase 10 Combo / APL mock handler. */

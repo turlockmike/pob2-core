@@ -79,7 +79,7 @@ export function viewRealism() {
     tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)}`, 'info') : badge('committed build', 'info'));
 
   const out = [section(`PoE2 Realism — ${tab.label}`, controls,
-    h('p', { class: 'muted' }, 'CAP-08 §6.11 4-Profile Survival Matrix, Resource Economy & 0.5.5 Remnants, HitGeometry & Flammability. Every figure is an engine response field verbatim.'))];
+    h('p', { class: 'muted' }, 'CAP-08 §6.11 4-Profile Survival Matrix, Resource Economy & Remnants, HitGeometry & Flammability. Every figure is an engine response field verbatim.'))];
 
   if (!fresh) {
     out.push(section('Realism evaluation', rv.error
@@ -152,7 +152,7 @@ export function viewRealism() {
   out.push(h('div', { class: 'realism-grid' }, cardSlam, cardSwarm, cardDot, cardBoss));
 
   const rem = rs.remnants;
-  const cardRes = section('Resource Economy — TimeToOOM, SustainableDPS & 0.5.5 Remnants',
+  const cardRes = section('Resource Economy — TimeToOOM, SustainableDPS & Remnants',
     h('div', { class: 'row' },
       badge(rs.oomBadge.text, rs.oomBadge.kind),
       rem.manaActive ? badge('Mana Remnants', 'ok') : null,
@@ -284,7 +284,7 @@ function openEngineStat(stat) {
   UI.render();
 }
 
-/** Panel 2: PoE2 Encyclopedia (search, status/category filter, PoE1 Trap checker, [PoE2 0.5.5] citations). */
+/** Panel 2: PoE2 Encyclopedia (search, status/category filter, PoE1 Trap checker, [PoE2 1.0.1] citations). */
 export function viewEncyclopedia() {
   const ev = encVS();
   const ready = S.conn === 'ready';
@@ -298,7 +298,7 @@ export function viewEncyclopedia() {
     : badge(st, 'info')));
 
   const searchBar = h('div', { class: 'row enc-controls' },
-    h('input', { type: 'search', placeholder: 'Search PoE2 0.5.5 mechanics (e.g. ward, flammability, chaos, remnants)…', value: ev.query,
+    h('input', { type: 'search', placeholder: 'Search PoE2 1.0.1 mechanics (e.g. ward, flammability, chaos, remnants)…', value: ev.query,
       oninput: (e) => { ev.query = e.target.value; },
       onkeydown: (e) => { if (e.key === 'Enter') runEncyclopediaSearch(); } }),
     h('label', null, 'category ', h('select', { onchange: (e) => { ev.category = e.target.value; runEncyclopediaSearch(); } },
@@ -326,7 +326,7 @@ export function viewEncyclopedia() {
         t.claim ? h('p', { class: 'muted' }, 'False claim: ', h('code', null, t.claim)) : null,
         h('p', null, t.correction),
         h('div', { class: 'row' }, t.citations.map((c) => badge(c, 'info')), statChips(t.engineStats)))));
-    })() : h('p', { class: 'muted' }, 'Checks claims and mechanic names against PoE2 0.5.5 rules and flags PoE1-only traps with patch-stamped citations.'));
+    })() : h('p', { class: 'muted' }, 'Checks claims and mechanic names against PoE2 1.0.1 rules and flags PoE1-only traps with patch-stamped citations.'));
 
   const hv = encyclopediaHitsView(ev.result);
   const results = section(`Mechanics entries (${hv.rows.length} of ${hv.total} · PoE2 ${hv.patch})`,

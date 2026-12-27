@@ -181,7 +181,7 @@ describe('feature gating for later-phase methods', () => {
       const c = new Pob2Client({ url: srv.url, token: srv.token });
       await c.connect();
       const before = srv.state.calls.length;
-      await assert.rejects(c.treeLayout('0_5'), (e) => e.code === 'unsupported' && e.data.feature === 'tree_layout');
+      await assert.rejects(c.treeLayout('1_0'), (e) => e.code === 'unsupported' && e.data.feature === 'tree_layout');
       await assert.rejects(c.breakdownTree({ stat: 'Life' }), (e) => e.data.feature === 'breakdown');
       await assert.rejects(c.sessionOpen('b1'), (e) => e.data.feature === 'edit_session');
       await assert.rejects(c.summary(), (e) => e.code === 'unsupported' && e.data.method === 'summary');
@@ -202,9 +202,9 @@ describe('feature gating for later-phase methods', () => {
       const c = new Pob2Client({ url: srv.url, token: srv.token });
       await c.connect();
       assert.equal(c.supports('tree_layout'), true);
-      const r = await c.treeLayout('0_5');
+      const r = await c.treeLayout('1_0');
       assert.equal(r.layout_hash, 'L1');
-      assert.equal(r.tree_version, '0_5');
+      assert.equal(r.tree_version, '1_0');
     } finally { await srv.close(); }
   });
 
@@ -442,15 +442,15 @@ for (const transport of ['http', 'ws']) {
 
     test('treeLayout returns the layout and caches it by layout_hash', async () => {
       const before = callsOf(srv, 'tree_layout').length;
-      const a = await client.treeLayout('0_5');
+      const a = await client.treeLayout('1_0');
       assert.equal(a.layout_hash, M1_LAYOUT.layout_hash);
       assert.equal(a.nodes.length, M1_LAYOUT.nodes.length);
       assert.ok(a.edges.some((e) => e.kind === 'arc' && typeof e.arc.r === 'number'));
-      const b = await client.treeLayout('0_5');
+      const b = await client.treeLayout('1_0');
       assert.equal(b, a, 'second call served from the content-addressed cache');
       assert.equal(client.cachedLayout(a.layout_hash), a);
       assert.equal(callsOf(srv, 'tree_layout').length, before + 1);
-      const c = await client.treeLayout('0_5', { refresh: true });
+      const c = await client.treeLayout('1_0', { refresh: true });
       assert.equal(c.layout_hash, a.layout_hash);
       assert.equal(callsOf(srv, 'tree_layout').length, before + 2, 'refresh bypasses the cache');
     });
@@ -531,12 +531,12 @@ describe('M1 tree_layout cache persistence', () => {
     try {
       const store = memoryStore();
       const c1 = new Pob2Client({ url: srv.url, token: srv.token, layoutStore: store });
-      const [a, b] = await Promise.all([c1.treeLayout('0_5'), c1.treeLayout('0_5')]);
+      const [a, b] = await Promise.all([c1.treeLayout('1_0'), c1.treeLayout('1_0')]);
       assert.equal(a, b);
       assert.equal(callsOf(srv, 'tree_layout').length, 1, 'in-flight request shared');
-      assert.equal(store.get('idx:packmock0001|0_5'), M1_LAYOUT.layout_hash);
+      assert.equal(store.get('idx:packmock0001|1_0'), M1_LAYOUT.layout_hash);
       const c2 = new Pob2Client({ url: srv.url, token: srv.token, layoutStore: store });
-      const again = await c2.treeLayout('0_5');
+      const again = await c2.treeLayout('1_0');
       assert.deepEqual(again, a);
       assert.equal(callsOf(srv, 'tree_layout').length, 1, 'served from the store, no request');
       assert.deepEqual(c2.cachedLayout(M1_LAYOUT.layout_hash), a);
@@ -548,24 +548,24 @@ describe('M1 tree_layout cache persistence', () => {
     const s1 = await startMockServer({ m1: true, packHash: 'packA' });
     const s2 = await startMockServer({ m1: true, packHash: 'packB', handlers: { tree_layout: () => ({ ...M1_LAYOUT, layout_hash: 'layout-B' }) } });
     try {
-      await new Pob2Client({ url: s1.url, token: s1.token, layoutStore: store }).treeLayout('0_5');
-      const b = await new Pob2Client({ url: s2.url, token: s2.token, layoutStore: store }).treeLayout('0_5');
+      await new Pob2Client({ url: s1.url, token: s1.token, layoutStore: store }).treeLayout('1_0');
+      const b = await new Pob2Client({ url: s2.url, token: s2.token, layoutStore: store }).treeLayout('1_0');
       assert.equal(b.layout_hash, 'layout-B');
       assert.equal(callsOf(s2, 'tree_layout').length, 1);
       const broken = { get() { throw new Error('blocked'); }, set() { throw new Error('quota'); } };
       const c = new Pob2Client({ url: s1.url, token: s1.token, layoutStore: broken });
-      assert.equal((await c.treeLayout('0_5')).layout_hash, M1_LAYOUT.layout_hash);
-      assert.equal((await c.treeLayout('0_5')).layout_hash, M1_LAYOUT.layout_hash);
+      assert.equal((await c.treeLayout('1_0')).layout_hash, M1_LAYOUT.layout_hash);
+      assert.equal((await c.treeLayout('1_0')).layout_hash, M1_LAYOUT.layout_hash);
       assert.equal(callsOf(s1, 'tree_layout').length, 2, 'memory cache still serves the second call');
     } finally { await s1.close(); await s2.close(); }
   });
 
   test('a layout without layout_hash is returned but never cached', async () => {
-    const srv = await startMockServer({ m1: true, handlers: { tree_layout: () => ({ tree_version: '0_5', nodes: [], edges: [] }) } });
+    const srv = await startMockServer({ m1: true, handlers: { tree_layout: () => ({ tree_version: '1_0', nodes: [], edges: [] }) } });
     try {
       const c = new Pob2Client({ url: srv.url, token: srv.token });
-      await c.treeLayout('0_5');
-      await c.treeLayout('0_5');
+      await c.treeLayout('1_0');
+      await c.treeLayout('1_0');
       assert.equal(callsOf(srv, 'tree_layout').length, 2);
     } finally { await srv.close(); }
   });
@@ -578,7 +578,7 @@ describe('M1 feature gating', () => {
       const c = new Pob2Client({ url: srv.url, token: srv.token, layoutStore: memoryStore() });
       await c.connect();
       const before = srv.state.calls.length;
-      await assert.rejects(c.treeLayout('0_5'), (e) => e.code === 'unsupported' && e.data.feature === 'tree_layout');
+      await assert.rejects(c.treeLayout('1_0'), (e) => e.code === 'unsupported' && e.data.feature === 'tree_layout');
       await assert.rejects(c.treeState('b1'), (e) => e.code === 'unsupported' && e.data.feature === 'tree_layout');
       await assert.rejects(c.nodeDetail(12), (e) => e.code === 'unsupported' && e.data.feature === 'tree_layout');
       assert.equal(srv.state.calls.length, before);

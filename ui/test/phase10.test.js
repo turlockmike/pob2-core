@@ -1,6 +1,6 @@
 // node --test: Phase 10 Track D (CAP-13 §5/§6.7) on the built bundle —
-// 1. 4-Profile Survival Matrix, TimeToOOM / SustainableDPS / 0.5.5 Remnants, HitGeometry / Flammability / Light Stun & Realism Red Flags
-// 2. PoE2 Encyclopedia search, status/category filters, topic details & PoE1 Trap checker ([PoE2 0.5.5] citations)
+// 1. 4-Profile Survival Matrix, TimeToOOM / SustainableDPS / Remnants, HitGeometry / Flammability / Light Stun & Realism Red Flags
+// 2. PoE2 Encyclopedia search, status/category filters, topic details & PoE1 Trap checker ([PoE2 1.0.1] citations)
 // 3. Interactive Build Authoring over CAP-11 Edit Sessions (items, gems/supports, custom mods, config, undo/redo/commit, .build / code export)
 // 4. Combo / APL & 5-Link / K-Point Respec Optimizer (capability-gated, producer→consumer graph, attribution, apply to session)
 // 5. CAP-13 zero-game-math static scan over all Phase 10 UI code.
@@ -211,18 +211,17 @@ test('realism views handle exact Rust wire shapes (numeric probabilities/ratios,
 
 // ---- Panel 2: PoE2 Encyclopedia ----------------------------------------------------------------------
 
-test('encyclopedia panel: search, status/category filters, topic details & PoE1 trap checker with [PoE2 0.5.5] citations', async () => {
+test('encyclopedia panel: search, status/category filters, topic details & PoE1 trap checker with [PoE2 1.0.1] citations', async () => {
   assert.deepEqual(app.encyclopediaQueryParams({}), { status: 'live' });
   assert.deepEqual(app.encyclopediaQueryParams({ query: 'ward', status: 'live', category: 'defences' }), { query: 'ward', status: 'live', category: 'defences' });
   assert.equal(app.encyclopediaStatusBadge('PoE1Only').kind, 'bad');
-  assert.equal(app.encyclopediaStatusBadge('Coming1_0').text, '1.0');
 
   await withP10('http', {}, async (client) => {
     const res = await client.encyclopedia(app.encyclopediaQueryParams({ query: 'ward' }));
     const hv = app.encyclopediaHitsView(res);
-    assert.equal(hv.patch, '0.5.5');
+    assert.equal(hv.patch, '1.0.1');
     assert.ok(hv.rows.some((r) => r.id === 'runic_ward' && r.badge.text === 'Live'));
-    assert.ok(hv.rows[0].citations.some((c) => c.includes('[PoE2 0.5.5]')));
+    assert.ok(hv.rows[0].citations.some((c) => c.includes('[PoE2 1.0.1]')));
 
     const poe1 = app.encyclopediaHitsView(await client.encyclopedia(app.encyclopediaQueryParams({ status: 'poe1-only' })));
     assert.ok(poe1.rows.length >= 1 && poe1.rows.every((r) => r.status === 'PoE1Only'));
@@ -234,7 +233,7 @@ test('encyclopedia panel: search, status/category filters, topic details & PoE1 
     const tv = app.trapCheckView(trapRes);
     assert.equal(tv.ok, false);
     assert.ok(tv.traps.length >= 2, 'flags both Spell Suppression and Chaos ES bypass traps');
-    assert.ok(tv.traps.every((t) => t.citations.some((c) => c.includes('[PoE2 0.5.5]'))));
+    assert.ok(tv.traps.every((t) => t.citations.some((c) => c.includes('[PoE2 1.0.1]'))));
 
     const clean = app.trapCheckView(await client.checkTrap('Use Runic Ward and Flammability stacks'));
     assert.equal(clean.ok, true);

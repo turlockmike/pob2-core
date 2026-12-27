@@ -41,7 +41,7 @@ pub struct EncyclopediaParams {
     /// A term or free-text statement to check for PoE1 rules and known false claims.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_trap: Option<String>,
-    /// Search filter: `live`, `redesigned`, `1.0` (`coming`), `poe1-only` (`poe1`), `unconfirmed`;
+    /// Search filter: `live`, `redesigned`, `poe1-only` (`poe1`), `unconfirmed`;
     /// case-insensitive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
@@ -192,7 +192,7 @@ mod tests {
 
         let poe1 = q(json!({ "status": "poe1-only", "limit": 0 })).unwrap();
         assert!(poe1.results.unwrap().iter().all(|h| h.status == Status::PoE1Only));
-        assert_eq!(q(json!({ "status": "1.0" })).unwrap().results.unwrap().len(), 0);
+        assert!(q(json!({ "status": "1.0" })).is_err());
 
         for bad in [json!({}), json!({ "query": "a", "topic": "b" }), json!({ "check_trap": " " }), json!({ "status": "nope" })] {
             assert_eq!(q(bad.clone()).unwrap_err().code, ErrorCode::BadArgs, "{bad}");

@@ -14,7 +14,7 @@ USAGE
   pob2-encyclopedia --schema            print the catalog JSON Schema
 
 OPTIONS
-  --status S      filter search by Live|Redesigned|Coming1_0|PoE1Only|Unconfirmed
+  --status S      filter search by Live|Redesigned|PoE1Only|Unconfirmed
   --category C    filter search by category (case-insensitive)
   --limit N       max search results (default 20, 0 = all)
   --json          machine-readable JSON output (no query + --json = whole catalog)
