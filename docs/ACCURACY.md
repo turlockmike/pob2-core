@@ -30,10 +30,10 @@ How `pob2-core` checks its numbers, what those checks prove, and what they do no
 | 0 import | 73 | 2 | 0 | 0 |
 | 1 attributes, pools | 2,366 | 4 | 0 | 0 |
 | 2 offence | 10,207 | 16 | 0 | 0 |
-| 3 buffs, reservation, config | 39,429 | 35 | 0 | 0 |
-| 4 minions, Full DPS | 253,853 | 48 | 0 | 0 |
-| 5 defence, EHP | 276,470 | 68 | 0 | 0 |
-| 6 sweeps, breakdowns, RPC | 494,751 | 85 | 0 | 0 |
+| 3 buffs, reservation, config | 39,537 | 35 | 0 | 0 |
+| 4 minions, Full DPS | 253,961 | 48 | 0 | 0 |
+| 5 defence, EHP | 276,578 | 68 | 0 | 0 |
+| 6 sweeps, breakdowns, RPC | 494,859 | 85 | 0 | 0 |
 
 A phase includes the ones before it, so the last row is the total. When these snapshots were first captured, the engine and the old pack failed 37,164 of the phase 6 comparisons.
 

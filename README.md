@@ -117,7 +117,7 @@ Connect any LLM or coding assistant (Claude Code, Codex, Cursor, Gemini CLI, Cla
 ## Performance & Accuracy
 
 - **Full-tree passive sweeps:** milliseconds for 3,270 nodes on 16 threads, measured before the move to 1.0 ([Performance Report](docs/PERFORMANCE.md)).
-- **Oracle parity:** `494,751` values equal those of Path of Building 2 `0.28.1`, `85` differ for a reason registered in [divergences.json](docs/divergences.json), `0` differ without one. What that proves, what it does not, and which game text is not read yet: [Accuracy Report](docs/ACCURACY.md).
+- **Oracle parity:** `494,859` values equal those of Path of Building 2 `0.28.1`, `85` differ for a reason registered in [divergences.json](docs/divergences.json), `0` differ without one. What that proves, what it does not, and which game text is not read yet: [Accuracy Report](docs/ACCURACY.md).
 - **Architecture:** Pure offline Rust (`C1`), 0-ULP IEEE-754 determinism across OS/threads/WASM (`C2`), and structured provenance/diagnostics (`C3`) ([Architecture](docs/ARCHITECTURE.md)).
 
 ---
