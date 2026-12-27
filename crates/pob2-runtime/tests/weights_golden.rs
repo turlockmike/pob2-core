@@ -1,8 +1,9 @@
-//! Full `weights` responses, compared byte for byte with `tests/data/weights_<tree>.jsonl`.
+//! Full `weights` responses, compared byte for byte with `tests/data/weights_1_0.jsonl`.
 //!
-//! The goldens were written by the code as it was before `weights.rs` was split into stages. They
-//! are compared as text, so `-0.0` against `0.0` or a change in the last digit of a float fails.
-//! After an intended change in behaviour, rewrite them and review the diff:
+//! The goldens are this engine's own output: they detect a change and do not prove that a weight
+//! is right. They are compared as text, so `-0.0` against `0.0` or a change in the last digit of a
+//! float fails. After an intended change in behaviour, or a rebuilt pack, rewrite them and review
+//! the diff:
 //!   POB2_WRITE_GOLDENS=1 cargo test --release -p pob2-runtime --test weights_golden
 
 use pob2_runtime::server::CancelToken;
@@ -90,12 +91,9 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// One line per case. The fixtures are 0.5 builds; on the 1.0 pack they use the 1.0 tree.
-fn run_cases(pack: pob2_data::Pack, tree: &str) -> Vec<String> {
-    let eng = Engine::new(
-        std::sync::Arc::new(pack),
-        EngineOptions { ..Default::default() },
-    );
+/// One line per case.
+fn run_cases(pack: pob2_data::Pack) -> Vec<String> {
+    let eng = Engine::new(std::sync::Arc::new(pack), EngineOptions::default());
     let token = CancelToken::new();
     let mut loaded = "";
     cases()
@@ -107,7 +105,7 @@ fn run_cases(pack: pob2_data::Pack, tree: &str) -> Vec<String> {
                 } else {
                     std::fs::read_to_string(root().join("fixtures").join(build)).unwrap()
                 };
-                eng.load(&xml.replace("treeVersion=\"1_0\"", &format!("treeVersion=\"{tree}\"")), None).unwrap();
+                eng.load(&xml, None).unwrap();
                 loaded = build;
             }
             let parsed: WeightsParams = serde_json::from_value(params.clone()).unwrap();
@@ -121,17 +119,19 @@ fn run_cases(pack: pob2_data::Pack, tree: &str) -> Vec<String> {
         .collect()
 }
 
-fn check(pack: pob2_data::Pack, tree: &str) {
+#[test]
+fn weights_match_the_goldens() {
+    let pack = pob2_data::Pack::open(root().join("packs/poe2-1_0.pack")).unwrap();
     let hash = pack.pack_hash().to_owned();
-    let got = run_cases(pack, tree);
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/data/weights_{tree}.jsonl"));
+    let got = run_cases(pack);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/weights_1_0.jsonl");
     if std::env::var_os("POB2_WRITE_GOLDENS").is_some() {
         std::fs::write(&path, got.join("\n") + "\n").unwrap();
         return;
     }
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let want: Vec<&str> = text.lines().collect();
-    assert!(want[0].contains(&hash), "the goldens were written with another {tree} pack than {hash}");
+    assert!(want[0].contains(&hash), "the goldens were written with another pack than {hash}");
     assert_eq!(got.len(), want.len(), "number of cases");
     for (g, w) in got.iter().zip(want) {
         if g != w {
@@ -141,15 +141,4 @@ fn check(pack: pob2_data::Pack, tree: &str) {
             panic!("{} {} differs at byte {at}\n got: {}\nwant: {}", case["build"], case["params"], near(g), near(w));
         }
     }
-}
-
-#[test]
-fn weights_match_the_goldens_on_the_0_5_pack() {
-    check(pob2_data::Pack::open(root().join("packs/poe2-0_5.pack")).unwrap(), "1_0");
-}
-
-#[test]
-fn weights_match_the_goldens_on_the_1_0_pack() {
-    let path = root().join("packs/poe2-1_0.pack");
-    check(pob2_data::Pack::open(&path).unwrap(), "1_0");
 }

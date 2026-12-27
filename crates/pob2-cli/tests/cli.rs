@@ -58,6 +58,14 @@ fn oracle(id: &str) -> Value {
     snap["queries"].as_array().unwrap().iter().find(|q| q["id"] == id).unwrap()["outputs"].clone()
 }
 
+/// The oracle's `groups`, plus the gem Path of Building drops on import: 1.0 removed the support
+/// "Overcharge", which the import keeps (as an unknown gem) so an export does not lose it.
+fn oracle_groups() -> Value {
+    let mut g = oracle("groups");
+    g[6]["gems"].as_array_mut().unwrap().insert(2, json!("Overcharge"));
+    g
+}
+
 fn moonlaif() -> String {
     std::fs::read_to_string(repo().join("fixtures/moonlaif.char.json")).unwrap()
 }
@@ -93,8 +101,10 @@ fn ggg_build_planner_import_and_export() {
     assert_eq!(code, 0, "{out}");
     let v = json_out(&out);
     assert_eq!((v["source"].as_str(), v["class"].as_str(), v["ascendancy"].as_str()), (Some("build"), Some("Mercenary"), Some("Gemling Legionnaire")), "{v}");
-    // 156 .build passives; PoB's count leaves out the ascendancy start node.
-    assert_eq!(v["allocatedNodes"], 155);
+    // 156 .build passives, five of which left the tree in 1.0 (reported as import.unknown_node);
+    // PoB's count leaves out the ascendancy start node.
+    let gone = v["diagnostics"].as_array().unwrap().iter().filter(|d| d["code"] == "import.unknown_node").count();
+    assert_eq!((v["allocatedNodes"].as_u64(), gone), (Some(150), 5), "{v}");
     let (code, out, _) = run(&["export", path, "--format", "build"], None);
     assert_eq!(code, 0, "{out}");
     let x = json_out(&out);
@@ -125,13 +135,13 @@ fn info_groups_inspect_match_the_oracle() {
     let (code, out, _) = run(&["groups", path], None);
     assert_eq!(code, 0);
     let g = json_out(&out);
-    assert_eq!(g["groups"], oracle("groups"));
+    assert_eq!(g["groups"], oracle_groups());
 
     let (code, out, _) = run(&["inspect", path, "--pretty"], None);
     assert_eq!(code, 0);
     let i: Value = serde_json::from_str(&out).unwrap();
     assert!(out.lines().count() > 10, "--pretty indents");
-    assert_eq!(i["tree"]["allocated"], 128);
+    assert_eq!(i["tree"]["allocated"], 148);
     assert_eq!(i["gems"].as_array().unwrap().len(), 57);
 }
 
@@ -188,20 +198,17 @@ fn pack_which_list_and_not_found() {
     assert_eq!(code, 0);
     let w = json_out(&out);
     assert_eq!(w["step"], "--pack");
-    assert_eq!(w["chosen"]["fork_commit"], "0a0f8e4ff27f58789e18c3bcd045407fd721a81c");
+    assert_eq!(w["chosen"]["fork_commit"], "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65");
     assert_eq!(w["chosen"]["latest_tree_version"], "1_0");
     assert_eq!(w["searched"][0]["status"], "chosen");
 
-    // Without --pack, ./packs picks the newest pack in ./packs (poe2-1_0.pack when present, else poe2-1_0.pack).
+    // Without --pack, ./packs picks the newest pack there.
     let (code, out, _) = run_raw(&["pack", "which"], None);
     assert_eq!(code, 0);
     let w = json_out(&out);
     assert_eq!(w["step"], "./packs");
-    let has_1_0 = repo().join("packs/poe2-1_0.pack").is_file();
-    let expected_pack = if has_1_0 { "poe2-1_0.pack" } else { "poe2-1_0.pack" };
-    let expected_tree = if has_1_0 { "1_0" } else { "1_0" };
-    assert!(w["chosen"]["path"].as_str().unwrap().ends_with(expected_pack), "got {:?}", w["chosen"]["path"]);
-    assert_eq!(w["chosen"]["latest_tree_version"], expected_tree);
+    assert!(w["chosen"]["path"].as_str().unwrap().ends_with("poe2-1_0.pack"), "got {:?}", w["chosen"]["path"]);
+    assert_eq!(w["chosen"]["latest_tree_version"], "1_0");
 
     let (code, out, _) = run(&["pack", "list"], None);
     assert_eq!(code, 0);
@@ -247,19 +254,19 @@ fn summary_main_group_offence_presets_and_errors() {
     let s = json_out(&out);
     let p = &s["player"];
     assert_eq!((p["TotalDPS"].as_f64(), p["CombinedDPS"].as_f64()), (Some(541.2278554778554), Some(541.2278554778554)), "{p}");
-    assert_eq!((p["AverageHit"].as_f64(), p["CritChance"].as_f64(), p["CritMultiplier"].as_f64(), p["HitChance"].as_f64()), (Some(1328.315), Some(13.0), Some(2.0), Some(100.0)));
-    assert_eq!(p["Speed"].as_f64(), Some(0.43333333333333335));
-    assert_eq!((p["Life"].as_f64(), p["EnergyShield"].as_f64(), p["Spirit"].as_f64()), (Some(1747.0), Some(10404.0), Some(451.0)));
+    assert_eq!((p["AverageHit"].as_f64(), p["CritChance"].as_f64(), p["CritMultiplier"].as_f64(), p["HitChance"].as_f64()), (Some(1160.93375), Some(13.0), Some(2.0), Some(100.0)));
+    assert_eq!(p["Speed"].as_f64(), Some(0.4662004662004662));
+    assert_eq!((p["Life"].as_f64(), p["EnergyShield"].as_f64(), p["Spirit"].as_f64()), (Some(1837.0), Some(9712.0), Some(462.0)));
     assert_eq!((s["build"]["mainSocketGroup"].as_u64(), s["build"]["mainSkill"].as_str()), (Some(5), Some("Frost Bomb")));
     assert!(s.get("build_id").is_none(), "one-shot output has no build identity");
     // Gem substring + preset; per-query only.
     let (code, out, _) = run(&["summary", path, "--main", "frost bomb", "--preset", "uber"], None);
     assert_eq!(code, 0);
     let u = json_out(&out);
-    assert_eq!(u["player"]["CombinedDPS"].as_f64(), Some(172.68095000000002));
+    assert_eq!(u["player"]["CombinedDPS"].as_f64(), Some(162.36835664335663));
     assert_eq!(u["config"]["preset"], "uber");
     let (_, out, _) = run(&["summary", path, "--main", "5", "--config", "enemyIsBoss=None"], None);
-    assert_eq!(json_out(&out)["player"]["CombinedDPS"].as_f64(), Some(986.6171250000001));
+    assert_eq!(json_out(&out)["player"]["CombinedDPS"].as_f64(), Some(905.3828671328672));
     // The saved main group (4: a minion skill) deals no player damage.
     let (_, out, _) = run(&["summary", path], None);
     let d = json_out(&out);
@@ -267,7 +274,7 @@ fn summary_main_group_offence_presets_and_errors() {
     // --fields restricts player; an absent key is reported.
     let (_, out, _) = run(&["summary", path, "--main", "5", "--fields", "TotalDPS,IgniteDPS", "--diagnostics", "full"], None);
     let f = json_out(&out);
-    assert_eq!(f["player"], json!({ "TotalDPS": 575.6031666666668 }));
+    assert_eq!(f["player"], json!({ "TotalDPS": 541.2278554778554 }));
     assert!(f["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "output.field_unknown" && d["subject"] == "player.IgniteDPS"), "{f}");
     // Structured errors: unknown group / preset.
     let (code, out, _) = run(&["summary", path, "--main", "99"], None);
@@ -295,19 +302,19 @@ fn summary_main_minion_group_emits_minion_and_infernal_legion() {
     assert!(m["MinionName"].is_string() && m["MinionLevel"].is_number(), "{m}");
     assert_eq!((m["Life"].as_f64(), m["LifeInc"].as_f64(), m["LifeMore"].as_f64()), (Some(78256.0), Some(314.0), Some(1.2)), "{m}");
     assert_eq!((m["FireResist"].as_f64(), m["ColdResist"].as_f64(), m["LightningResist"].as_f64(), m["ChaosResist"].as_f64()), (Some(86.0), Some(83.0), Some(83.0), Some(27.0)));
-    assert!(close(m["CombinedDPS"].as_f64(), 58965.52393253295), "{m}");
-    assert!(close(m["TotalDPS"].as_f64(), 58965.52393253295), "{m}");
-    assert_eq!(m["CritMultiplier"].as_f64(), Some(2.17));
+    assert!(close(m["CombinedDPS"].as_f64(), 55954.62781288975), "{m}");
+    assert!(close(m["TotalDPS"].as_f64(), 55954.62781288975), "{m}");
+    assert_eq!(m["CritMultiplier"].as_f64(), Some(2.34));
     let il = s["infernalLegionIgniteDPS"].as_f64();
-    assert!(close(il, 207688.32), "{s}");
-    // The IL ignite is reported beside, never inside, the minion's CombinedDPS.
-    assert!(m["CombinedDPS"].as_f64().unwrap() < il.unwrap());
+    assert!(close(il, 2834.9685), "{s}");
+    // The IL ignite is reported beside the minion's CombinedDPS, which is its hits alone.
+    assert_eq!(m["CombinedDPS"], m["TotalDPS"]);
     // Group 8: BogCorpse.
     let (_, out, _) = run(&["summary", path, "--main", "8"], None);
     let s8 = json_out(&out);
-    assert_eq!(s8["minion"]["Life"].as_f64(), Some(38144.0));
-    assert!(close(s8["minion"]["CombinedDPS"].as_f64(), 22826.430764461387), "{s8}");
-    assert!(close(s8["infernalLegionIgniteDPS"].as_f64(), 152753.664), "{s8}");
+    assert_eq!(s8["minion"]["Life"].as_f64(), Some(36718.0));
+    assert!(close(s8["minion"]["CombinedDPS"].as_f64(), 22212.135243932073), "{s8}");
+    assert!(close(s8["infernalLegionIgniteDPS"].as_f64(), 1330.182), "{s8}");
     // A non-minion main skill has no minion section and no IL member.
     let (_, out, _) = run(&["summary", path, "--main", "5"], None);
     let s5 = json_out(&out);
@@ -335,7 +342,10 @@ fn config_list_and_get_commands() {
     let g = json_out(&out);
     let vals = g["values"].as_array().unwrap();
     assert_eq!(vals.len(), all, "every schema option has a value row");
-    assert!(vals.iter().any(|v| v["status"] == "input"), "quest rewards / saved inputs are inputs");
+    assert!(vals.iter().all(|v| v["status"] != "input"), "a character import saves no inputs");
+    let (_, out, _) = run(&["config", "get", "fixtures/archetypes/01_warrior_melee_2h.xml"], None);
+    let level = json_out(&out)["values"].as_array().unwrap().iter().find(|v| v["var"] == "enemyLevel").unwrap().clone();
+    assert_eq!((level["status"].as_str(), level["value"].as_f64()), (Some("input"), Some(82.0)), "a saved input is an input");
     let boss = vals.iter().find(|v| v["var"] == "enemyIsBoss").unwrap();
     assert_eq!((boss["value"].as_str(), boss["default"].as_str()), (Some("Pinnacle"), Some("Pinnacle")));
     assert_eq!(g["context_hash"].as_str().map(str::len), Some(16));
@@ -491,10 +501,10 @@ fn stdio_server_phase0_session() {
     let info = s.call(json!({ "id": 6, "method": "info", "params": { "build": "b1" } }));
     assert_eq!(result(&info)["mainSkill"], "Spectre: Gargantuan Wasp");
     let groups = s.call(json!({ "id": 7, "method": "groups" }));
-    assert_eq!(result(&groups)["groups"], oracle("groups"));
+    assert_eq!(result(&groups)["groups"], oracle_groups());
     assert_eq!(result(&groups)["build_id"], "b1");
     let ins = s.call(json!({ "id": 8, "method": "inspect" }));
-    assert_eq!(result(&ins)["tree"]["allocated"], 128);
+    assert_eq!(result(&ins)["tree"]["allocated"], 148);
 
     // A second build (XML, named) becomes the default.
     let load2 = s.call(json!({ "id": 9, "method": "load", "params": { "xml": pob2_cli::selftest::MICRO_XML, "name": "micro" } }));
@@ -520,24 +530,24 @@ fn stdio_server_phase0_session() {
     assert_eq!(imp["error"]["data"]["code"], "import.poe1_build");
     // Phase 1 and 2 methods are served; later-phase methods stay `unsupported`.
     let summary = s.call(json!({ "id": 20, "method": "summary", "params": { "build": "b1" } }));
-    assert_eq!(result(&summary)["player"]["Life"].as_f64(), Some(1747.0));
+    assert_eq!(result(&summary)["player"]["Life"].as_f64(), Some(1837.0));
     // evaluate never mutates: per-query main group + preset, same snapshot, saved main group kept.
     let ev = s.call(json!({ "id": 201, "method": "evaluate", "params": { "build": "b1", "main": 5, "preset": "uber" } }));
-    assert_eq!((result(&ev)["player"]["CombinedDPS"].as_f64(), result(&ev)["snapshot_id"].as_str()), (Some(172.68095000000002), Some("s1")));
+    assert_eq!((result(&ev)["player"]["CombinedDPS"].as_f64(), result(&ev)["snapshot_id"].as_str()), (Some(162.36835664335663), Some("s1")));
     assert_eq!(result(&s.call(json!({ "id": 202, "method": "info", "params": { "build": "b1" } })))["mainSocketGroup"], 4);
     // set_main publishes a new snapshot; summary then follows the new main group.
     let sm = s.call(json!({ "id": 203, "method": "set_main", "params": { "build": "b1", "group": "Frost Bomb" } }));
     let smr = result(&sm);
     assert_eq!((smr["mainSocketGroup"].as_u64(), smr["build_id"].as_str(), smr["snapshot_id"].as_str()), (Some(5), Some("b1"), Some("s3")));
     let s5 = s.call(json!({ "id": 204, "method": "summary", "params": { "build": "b1" } }));
-    assert_eq!((result(&s5)["player"]["TotalDPS"].as_f64(), result(&s5)["snapshot_id"].as_str()), (Some(575.6031666666668), Some("s3")));
+    assert_eq!((result(&s5)["player"]["TotalDPS"].as_f64(), result(&s5)["snapshot_id"].as_str()), (Some(541.2278554778554), Some("s3")));
     assert_eq!(err_code(&s.call(json!({ "id": 205, "method": "set_main", "params": { "group": 42 } }))), "not_found");
     let cg = s.call(json!({ "id": 206, "method": "config_get", "params": { "build": "b1" } }));
     assert_eq!(result(&cg)["context_hash"], result(&s5)["config"]["context_hash"]);
     let cs = s.call(json!({ "id": 207, "method": "config_schema", "params": { "keyword": "enemyIsBoss" } }));
     assert_eq!(result(&cs)["options"][0]["var"], "enemyIsBoss");
     let layout = s.call(json!({ "id": 21, "method": "tree_layout", "params": { "tree_version": "1_0" } }));
-    assert_eq!(result(&layout)["nodes"].as_array().map(Vec::len), Some(4914));
+    assert_eq!(result(&layout)["nodes"].as_array().map(Vec::len), Some(5459));
     assert_eq!(err_code(&s.call(json!({ "id": 211, "method": "nodepower", "params": { "build": "b99" } }))), "not_found", "nodepower is served");
     assert_eq!(err_code(&s.call(json!({ "id": 212, "method": "whatif" }))), "bad_args", "whatif is served: no edits is bad_args");
     assert_eq!(err_code(&s.call(json!({ "id": 22, "method": "session_open", "params": { "build": "b99" } }))), "not_found");
@@ -643,7 +653,7 @@ fn http_auth_guards_rpc_ws_fixtures_and_report() {
     let batch = client::post_rpc(addr, Some(&token), &json!([{ "id": 4, "method": "info" }, { "id": 5, "method": "groups" }])).unwrap();
     let b = batch.json().unwrap();
     assert_eq!(b[0]["result"]["class"], "Witch");
-    assert_eq!(b[1]["result"]["groups"], oracle("groups"));
+    assert_eq!(b[1]["result"]["groups"], oracle_groups());
     let bad = client::http(addr, "POST", "/rpc", &[("Authorization", &auth)], b"{nope").unwrap();
     assert_eq!(bad.status, 200);
     assert_eq!(bad.json().unwrap()["error"]["code"], "parse");
@@ -688,11 +698,11 @@ fn http_auth_guards_rpc_ws_fixtures_and_report() {
         { "id": 83, "method": "evaluate", "params": { "main": "frost", "preset": "mapping" } }
     ])).unwrap();
     // Phase 2: `evaluate` on the shared build (Frost Bomb, mapping preset).
-    assert_eq!(result(&r[4])["player"]["CombinedDPS"].as_f64(), Some(986.6171250000001), "{}", r[4]);
+    assert_eq!(result(&r[4])["player"]["CombinedDPS"].as_f64(), Some(905.3828671328672), "{}", r[4]);
     assert_eq!(r[0]["result"]["builds"][0]["build_id"], "b1", "listeners share builds");
     // Phase 1: `summary` is served on the shared moonlaif build.
     let player = &result(&r[1])["player"];
-    assert_eq!((player["Life"].as_f64(), player["EnergyShield"].as_f64(), player["Spirit"].as_f64()), (Some(1747.0), Some(10404.0), Some(451.0)), "{player}");
+    assert_eq!((player["Life"].as_f64(), player["EnergyShield"].as_f64(), player["Spirit"].as_f64()), (Some(1837.0), Some(9712.0), Some(462.0)), "{player}");
     // `whatif` and the sweeps are served (no edits ⇒ bad_args; unknown build ⇒ not_found).
     assert_eq!(err_code(&r[2]), "bad_args");
     assert_eq!(err_code(&r[3]), "not_found");
@@ -849,17 +859,17 @@ fn selftest_passes_every_check() {
     let v = json_out(&out);
     assert_eq!(code, 0, "{v:#}");
     assert_eq!(v["failed"], 0);
-    assert_eq!(v["passed"], 13);
+    assert_eq!(v["passed"], 14);
     let p2 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 2:")).expect("phase 2 check");
-    assert_eq!((p2["ok"].as_bool(), p2["detail"]["saved"]["CombinedDPS"].as_f64(), p2["detail"]["uber"]["CombinedDPS"].as_f64()), (Some(true), Some(575.6031666666668), Some(172.68095000000002)));
+    assert_eq!((p2["ok"].as_bool(), p2["detail"]["saved"]["CombinedDPS"].as_f64(), p2["detail"]["uber"]["CombinedDPS"].as_f64()), (Some(true), Some(541.2278554778554), Some(162.36835664335663)));
     let p3 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 3:")).expect("phase 3 check");
     let d3 = &p3["detail"];
-    assert_eq!((p3["ok"].as_bool(), d3["Spirit"].as_f64(), d3["SpiritReserved"].as_f64(), d3["SpiritUnreserved"].as_f64()), (Some(true), Some(451.0), Some(219.0), Some(232.0)), "{p3}");
-    assert_eq!(d3["groups"], json!({ "3": 12.0, "4": 54.0, "7": 26.0, "8": 35.0, "9": 74.0, "10": 18.0 }));
+    assert_eq!((p3["ok"].as_bool(), d3["Spirit"].as_f64(), d3["SpiritReserved"].as_f64(), d3["SpiritUnreserved"].as_f64()), (Some(true), Some(462.0), Some(207.0), Some(255.0)), "{p3}");
+    assert_eq!(d3["groups"], json!({ "3": 12.0, "4": 54.0, "7": 26.0, "8": 23.0, "9": 74.0, "10": 18.0 }));
     assert_eq!(d3["over_reserved_diagnostics"], 0);
     let p4 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 4:")).expect("phase 4 check");
     let d4 = &p4["detail"];
-    assert_eq!((p4["ok"].as_bool(), d4["4"]["Life"].as_f64(), d4["8"]["Life"].as_f64()), (Some(true), Some(81173.0), Some(38144.0)), "{p4}");
+    assert_eq!((p4["ok"].as_bool(), d4["4"]["Life"].as_f64(), d4["8"]["Life"].as_f64()), (Some(true), Some(78256.0), Some(36718.0)), "{p4}");
     assert_eq!(v["platform"]["os"], std::env::consts::OS);
     let (code, out, _) = run_raw(&["--selftest", "--pack", "/no/such.pack"], None);
     assert_eq!(code, 1);
@@ -876,23 +886,23 @@ fn phase5_summary_fulldps_breakdown_and_export_commands() {
     let (code, out, _) = run(&["summary", path, "--fulldps", "4,8"], None);
     assert_eq!(code, 0, "{out}");
     let s = json_out(&out);
-    assert!(close(s["player"]["FullDPS"].as_f64(), 289312.36818375153), "{}", s["player"]);
-    assert!(close(s["player"]["TotalEHP"].as_f64(), 30655.75203249933), "{}", s["player"]);
-    assert_eq!(s["player"]["PhysicalMaximumHitTaken"].as_f64(), Some(13987.0));
+    assert!(close(s["player"]["FullDPS"].as_f64(), 80232.7530049519), "{}", s["player"]);
+    assert!(close(s["player"]["TotalEHP"].as_f64(), 29212.54634060557), "{}", s["player"]);
+    assert_eq!(s["player"]["PhysicalMaximumHitTaken"].as_f64(), Some(13263.0));
     let rows = s["fullDPS"].as_array().expect("fullDPS rows");
-    assert!(rows.iter().any(|r| r["name"] == "Best Ignite DPS" && close(r["dps"].as_f64(), 207688.32)), "{rows:?}");
+    assert!(rows.iter().any(|r| r["name"] == "Best Ignite DPS" && close(r["dps"].as_f64(), 2834.9685)), "{rows:?}");
     let (code, out, _) = run(&["breakdown", path, "Life", "--tree"], None);
     assert_eq!(code, 0, "{out}");
     let b = json_out(&out);
-    assert_eq!((b["stat"].as_str(), b["value"].as_f64(), b["root"]["node_id"].as_str()), (Some("Life"), Some(1747.0), Some("player.Life")), "{b}");
+    assert_eq!((b["stat"].as_str(), b["value"].as_f64(), b["root"]["node_id"].as_str()), (Some("Life"), Some(1837.0), Some("player.Life")), "{b}");
     let (_, out, _) = run(&["breakdown", path, "Life"], None);
-    assert_eq!(json_out(&out)["value"].as_f64(), Some(1747.0));
+    assert_eq!(json_out(&out)["value"].as_f64(), Some(1837.0));
     let (code, out, _) = run(&["export", path, "--format", "xml"], None);
     assert_eq!(code, 0);
     let x = json_out(&out);
     assert!(x["xml"].as_str().unwrap().contains("<PathOfBuilding2"), "{x}");
     let (_, out, _) = run(&["info", "-"], Some(x["xml"].as_str().unwrap()));
-    assert_eq!(json_out(&out)["allocatedNodes"], 128);
+    assert_eq!(json_out(&out)["allocatedNodes"], 148);
     let (_, out, _) = run(&["export", path, "--format", "code"], None);
     let code_str = json_out(&out)["code"].as_str().unwrap().to_owned();
     let (_, out, _) = run(&["info", "-"], Some(&code_str));
@@ -914,7 +924,7 @@ fn phase5_rpc_sessions_mutations_and_conflicts() {
     assert!(a["summary_delta"]["pct"].is_object(), "{ap}");
     assert_eq!(err_code(&s.call(json!({ "id": 4, "method": "session_apply", "params": { "session": sid, "base_revision": 0, "edits": [{ "kind": "set_main", "group": 5 }] } }))), "conflict");
     let sum = s.call(json!({ "id": 5, "method": "summary", "params": { "session": sid } }));
-    assert!(close(result(&sum)["player"]["FullDPS"].as_f64(), 289312.36818375153), "{sum}");
+    assert!(close(result(&sum)["player"]["FullDPS"].as_f64(), 80232.7530049519), "{sum}");
     assert_eq!(result(&sum)["revision"], 1);
     assert_eq!(result(&s.call(json!({ "id": 6, "method": "session_undo", "params": { "session": sid } })))["revision"], 0);
     assert_eq!(err_code(&s.call(json!({ "id": 7, "method": "session_undo", "params": { "session": sid } }))), "not_found");
@@ -923,7 +933,7 @@ fn phase5_rpc_sessions_mutations_and_conflicts() {
     let d = result(&diff);
     assert_eq!(d["edits"], json!([{ "kind": "set_fulldps", "groups": [4, 8] }]));
     assert_eq!(d["build_diff"], json!(["skills.fullDPS"]));
-    assert!(close(d["output_deltas"]["FullDPS"]["to"].as_f64(), 289312.36818375153), "{diff}");
+    assert!(close(d["output_deltas"]["FullDPS"]["to"].as_f64(), 80232.7530049519), "{diff}");
     let commit = s.call(json!({ "id": 10, "method": "session_commit", "params": { "session": sid } }));
     assert_eq!((result(&commit)["snapshot_id"].as_str(), result(&commit)["revision"].as_u64()), (Some("s2"), Some(1)));
     let groups = s.call(json!({ "id": 11, "method": "groups" }));
@@ -939,7 +949,7 @@ fn phase5_rpc_sessions_mutations_and_conflicts() {
     let ex_b_json: Value = serde_json::from_str(result(&ex_b)["build"].as_str().unwrap()).unwrap();
     assert_eq!(ex_b_json["ascendancy"], "Witch3");
     let bt = s.call(json!({ "id": 15, "method": "breakdown_tree", "params": { "stat": "Life" } }));
-    assert_eq!(result(&bt)["value"].as_f64(), Some(1747.0));
+    assert_eq!(result(&bt)["value"].as_f64(), Some(1837.0));
     assert_eq!(err_code(&s.call(json!({ "id": 16, "method": "allocate", "params": { "ids": [] } }))), "bad_args");
     assert_eq!(result(&s.call(json!({ "id": 99, "method": "shutdown" })))["bye"], true);
     assert_eq!(s.wait(), 0);

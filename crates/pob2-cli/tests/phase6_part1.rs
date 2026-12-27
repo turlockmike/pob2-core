@@ -19,8 +19,8 @@ const UNALLOC: u32 = 752;
 /// Allocated moonlaif node whose removal orphans six others.
 const ALLOC: u32 = 11672;
 const ALLOC_ORPHANS: [u32; 6] = [116, 3215, 6715, 41372, 48030, 62436];
-/// Allocated moonlaif node whose removal leaves the gear's Int requirement unmet.
-const INT_NODE: u32 = 1433;
+/// Allocated moonlaif node (+25 to Intelligence) whose removal leaves the gear's Int requirement unmet.
+const INT_NODE: u32 = 39567;
 /// An allocated leaf (no orphans).
 const LEAF: u32 = 17229;
 
@@ -87,9 +87,9 @@ fn whatif_rpc_scorecard_red_flags_and_snapshot_reuse() {
     let w = e.call("whatif", json!({ "remove": [INT_NODE], "fulldps": false, "stats": ["Life", "Mana"] })).unwrap();
     assert_eq!((w["build_id"].as_str(), w["snapshot_id"].as_str()), (Some("b1"), Some("s1")));
     assert_eq!(w["stats"], json!(["Life", "Mana"]));
-    assert_eq!((w["before"]["Mana"].as_f64(), w["after"]["Mana"].as_f64(), w["delta"]["Mana"].as_f64()), (Some(1002.0), Some(992.0), Some(-10.0)), "{w}");
+    assert_eq!((w["before"]["Mana"].as_f64(), w["after"]["Mana"].as_f64(), w["delta"]["Mana"].as_f64()), (Some(1002.0), Some(949.0), Some(-53.0)), "{w}");
     assert_eq!(w["delta"]["Life"].as_f64(), Some(0.0));
-    assert!((w["pct"]["Mana"].as_f64().unwrap() - (-9.0 / 912.0 * 100.0)).abs() < 1e-9, "{w}");
+    assert!((w["pct"]["Mana"].as_f64().unwrap() - (-53.0 / 1002.0 * 100.0)).abs() < 1e-9, "{w}");
     let dims: Vec<&str> = w["scorecard"]["dimensions"].as_array().unwrap().iter().map(|d| d["dimension"].as_str().unwrap()).collect();
     assert_eq!(dims, pob2_sdk::SCORECARD_DIMENSIONS.to_vec());
     assert_eq!(w["red_flags"], json!([{ "code": "attribute_unmet", "severity": "error", "message": "Int 152 is below the 157 required by equipped gear", "subject": "Int", "stat": "Int", "value": 152.0, "limit": 157.0 }]));
@@ -99,12 +99,12 @@ fn whatif_rpc_scorecard_red_flags_and_snapshot_reuse() {
     // The same base answers every later query: other stats, other edits, no scorecard, a
     // session revision 0 (shares the build's cache).
     let w2 = e.call("whatif", json!({ "edits": [{ "kind": "remove_nodes", "ids": [ALLOC] }], "fulldps": false, "stats": ["Life"], "scorecard": false })).unwrap();
-    assert_eq!(w2["delta"]["Life"].as_f64(), Some(-10.0), "{w2}");
+    assert_eq!(w2["delta"]["Life"].as_f64(), Some(-11.0), "{w2}");
     assert!(w2.get("scorecard").is_none() && w2["red_flags"] == json!([]), "{w2}");
     let open = e.call("session_open", json!({})).unwrap();
     let sid = open["session"].as_str().unwrap().to_owned();
     let w3 = e.call("whatif", json!({ "session": sid, "remove": [ALLOC], "fulldps": false, "stats": ["Life"] })).unwrap();
-    assert_eq!((w3["session"].as_str(), w3["revision"].as_u64(), w3["delta"]["Life"].as_f64()), (Some(sid.as_str()), Some(0), Some(-10.0)));
+    assert_eq!((w3["session"].as_str(), w3["revision"].as_u64(), w3["delta"]["Life"].as_f64()), (Some(sid.as_str()), Some(0), Some(-11.0)));
     assert_eq!(e.snapshot_builds(), 1, "base snapshot reused across repeated queries");
 
     // Default stats without Full DPS skip the Full DPS selectors; an explicit one errors.
@@ -176,7 +176,7 @@ fn whatif_and_cancel_honour_tokens() {
 fn whatif_cli_one_shot() {
     let (c, v) = pob2(&["whatif", "fixtures/moonlaif.char.json", "--remove", &INT_NODE.to_string(), "--stat", "Life,Mana", "--no-fulldps", "--scorecard"]);
     assert_eq!(c, 0, "{v}");
-    assert_eq!(v["delta"], json!({ "Life": 0.0, "Mana": -10.0 }));
+    assert_eq!(v["delta"], json!({ "Life": 0.0, "Mana": -53.0 }));
     assert_eq!(v["red_flags"][0]["code"], "attribute_unmet");
     assert_eq!(v["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5));
     assert!(v.get("build_id").is_none() && v.get("snapshot_id").is_none(), "one-shot output has no server identity");
@@ -219,8 +219,8 @@ fn hover_delta_path_orphans_and_swap() {
     assert!(s.get("node").is_none());
     assert_eq!(s["edits"].as_array().map(Vec::len), Some(2));
     assert_eq!(e.snapshot_builds(), 1, "every hover reuses one base snapshot");
-    // Errors: granted / class-start nodes, bad mode, nothing to hover.
-    let g = e.call("hover_delta", json!({ "node": 1546, "fulldps": false }));
+    // Errors: a node the amulet grants, bad mode, nothing to hover.
+    let g = e.call("hover_delta", json!({ "node": 14761, "fulldps": false }));
     assert_eq!(code(&g), "bad_args");
     assert_eq!(g.unwrap_err().data.unwrap()["diagnostic"]["code"], "tree.not_removable");
     assert_eq!(code(&e.call("hover_delta", json!({ "node": UNALLOC, "mode": 3 }))), "bad_args");
@@ -306,10 +306,20 @@ fn search_cli_one_shot() {
 // subscribe + snapshot_changed + cancel over a real loopback WebSocket
 // ---------------------------------------------------------------------------
 
+/// A server process that ends with the test, also when an assertion fails first.
+struct Server(Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// A `pob2 serve --http 127.0.0.1:0` child: `(child, addr, token)`.
-fn http_server() -> (Child, SocketAddr, String) {
+fn http_server() -> (Server, SocketAddr, String) {
     let pp = pack_path();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_pob2"))
+    let child = Command::new(env!("CARGO_BIN_EXE_pob2"))
         .current_dir(repo())
         .args(["serve", "--http", "127.0.0.1:0", "--pack", pp.as_str()])
         .env_remove("POB2_PACK")
@@ -318,8 +328,9 @@ fn http_server() -> (Child, SocketAddr, String) {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let mut child = Server(child);
     let mut line = String::new();
-    BufReader::new(child.stderr.take().unwrap()).read_line(&mut line).unwrap();
+    BufReader::new(child.0.stderr.take().unwrap()).read_line(&mut line).unwrap();
     let r: Value = serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {line}"));
     assert_eq!(r["transport"], "loopback-http", "{r}");
     (child, r["endpoint"].as_str().unwrap().parse().unwrap(), r["token"].as_str().unwrap().to_owned())
@@ -398,9 +409,9 @@ fn subscribe_snapshot_changed_and_cancel_over_websocket() {
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(result(&b.call(&json!({ "id": 70, "method": "set_main", "params": { "group": 4 } })).unwrap())["snapshot_id"], "s5");
     assert_eq!(result(&b.call(&json!({ "id": 99, "method": "shutdown" })).unwrap())["bye"], true);
-    let _ = child.stdin.take().map(|mut s| s.flush());
+    let _ = child.0.stdin.take().map(|mut s| s.flush());
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    while child.try_wait().unwrap().is_none() {
+    while child.0.try_wait().unwrap().is_none() {
         assert!(std::time::Instant::now() < deadline, "server did not exit");
         std::thread::sleep(Duration::from_millis(10));
     }

@@ -2,7 +2,7 @@
 //! (CLI + RPC: depth, per-point, allocated, shard), `power-report` (pathValue / path /
 //! path_steps), `heatmap` (HeatmapScale), `upgrade` (anoint / support / item with Scorecard and
 //! red flags), streamed `progress` over a real loopback WebSocket, every Phase 6 method on a live
-//! `pob2 serve --http 127.0.0.1:0` validated against `pob2_sdk::phase6`, and `--selftest` 13/13.
+//! `pob2 serve --http 127.0.0.1:0` validated against `pob2_sdk::phase6`, and `--selftest` 14/14.
 
 use pob2_cli::{client, Engine, EngineOptions};
 use pob2_data::Pack;
@@ -15,10 +15,10 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Helmet swap candidate: a rare circlet with +80 Life (Life 1747 → 1832 on moonlaif).
+/// Helmet swap candidate: a rare circlet with +80 Life (Life 1837 → 1925 on moonlaif).
 const HELMET: &str = "Rarity: Rare\nDoom Crown\nTwig Circlet\n--------\n+80 to maximum Life";
-/// Allocated moonlaif node whose removal leaves the gear's Int requirement unmet.
-const INT_NODE: u32 = 1433;
+/// Allocated moonlaif node (+25 to Intelligence) whose removal leaves the gear's Int requirement unmet.
+const INT_NODE: u32 = 39567;
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
@@ -78,7 +78,7 @@ fn nodepower_rpc_depth_per_point_allocated_and_shard() {
     assert!(!d1.rows.is_empty() && d1.rows.iter().all(|r| !r.alloc && r.dist == 1), "depth 1 = unallocated neighbours");
     let d2: SweepResult = serde_json::from_value(e.call("nodepower", json!({ "stat": "Life", "max_depth": 2, "fulldps": false, "limit": 500 })).unwrap()).unwrap();
     assert!(d2.candidates > d1.candidates && d2.rows.iter().any(|r| r.dist == 2), "depth 2 reaches further");
-    // Per-point + allocated: Enhanced Barrier (allocated, Life +92) tops the table.
+    // Per-point + allocated: Enhanced Barrier (allocated, Life +97) tops the table.
     let v = e.call("nodepower", json!({ "stat": "Life", "max_depth": 1, "per_point": true, "allocated": true, "fulldps": false, "limit": 3 })).unwrap();
     let rows = v["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 3);
@@ -208,10 +208,20 @@ fn upgrade_cli_item_swap() {
 // live `pob2 serve --http`: capabilities, every Phase 6 method, streamed progress
 // ---------------------------------------------------------------------------
 
+/// A server process that ends with the test, also when an assertion fails first.
+struct Server(Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// A `pob2 serve --http 127.0.0.1:0` child: `(child, addr, token)`.
-fn http_server() -> (Child, SocketAddr, String) {
+fn http_server() -> (Server, SocketAddr, String) {
     let pp = pack_path();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_pob2"))
+    let child = Command::new(env!("CARGO_BIN_EXE_pob2"))
         .current_dir(repo())
         .args(["serve", "--http", "127.0.0.1:0", "--pack", pp.as_str()])
         .env_remove("POB2_PACK")
@@ -220,8 +230,9 @@ fn http_server() -> (Child, SocketAddr, String) {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let mut child = Server(child);
     let mut line = String::new();
-    BufReader::new(child.stderr.take().unwrap()).read_line(&mut line).unwrap();
+    BufReader::new(child.0.stderr.take().unwrap()).read_line(&mut line).unwrap();
     let r: Value = serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {line}"));
     assert_eq!(r["transport"], "loopback-http", "{r}");
     (child, r["endpoint"].as_str().unwrap().parse().unwrap(), r["token"].as_str().unwrap().to_owned())
@@ -236,10 +247,10 @@ fn recv(w: &mut client::WsClient) -> Value {
 }
 
 /// Shut the server down over WebSocket and wait for exit.
-fn shutdown(w: &mut client::WsClient, child: &mut Child) {
+fn shutdown(w: &mut client::WsClient, child: &mut Server) {
     assert_eq!(result(&w.call(&json!({ "id": 999, "method": "shutdown" })).unwrap())["bye"], true);
     let deadline = Instant::now() + Duration::from_secs(30);
-    while child.try_wait().unwrap().is_none() {
+    while child.0.try_wait().unwrap().is_none() {
         assert!(Instant::now() < deadline, "server did not exit");
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -265,7 +276,7 @@ fn live_http_capabilities_and_every_phase6_method() {
     assert_eq!(result(&w.call(&json!({ "id": 2, "method": "load", "params": { "json": moonlaif() } })).unwrap())["build_id"], "b1");
 
     let d: DeltaResult = typed(&w.call(&json!({ "id": 3, "method": "whatif", "params": { "remove": [INT_NODE], "fulldps": false, "stats": ["Life", "Mana"] } })).unwrap());
-    assert_eq!((d.delta["Mana"], d.scorecard.unwrap().dimensions.len(), d.red_flags.unwrap()[0].code.as_str()), (Some(-9.0), 5, "attribute_unmet"));
+    assert_eq!((d.delta["Mana"], d.scorecard.unwrap().dimensions.len(), d.red_flags.unwrap()[0].code.as_str()), (Some(-53.0), 5, "attribute_unmet"));
     let h: HoverDeltaResult = typed(&w.call(&json!({ "id": 4, "method": "hover_delta", "params": { "node": 752, "fulldps": false, "stats": ["Life"] } })).unwrap());
     assert_eq!((h.action.as_deref(), h.path), (Some("add"), vec![752, 9065]));
     let n: SweepResult = typed(&w.call(&json!({ "id": 5, "method": "nodepower", "params": { "stat": "Life", "max_depth": 1, "fulldps": false, "limit": 3 } })).unwrap());
@@ -319,12 +330,12 @@ fn streamed_progress_over_websocket() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn selftest_reports_13_of_13() {
+fn selftest_passes_every_check() {
     let pp = pack_path();
     let out = Command::new(env!("CARGO_BIN_EXE_pob2")).current_dir(repo()).args(["--selftest", "--pack", pp.as_str()]).env_remove("POB2_PACK").output().unwrap();
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(out.status.code(), Some(0), "{v:#}");
-    assert_eq!((v["passed"].as_u64(), v["failed"].as_u64(), v["checks"].as_array().map(Vec::len)), (Some(13), Some(0), Some(13)), "{v:#}");
+    assert_eq!((v["passed"].as_u64(), v["failed"].as_u64(), v["checks"].as_array().map(Vec::len)), (Some(14), Some(0), Some(14)), "{v:#}");
     let p6 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 6:")).expect("phase 6 check");
     let d = &p6["detail"];
     assert_eq!((p6["ok"].as_bool(), d["scorecard_dimensions"].as_u64(), d["red_flag"].as_str(), d["search_top"].as_str()), (Some(true), Some(5), Some("attribute_unmet"), Some("Fire Attunement")), "{p6}");

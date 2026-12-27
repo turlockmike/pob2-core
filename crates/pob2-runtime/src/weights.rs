@@ -2475,9 +2475,9 @@ impl UniqueProbe<'_> {
     }
 
     /// Evaluate variant-choice lines (Unique Jewels like Heart of the Well, Against the Darkness,
-    /// Megalomaniac, Pale Sovereign's Demand). Cap to 40 variants for snappy response.
+    /// Megalomaniac, Pale Sovereign's Demand).
     fn push_variant_rows(&self, rows: &mut Vec<(f64, Value)>, token: &CancelToken) -> Result<(), ErrorObject> {
-        for (idx, clean) in self.lines.variants.iter().take(40) {
+        for (idx, clean) in &self.lines.variants {
             token.check("weights")?;
             let (line_max, _, _) = resolve_range_at(clean, 1.0);
             let Some(at_max) = self.eval(*idx, &line_max) else {
@@ -3688,7 +3688,24 @@ Implicits: 0
 <PathOfBuilding2>
   <Build level="80" className="Witch" ascendClassName="Lich" mainSocketGroup="1"/>
   <Tree activeSpec="1"><Spec treeVersion="1_0" nodes=""/></Tree>
-  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Doom Turn
+Ring
+Implicits: 0
+{tags:minion}Minions have 5% increased maximum Life</Item>
+    <Item id="2">Rarity: RARE
+Doom Coil
+Ring
+Implicits: 0
+{tags:minion}Minions have 5% increased maximum Life</Item>
+    <Item id="3">Rarity: RARE
+Doom Locket
+Solar Amulet
+Implicits: 0
+{tags:minion}Minions have 5% increased maximum Life</Item>
+    <ItemSet id="1"><Slot name="Ring 1" itemId="1"/><Slot name="Ring 2" itemId="2"/><Slot name="Amulet" itemId="3"/></ItemSet>
+  </Items>
   <Skills activeSkillSet="1"><SkillSet id="1">
     <Skill enabled="true" includeInFullDPS="true"><Gem nameSpec="Skeletal Arsonist" level="18" enabled="true"/></Skill>
   </SkillSet></Skills>
@@ -3696,7 +3713,8 @@ Implicits: 0
         eng.load(mini_xml, None).unwrap();
         let tok = CancelToken::new();
 
-        // 1. Unique Jewel: Pale Sovereign's Demand (Greater Leadership Affinity yields +20% MORE Gigantic DPS).
+        // 1. Unique Jewel with one line per Affinity. The third bonus of Greater Leadership
+        // (minion damage) needs three items with a minion modifier, which the build wears.
         let psd = eng
             .weights(
                 &WeightsParams {
@@ -3710,7 +3728,13 @@ Implicits: 0
         assert_eq!(psd["is_jewel"], true);
         let vars = psd["variable_lines"].as_array().unwrap();
         assert!(!vars.is_empty());
-        assert!(vars.iter().any(|v| v["line"].as_str().unwrap_or("").contains("Greater Leadership") && v["dps_spread_pct"].as_f64().unwrap_or(0.0) > 15.0));
+        let spread = |line: &str| {
+            let row = vars.iter().find(|v| v["line"] == line).unwrap_or_else(|| panic!("no {line} in {vars:?}"));
+            row["dps_spread_pct"].as_f64().unwrap()
+        };
+        assert_eq!(vars[0]["line"], "Grants Greater Leadership Affinity", "{:?}", vars[0]);
+        assert!(spread("Grants Greater Leadership Affinity") > spread("Grants Lesser Leadership Affinity"));
+        assert_eq!(spread("Grants Greater Molten Affinity"), 0.0, "no fire items");
         assert!(psd["trade_url"].as_str().unwrap().contains("Pale%20Sovereign"));
 
         // 2. Pack Unique Jewel: Heart of the Well.

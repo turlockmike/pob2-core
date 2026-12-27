@@ -312,7 +312,7 @@ Wooden Club", Some("skill.innate_unbound")),
         let a: ComboResult = serde_json::from_value(eng.call("combo", q.clone()).unwrap()).unwrap();
         let exp = a.report.states.iter().find(|s| s.id == "exposure").expect("exposure");
         assert_eq!(exp.group, 5);
-        assert!(exp.enabled_dps_static > 50_000.0);
+        assert!((exp.enabled_dps_static - 780.6435).abs() < 1e-6, "{}", exp.enabled_dps_static);
         // wasm32 has no wall clock: the memo timings are 0 there; natively strip them to compare.
         let strip = |mut r: ComboResult| {
             r.report.memo.cold_ms = 0.0;
@@ -379,7 +379,7 @@ Wooden Club", Some("skill.innate_unbound")),
         assert_eq!(cg["context_hash"], summary["config"]["context_hash"]);
 
         let layout = eng.call("tree_layout", json!({ "tree_version": "1_0" })).unwrap();
-        assert_eq!(layout["nodes"].as_array().map(Vec::len), Some(4914));
+        assert_eq!(layout["nodes"].as_array().map(Vec::len), Some(5459));
         let tstate = eng.call("tree_state", json!({})).unwrap();
         let reachable_id = tstate["nodes"]
             .as_array()

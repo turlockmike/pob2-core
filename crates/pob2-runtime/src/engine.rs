@@ -1498,7 +1498,7 @@ mod tests {
         assert_eq!(e.call("tree_state", json!({})).unwrap_err().code, ErrorCode::NoBuild);
         assert_eq!(e.call("tree_state", json!({ "mode": 3 })).unwrap_err().code, ErrorCode::BadArgs);
         let layout = e.call("tree_layout", json!({ "tree_version": "1_0" })).unwrap();
-        assert_eq!(layout["nodes"].as_array().map(Vec::len), Some(4914));
+        assert_eq!(layout["nodes"].as_array().map(Vec::len), Some(5459));
         assert_eq!(e.call("tree_layout", json!({ "tree_version": "9_9" })).unwrap_err().code, ErrorCode::NotFound);
         assert_eq!(e.call("frobnicate", json!({})).unwrap_err().code, ErrorCode::NoMethod);
         let info = e.call("load", json!({ "xml": MICRO_XML, "name": "micro" })).unwrap();
@@ -1528,11 +1528,11 @@ mod tests {
         e.load(&text, None).unwrap();
         // evaluate: per-query main / preset, the build keeps its saved main group (4) and snapshot.
         let ev = e.call("evaluate", json!({ "main": 5, "preset": "uber" })).unwrap();
-        assert_eq!(ev["player"]["CombinedDPS"].as_f64(), Some(172.68095000000002));
+        assert_eq!(ev["player"]["CombinedDPS"].as_f64(), Some(162.36835664335663));
         assert_eq!((ev["build"]["mainSocketGroup"].as_u64(), ev["snapshot_id"].as_str()), (Some(5), Some("s1")));
         assert_eq!(e.call("info", json!({})).unwrap()["mainSocketGroup"], 4);
         let ov = e.call("evaluate", json!({ "main": "Frost Bomb", "overrides": { "enemyIsBoss": "None" } })).unwrap();
-        assert_eq!(ov["player"]["CombinedDPS"].as_f64(), Some(986.6171250000001));
+        assert_eq!(ov["player"]["CombinedDPS"].as_f64(), Some(905.3828671328672));
         assert_eq!(ov["config"]["overrides"]["enemyIsBoss"], "None");
         assert_eq!(e.call("evaluate", json!({ "preset": "nope" })).unwrap_err().code, ErrorCode::BadArgs);
         // set_main: a mutation publishing a new snapshot.
@@ -1540,7 +1540,7 @@ mod tests {
         assert_eq!((sm["mainSocketGroup"].as_u64(), sm["snapshot_id"].as_str(), sm["mainSkill"].as_str()), (Some(5), Some("s2"), Some("Frost Bomb")));
         assert_eq!(e.call("info", json!({})).unwrap()["mainSocketGroup"], 5);
         let s = e.call("summary", json!({})).unwrap();
-        assert_eq!((s["player"]["TotalDPS"].as_f64(), s["player"]["CombinedDPS"].as_f64()), (Some(575.6031666666668), Some(575.6031666666668)));
+        assert_eq!((s["player"]["TotalDPS"].as_f64(), s["player"]["CombinedDPS"].as_f64()), (Some(541.2278554778554), Some(541.2278554778554)));
         assert_eq!(s["snapshot_id"], "s2");
         assert_eq!(e.call("set_main", json!({ "group": 11 })).unwrap_err().code, ErrorCode::NotFound);
         assert_eq!(e.call("set_main", json!({ "group": 5, "build": "b9" })).unwrap_err().code, ErrorCode::NotFound);

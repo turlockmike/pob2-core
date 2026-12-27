@@ -143,25 +143,25 @@ Implicits: 0
         let errors = info.diagnostics.iter().filter(|d| d.is_error()).count();
         let d = json!({ "fixture": p.display().to_string(), "class": info.class, "ascendancy": info.ascendancy, "level": info.level,
             "socket_groups": groups, "allocatedNodes": info.allocated_nodes, "import_errors": errors, "load_ms": load_ms });
-        let ok = info.class == "Witch" && info.ascendancy == "Lich" && info.level == 97 && groups == 10 && info.allocated_nodes == 128 && errors == 0;
+        let ok = info.class == "Witch" && info.ascendancy == "Lich" && info.level == 97 && groups == 10 && info.allocated_nodes == 148 && errors == 1;
         if ok {
             Ok(d)
         } else {
             Err(d)
         }
     };
-    out.push(check("moonlaif: Witch/Lich 97, 10 socket groups, 128 allocated nodes", moon()));
-    out.push(check("phase 1: rules load, moonlaif end-to-end Life 1747 / ES 10404 / Spirit 451", phase1(pack)));
-    out.push(check("phase 2: moonlaif Frost Bomb (group 5) CombinedDPS 575.6031666666668 saved / 172.68095000000002 uber", phase2(pack)));
-    out.push(check("phase 3: moonlaif Spirit 451 / reserved 219 / unreserved 232, per-group reservation, not over-reserved", phase3(pack)));
+    out.push(check("moonlaif: Witch/Lich 97, 10 socket groups, 148 allocated nodes, one support gem 1.0 removed", moon()));
+    out.push(check("phase 1: rules load, moonlaif end-to-end Life 1837 / ES 9712 / Spirit 462", phase1(pack)));
+    out.push(check("phase 2: moonlaif Frost Bomb (group 5) CombinedDPS 541.2278554778554 saved / 162.36835664335663 uber", phase2(pack)));
+    out.push(check("phase 3: moonlaif Spirit 462 / reserved 207 / unreserved 255, per-group reservation, not over-reserved", phase3(pack)));
     out.push(check("phase 4: moonlaif PlagueBringer (group 4) / BogCorpse (group 8) minion Life, CombinedDPS and Infernal Legion IgniteDPS", phase4(pack)));
-    out.push(check("phase 5: moonlaif Full DPS {4, 8} 289312.36818375153, TotalEHP 30655.75203249933, PhysicalMaximumHitTaken 13987, Life breakdown 1747, XML export round trip", phase5(pack)));
+    out.push(check("phase 5: moonlaif Full DPS {4, 8} 80232.7530049519, TotalEHP 29212.54634060557, PhysicalMaximumHitTaken 13263, Life breakdown 1837, XML export round trip", phase5(pack)));
     out.push(check("phase 6: moonlaif whatif (5-dimension Scorecard + attribute_unmet red flag), search, bounded nodepower", phase6_whatif_search_sweep(pack, path)));
     out
 }
 
 /// Phase 6 end-to-end on a throwaway engine (the pack re-opened from `path`) with moonlaif:
-/// `whatif` removing node 1433 drops Mana 912 → 903 with the 5-dimension Scorecard and the
+/// `whatif` removing node 39567 (+25 Intelligence) drops Mana 1002 → 949 with the 5-dimension Scorecard and the
 /// `attribute_unmet` red flag, `search` finds "Fire Attunement", and a 2-node `nodepower` sweep
 /// returns ranked rows. Bounded (`ids`, no Full DPS) so it stays fast.
 fn phase6_whatif_search_sweep(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
@@ -181,7 +181,7 @@ fn phase6_whatif_search_sweep(pack: &Pack, path: Option<&str>) -> Result<Value, 
     let err = |e: pob2_sdk::ErrorObject| json!({ "error": e.message.to_string() });
     e.load(&text, None).map_err(err)?;
     let t0 = Instant::now();
-    let w = e.call("whatif", json!({ "remove": [1433], "fulldps": false, "stats": ["Life", "Mana"] })).map_err(err)?;
+    let w = e.call("whatif", json!({ "remove": [39567], "fulldps": false, "stats": ["Life", "Mana"] })).map_err(err)?;
     let dims = w["scorecard"]["dimensions"].as_array().map_or(0, Vec::len);
     let flag = w["red_flags"][0]["code"].clone();
     let s = e.call("search", json!({ "query": "fire", "in": "gems", "limit": 1 })).map_err(err)?;
@@ -190,7 +190,7 @@ fn phase6_whatif_search_sweep(pack: &Pack, path: Option<&str>) -> Result<Value, 
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let d = json!({ "whatif_mana_delta": w["delta"]["Mana"], "scorecard_dimensions": dims, "red_flag": flag, "search_top": s["results"][0]["name"],
         "nodepower_rows": rows, "nodepower_evals": np["evals"], "ms": ms });
-    if w["delta"]["Mana"].as_f64() == Some(-9.0) && dims == 5 && flag == "attribute_unmet" && s["results"][0]["name"] == "Fire Attunement" && rows >= 1 {
+    if w["delta"]["Mana"].as_f64() == Some(-53.0) && dims == 5 && flag == "attribute_unmet" && s["results"][0]["name"] == "Fire Attunement" && rows >= 1 {
         Ok(d)
     } else {
         Err(d)
@@ -199,11 +199,11 @@ fn phase6_whatif_search_sweep(pack: &Pack, path: Option<&str>) -> Result<Value, 
 
 /// moonlaif Phase 5 anchors recorded by the PoB2 oracle (saved config): Full DPS of groups
 /// {4, 8}, `TotalEHP` and `PhysicalMaximumHitTaken`.
-pub const MOONLAIF_PHASE5: (f64, f64, f64) = (289312.36818375153, 30655.75203249933, 13987.0);
+pub const MOONLAIF_PHASE5: (f64, f64, f64) = (80232.7530049519, 29212.54634060557, 13263.0);
 
 /// Phase 5 end-to-end: moonlaif's Full DPS over groups {4, 8} (rel 1e-9), `TotalEHP` (rel
 /// 1e-9) and `PhysicalMaximumHitTaken` (exact) match the oracle, the `Life` breakdown explains
-/// 1747, and the XML export re-imports to the same allocation, groups and Life.
+/// 1837, and the XML export re-imports to the same allocation, groups and Life.
 fn phase5(pack: &Pack) -> Result<Value, Value> {
     let c = crate::calc::CalcData::shared(pack).map_err(|e| json!({ "error": e }))?;
     let Some(p) = find_moonlaif() else {
@@ -226,11 +226,11 @@ fn phase5(pack: &Pack) -> Result<Value, Value> {
     let xml = pob2_model::export_xml(&doc);
     let back = pob2_model::import(&xml, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
     let back_life = c.evaluate(pack, &back, &Default::default()).map_err(|e| json!({ "error": e }))?.output("Life").unwrap_or(f64::NAN);
-    let round_trip = back.passives.nodes.keys().eq(doc.passives.nodes.keys()) && back.groups().len() == doc.groups().len() && back_life == 1747.0;
+    let round_trip = back.passives.nodes.keys().eq(doc.passives.nodes.keys()) && back.groups().len() == doc.groups().len() && back_life == 1837.0;
     let d = json!({ "FullDPS_4_8": full, "TotalEHP": ehp, "PhysicalMaximumHitTaken": phys, "Life_breakdown": life, "Life_reconstructed": rebuilt,
         "xml_bytes": xml.len(), "xml_round_trip": round_trip, "full_dps_ms": full_ms,
-        "expected": { "FullDPS_4_8": want_full, "TotalEHP": want_ehp, "PhysicalMaximumHitTaken": want_phys, "Life": 1747.0 } });
-    if close(full, want_full) && close(ehp, want_ehp) && phys == want_phys && life == 1747.0 && round_trip {
+        "expected": { "FullDPS_4_8": want_full, "TotalEHP": want_ehp, "PhysicalMaximumHitTaken": want_phys, "Life": 1837.0 } });
+    if close(full, want_full) && close(ehp, want_ehp) && phys == want_phys && life == 1837.0 && round_trip {
         Ok(d)
     } else {
         Err(d)
@@ -240,8 +240,8 @@ fn phase5(pack: &Pack) -> Result<Value, Value> {
 /// moonlaif's main-skill minions recorded by the PoB2 oracle (saved config): `(group, minion
 /// type, Life, CombinedDPS, Infernal Legion IgniteDPS)`; Life exact, DPS at rel 1e-9.
 pub const MOONLAIF_MINIONS: [(u32, &str, f64, f64, f64); 2] = [
-    (4, "Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer", 81173.0, 58965.52393253295, 207688.32),
-    (8, "Metadata/Monsters/BogBodies/BogCorpseOneHandAxe", 38144.0, 22826.430764461387, 152753.664),
+    (4, "Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer", 78256.0, 55954.62781288975, 2834.9685),
+    (8, "Metadata/Monsters/BogBodies/BogCorpseOneHandAxe", 36718.0, 22212.135243932073, 1330.182),
 ];
 
 /// rel 1e-9 (abs 1e-9 near zero), the CAP-12 float tolerance.
@@ -285,10 +285,10 @@ fn phase4(pack: &Pack) -> Result<Value, Value> {
 
 /// moonlaif's Spirit reservation recorded by the PoB2 oracle (saved config): `(group, reserved
 /// Spirit)` of every reserving socket group, in skill-list order.
-pub const MOONLAIF_SPIRIT_GROUPS: [(usize, f64); 6] = [(3, 12.0), (4, 54.0), (7, 26.0), (8, 35.0), (9, 74.0), (10, 18.0)];
+pub const MOONLAIF_SPIRIT_GROUPS: [(usize, f64); 6] = [(3, 12.0), (4, 54.0), (7, 26.0), (8, 23.0), (9, 74.0), (10, 18.0)];
 
 /// Phase 3 end-to-end: moonlaif (saved config, Frost Bomb main group 5) reserves the oracle's
-/// Spirit — 219 of 451, 232 unreserved — split over its minion, spectre and Blasphemy groups
+/// Spirit — 207 of 462, 255 unreserved — split over its minion, spectre and Blasphemy groups
 /// exactly as [`MOONLAIF_SPIRIT_GROUPS`], with no `skill.over_reserved` diagnostic.
 fn phase3(pack: &Pack) -> Result<Value, Value> {
     let c = crate::calc::CalcData::shared(pack).map_err(|e| json!({ "error": e }))?;
@@ -309,7 +309,7 @@ fn phase3(pack: &Pack) -> Result<Value, Value> {
     let d = json!({ "Spirit": pools.0, "SpiritReserved": pools.1, "SpiritUnreserved": pools.2, "groups": by_group,
         "expected_groups": MOONLAIF_SPIRIT_GROUPS.iter().map(|(g, v)| (g.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
         "over_reserved_diagnostics": over_reserved, "eval_ms": eval_ms });
-    if pools == (451.0, 219.0, 232.0) && groups == MOONLAIF_SPIRIT_GROUPS && over_reserved == 0 {
+    if pools == (462.0, 207.0, 255.0) && groups == MOONLAIF_SPIRIT_GROUPS && over_reserved == 0 {
         Ok(d)
     } else {
         Err(d)
@@ -318,7 +318,7 @@ fn phase3(pack: &Pack) -> Result<Value, Value> {
 
 /// Frost Bomb CombinedDPS of moonlaif group 5 recorded by the PoB2 oracle (saved config, `uber`
 /// preset): the bit-exact determinism probe of the Phase 2 offence pipeline.
-pub const FROST_BOMB_DPS: [(&str, f64); 2] = [("saved", 575.6031666666668), ("uber", 172.68095000000002)];
+pub const FROST_BOMB_DPS: [(&str, f64); 2] = [("saved", 541.2278554778554), ("uber", 162.36835664335663)];
 
 /// Phase 2 end-to-end: the skill catalog decodes and moonlaif's Frost Bomb (group 5) evaluates
 /// through skills, offence and ailments to the oracle's CombinedDPS, bit for bit, under the saved
@@ -369,7 +369,7 @@ fn phase1(pack: &Pack) -> Result<Value, Value> {
     let o = |k: &str| e.output(k).unwrap_or(f64::NAN);
     let d = json!({ "rules_ms": rules_ms, "tree_ms": tree_ms, "eval_ms": eval_ms,
         "Life": o("Life"), "EnergyShield": o("EnergyShield"), "Spirit": o("Spirit"), "Mana": o("Mana"), "Str": o("Str"), "Dex": o("Dex"), "Int": o("Int") });
-    if (o("Life"), o("EnergyShield"), o("Spirit"), o("Mana")) == (1747.0, 10404.0, 451.0, 912.0) {
+    if (o("Life"), o("EnergyShield"), o("Spirit"), o("Mana")) == (1837.0, 9712.0, 462.0, 1002.0) {
         Ok(d)
     } else {
         Err(d)

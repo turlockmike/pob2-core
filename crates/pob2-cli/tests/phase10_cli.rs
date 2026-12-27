@@ -47,7 +47,7 @@ fn combo_rpc_reports_frost_bomb_exposure_and_custom_apl() {
     assert_eq!(r.schema, pob2_sdk::SCHEMA);
     let exp = r.report.states.iter().find(|s| s.id == "exposure").expect("exposure");
     assert_eq!(exp.group, 5);
-    assert!(exp.enabled_dps_static > 50_000.0, "{}", exp.enabled_dps_static);
+    assert!((exp.enabled_dps_static - 780.6435).abs() < 1e-6, "{}", exp.enabled_dps_static);
     assert!(r.report.graph.edges.iter().any(|x| x.from == "state:exposure" && x.to == "g4:1"));
     assert!(!r.report.timeline.is_empty());
     // Custom DSL APL: never Pain Offering, lazy Frost Bomb → lower uptime, deterministic.
