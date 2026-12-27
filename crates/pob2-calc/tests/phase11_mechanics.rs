@@ -1305,3 +1305,52 @@ fn grenades_of_a_volley_overlap_only_as_a_reported_estimate() {
     assert!((hits(&volley) / hits(&one) - expected).abs() < 1e-9, "{} vs {expected}", hits(&volley) / hits(&one));
     assert!(estimate(&volley).unwrap().contains("estimate"));
 }
+
+/// "# of Broken Armour": the entered amount comes off the enemy's Armour; without one the Armour is
+/// fully broken, to its negative with "You can Break Enemy Armour to below 0".
+#[test]
+fn broken_armour_amount_lowers_the_enemys_armour() {
+    let num = |v: f64| pob2_model::ConfigValue::Number(v);
+    let hit = |armour: f64, broken: Option<f64>, custom: &str| {
+        let mut o = ConfigOverrides::default().set("enemyArmour", num(armour));
+        if let Some(n) = broken {
+            o = o.set("conditionEnemyArmourBroken", yes());
+            if n > 0.0 {
+                o = o.set("multiplierArmourBreak", num(n));
+            }
+        }
+        out(&warrior_cfg(skill(BONESHATTER, &[], ""), custom, o), "AverageDamage")
+    };
+    let below = "You can Break Enemy Armour to below 0";
+    assert!(hit(2000.0, None, "") < hit(1500.0, None, ""), "Armour mitigates");
+    assert_eq!(hit(2000.0, Some(500.0), ""), hit(1500.0, None, ""));
+    let none = hit(0.0, None, "");
+    assert_eq!(hit(2000.0, Some(9000.0), ""), none, "never below 0 by default");
+    assert!(hit(2000.0, Some(0.0), "") > none, "fully broken: Armour 0 and more Physical Damage taken");
+    assert!(hit(2000.0, Some(9000.0), below) > none);
+    assert_eq!(hit(2000.0, Some(9000.0), below), hit(2000.0, Some(4000.0), below), "the floor is the negated Armour");
+    assert!(hit(2000.0, Some(0.0), below) > hit(2000.0, Some(0.0), ""), "no amount entered: broken to the floor");
+}
+
+/// "Grants Skill: Raise Shield" states no level: the shield bash is used at the highest level the
+/// character's level allows (20 at level 90), not at level 1.
+#[test]
+fn default_attacks_of_items_grow_with_the_character() {
+    const TARGE: &str = "Rarity: NORMAL\nSplintered Tower Shield\nImplicits: 1\nGrants Skill: Raise Shield";
+    let saved = gem("Metadata/Items/Gem/SkillGemShieldBlock", "ShieldBlockPlayer", "Raise Shield", "").replace(r#"level="20""#, r#"level="1""#);
+    let group = group(&[saved]).replace("<Skill ", r#"<Skill slot="Weapon 2" "#);
+    let e = eval("Warrior", &[group], &[(MACE, "Weapon 1"), (TARGE, "Weapon 2")], STR, ConfigOverrides::default());
+    let main = e.main_skill.expect("Raise Shield is the main skill");
+    assert_eq!((main.effect_id.as_str(), main.level), ("ShieldBlockPlayer", 20));
+}
+
+/// The client calls the gem "Spectre: {0} ", with a space at the end; the level line has none.
+#[test]
+fn summon_spectre_levels_reach_the_spectre_gem() {
+    const SPECTRE: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemSummonSpectre", "SummonSpectrePlayer", "Spectre: Nettle Ant");
+    let level = |custom: &str| {
+        let group = skill(SPECTRE, &[], r#"skillMinion="Metadata/Monsters/NettleAnt/NettleAnt__""#);
+        eval("Witch", &[group], &[], custom, ConfigOverrides::default()).main_skill.expect("the Spectre is the main skill").level
+    };
+    assert_eq!(level("+2 to Level of all Summon Spectre Skills"), level("") + 2);
+}

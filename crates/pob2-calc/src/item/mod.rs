@@ -183,6 +183,9 @@ pub struct Requirements {
 pub struct GrantedSkill {
     pub skill_id: String,
     pub level: f64,
+    /// The item line names a skill level. "Grants Skill: Raise Shield" does not, and such default
+    /// attacks grow with the character.
+    pub states_level: bool,
     pub source: String,
 }
 

@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use pob2_data::model::node_flags;
 use pob2_data::Diagnostic;
 use pob2_mods::{Mod, ModKind, ModParser, ModValue, ParseStatus};
 
@@ -150,6 +151,12 @@ impl NodeCatalog {
                         st.mods.push(connected_flag(c, &src));
                     }
                 }
+            }
+            // Smith's Masterwork counts the notables connected to it.
+            if n.ntype == NodeType::Notable && n.flags & node_flags::APPLY_TO_ARMOUR != 0 {
+                let mut m = Mod::num("Multiplier:AllocatedConnectedNotable", ModKind::Base, 1.0);
+                m.source_label = Some(src.clone());
+                st.mods.push(m);
             }
             base.push(st);
             options.push(

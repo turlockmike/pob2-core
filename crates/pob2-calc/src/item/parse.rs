@@ -194,7 +194,11 @@ pub fn parse_item(game: &GameData, parser: &ModParser, item: &Item, character_le
         if let ModValue::List(ListPayload::Custom(t)) = &m.value {
             let id = t.get("skillId").and_then(Lit::as_str).unwrap_or("Unknown");
             if t.get("name").and_then(Lit::as_str) != Some("Unknown") {
-                granted_skills.push(GrantedSkill { skill_id: id.to_string(), level: t.get("level").and_then(Lit::as_f64).unwrap_or(1.0), source: mod_source.clone() });
+                let states_level = !lines.iter().any(|l| {
+                    let text = l.result.line.to_ascii_lowercase();
+                    text.starts_with("grants skill: ") && !text.contains(|c: char| c.is_ascii_digit()) && l.mods().iter().any(|g| g.name == "ExtraSkill" && g.value == m.value)
+                });
+                granted_skills.push(GrantedSkill { skill_id: id.to_string(), level: t.get("level").and_then(Lit::as_f64).unwrap_or(1.0), states_level, source: mod_source.clone() });
             }
         }
     }

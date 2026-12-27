@@ -139,6 +139,22 @@ pub fn main_skill_facts(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> MainSkillFac
     }
 }
 
+/// Motes of Virtuous Barrier per attribute (Str, Dex, Int): 3 each, plus 2 per socketed skill gem
+/// that requires only that attribute and 1 per gem that requires it with another.
+fn virtuous_motes(set: &SkillSet<'_>) -> [f64; 3] {
+    let mut motes = [3.0; 3];
+    let mut seen = BTreeSet::new();
+    for s in set.skills.iter().filter(|s| !s.from_item && !s.effect.from_tree) {
+        let Some(gem) = s.gem.filter(|_| seen.insert((s.group, s.gem_index))) else { continue };
+        let needs = [gem.req_str, gem.req_dex, gem.req_int].map(|r| r > 0.0);
+        let value = if needs.iter().filter(|n| **n).count() == 1 { 2.0 } else { 1.0 };
+        for (mote, _) in motes.iter_mut().zip(needs).filter(|(_, n)| *n) {
+            *mote += value;
+        }
+    }
+    motes
+}
+
 /// `hasActiveSkillExposureSource` over the skill list, per element (Fire, Cold, Lightning).
 pub fn skill_exposure_sources(env: &Env<'_>, set: &SkillSet<'_>) -> [bool; 3] {
     let mut out = [false; 3];
@@ -153,6 +169,22 @@ pub fn skill_exposure_sources(env: &Env<'_>, set: &SkillSet<'_>) -> [bool; 3] {
         });
     }
     out
+}
+
+/// End of `calcs.initEnv`: how many support gems of each colour the enabled groups hold (the
+/// "Support Gems" requirement row is 5 per gem), which colour has the majority ("Blue: Chill" of
+/// Crystallised Immunity) and which are the most numerous, ties included (Gem Studded).
+pub(crate) fn set_support_gem_colours(player: &mut ModDB<'_>, requirements: &[GemRequirementRow]) {
+    let Some(row) = requirements.iter().find(|r| r.support_gems) else { return };
+    let counts = [("Red", row.str / 5.0), ("Green", row.dex / 5.0), ("Blue", row.int / 5.0)];
+    let most = counts.iter().map(|c| c.1).fold(0.0, f64::max);
+    let alone = counts.iter().filter(|c| c.1 == most).count() == 1;
+    for (colour, n) in counts {
+        player.set_multiplier(&format!("{colour}SupportGems"), n);
+        let leads = most > 0.0 && n == most;
+        player.set_condition(&format!("MostNumerous{colour}SocketedSupports"), leads);
+        player.set_condition(&format!("Majority{colour}SocketedSupports"), leads && alone);
+    }
 }
 
 /// The skill loop's distinct granted-effect counts over the skill list (`activeSkillList`,
@@ -172,6 +204,9 @@ pub fn skill_type_counts(cat: &SkillCatalog, set: &SkillSet<'_>) -> SkillTypeCou
         undead_minion_count,
         ammo_types: distinct(&["CrossbowAmmoSkill"]),
         grenade_types: distinct(&["Grenade"]),
+        heralds: set.skills.iter().filter(|s| s.has_type(cat, "Herald")).map(|s| s.display_name.as_str()).collect::<BTreeSet<_>>().len() as f64,
+        have_companion: set.skills.iter().any(|s| s.has_type(cat, "CreatesCompanion")),
+        motes: virtuous_motes(set),
     }
 }
 
@@ -246,7 +281,9 @@ pub fn non_damaging_ailments(game: &GameData, player: &ModDB<'_>, enemy: &mut Mo
         let can_stack = player.flag(&pq(player, enemy), &[&format!("{ailment}CanStack")]);
         if ailment == "Chill" {
             if !can_stack {
-                let mut m = Mod::num("ActionSpeed", ModKind::Inc, -current).tag(tag.clone());
+                // A Unique's lower Slowing Potency shrinks the slow, not the Chill's magnitude.
+                let potency = (1.0 + enemy.sum(ModKind::Inc, &eq, &["SlowEffectOnSelf"]) / 100.0) * enemy.more(&eq, &["SlowEffectOnSelf"]);
+                let mut m = Mod::num("ActionSpeed", ModKind::Inc, -current * potency).tag(tag.clone());
                 m.source_label = Some("Chill".into());
                 enemy.add_mod(m);
             }
@@ -272,6 +309,13 @@ pub fn non_damaging_ailments(game: &GameData, player: &ModDB<'_>, enemy: &mut Mo
         enemy.add_mod(already);
     }
     let eq = QueryConfig::new();
+    // `doActorMisc(env.enemy)`: anything that slows the enemy makes it Slowed.
+    if !enemy.flag(&eq, &["UnaffectedBySlows"]) && !enemy.flag(&eq, &["Condition:Slowed"]) {
+        let slowed = enemy.tabulate(Some(ModKind::Inc), &eq, &["ActionSpeed", "MovementSpeed", "TemporalChainsActionSpeed"]).iter().any(|r| r.value.as_f64().is_some_and(|v| v < 0.0));
+        if slowed {
+            enemy.add_mod(Mod::flag("Condition:Slowed"));
+        }
+    }
     for (k, cur) in [("Multiplier:ChillEffect", "CurrentChill"), ("Multiplier:ShockEffect", "CurrentShock")] {
         let have = enemy.sum(ModKind::Base, &eq, &[k]);
         if have < output.num(cur) {

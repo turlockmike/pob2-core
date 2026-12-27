@@ -1,7 +1,7 @@
 //! Accuracy, hit chance, attack/cast speed, crit chance/multiplier, and enemy stun duration.
 
 use pob2_mods::round::{floor_to, round, round0};
-use pob2_mods::{Mod, ModKind};
+use pob2_mods::{Mod, ModKind, Tag};
 
 use super::speed_dps::{channel_time, crossbow_reload_speed};
 use super::{OCfg, Off};
@@ -9,11 +9,15 @@ use super::{OCfg, Off};
 /// `calcs.hitChance(evasion, accuracy)`: `clamp(round(acc × 1.25 / (acc + eva × 0.3) × 100), 5, 100)`,
 /// 5 when accuracy < 0.
 pub fn hit_chance(evasion: f64, accuracy: f64) -> f64 {
+    f64::min(uncapped_hit_chance(evasion, accuracy), 100.0)
+}
+
+/// [`hit_chance`] without the 100% cap.
+fn uncapped_hit_chance(evasion: f64, accuracy: f64) -> f64 {
     if accuracy < 0.0 {
         return 5.0;
     }
-    let raw = (accuracy * 1.25) / (accuracy + evasion * 0.3) * 100.0;
-    round0(raw).clamp(5.0, 100.0).max(5.0)
+    f64::max(round0((accuracy * 1.25) / (accuracy + evasion * 0.3) * 100.0), 5.0)
 }
 
 /// Shortest time between hits of a patch that hits once when it detonates and is not replaced
@@ -78,6 +82,16 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
             let cannot = cannot_evade_q || off.sd_true("cannotBeEvaded") || (env.mode_effective && off.eflag(None, &["CannotEvade"]));
             let hc = if cannot { 100.0 } else { hit_chance(eva, acc_vs) * hit_mod };
             off.o[p].set("AccuracyHitChance", hc);
+            // "Chance to Hit with Attacks can exceed 100%": the excess is a multiplier of its hand.
+            if off.flag_q(cfg, &["Condition:HitChanceCanExceed100"]) {
+                let uncapped = f64::max(uncapped_hit_chance(eva, acc_vs) * hit_mod, hc);
+                off.o[p].set("AccuracyHitChanceUncapped", uncapped);
+                if uncapped > 100.0 {
+                    let hand = if pass.label == "Off Hand" { "OffHandAttack" } else { "MainHandAttack" };
+                    let excess = round(uncapped - 100.0, 2);
+                    off.skill.skill_mod_db.add_mod(Mod::num("Multiplier:ExcessHitChance", ModKind::Base, excess).tag(Tag::condition(hand)));
+                }
+            }
         }
         let mut block = f64::max(f64::min(enemy_block, 100.0) - reduce_enemy_block, 0.0);
         if (off.eflag(None, &["CannotBlockAttacks"]) && is_attack) || fake_hit {

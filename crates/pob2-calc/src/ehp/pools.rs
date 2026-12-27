@@ -492,6 +492,12 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
             shared_guard_absorb = f64::min(shared_guard_absorb + rb_guard, guard_cap);
             shared_guard_rate = f64::max(shared_guard_rate, 100.0);
             res.any_guard = true;
+            env.diagnostics.push(pob2_data::Diagnostic::info(
+                "calc.guard_on_block_estimate",
+                "CAP-08",
+                "Righteous Bastion",
+                format!("the Guard gained when Blocking is an estimate: an average of {rb_guard:.0} Guard is assumed from the block chance and duration"),
+            ));
         }
     }
     env.out("sharedGuardAbsorbRate", shared_guard_rate);

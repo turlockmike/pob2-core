@@ -18,6 +18,21 @@ pub(crate) enum Pass2Skills {
     Needed,
 }
 
+/// The enemy is Chilled by configuration or by a player modifier.
+fn enemy_may_be_chilled(env: &Env<'_>) -> bool {
+    env.enemy.flag(&env.qe(), &["Condition:Chilled"]) || env.sum(ModKind::Base, &["ChillOverride"]) > 0.0
+}
+
+/// The ailment step ahead of the EHP estimate, which reads how much a Chill slows the enemy's
+/// attacks. The later call skips ailments that are already applied.
+fn chill_enemy(cx: &SkillContext<'_>, doc: &BuildDoc, equipment: &EquipmentState, env: &mut Env<'_>, sopts: &SkillOptions) {
+    let mut set = resolve_skills_scoped(cx, doc, equipment, &env.player, sopts, SkillScope::MainAnd(&PASS2_LIST_STATS));
+    for s in set.skills.iter_mut() {
+        split_global_effects(s);
+    }
+    non_damaging_ailments(cx.game, &env.player, &mut env.enemy, &mut env.output, &set);
+}
+
 /// Pass 2: final env, skills over its player ModDB, offence of the main skill (and its minion's)
 /// from a pass-1 result. `tree_diagnostics` are the effective tree's.
 #[allow(clippy::too_many_arguments)]
@@ -31,20 +46,16 @@ pub(crate) fn run_pass2_with_pass1(game: &GameData, cat: &SkillCatalog, doc: &Bu
     let mut env = init_env(game, doc, tinput, &config, equipment, &popts);
     env.skill_effects = Some(effects);
     env.skill_reservations = reservations;
-    // End of `calcs.initEnv`: `modDB.multipliers.{Red,Green,Blue}SupportGems` = the socketed
-    // support gems of every enabled group by colour (the "Support Gems" requirement row is 5 per
-    // gem), visible to everything `perform` and offence read.
-    if let Some(row) = gem_requirements.iter().find(|r| r.support_gems) {
-        for (var, attr) in [("RedSupportGems", row.str), ("GreenSupportGems", row.dex), ("BlueSupportGems", row.int)] {
-            env.player.set_multiplier(var, attr / 5.0);
-        }
-    }
+    set_support_gem_colours(&mut env.player, &gem_requirements);
     env.skill_requirements = gem_requirements;
     env.minion_setups = minion_setups;
     env.main_minion = main_minion;
     perform(&mut env);
     // Stage 20: `calcs.buildDefenceEstimations(env, env.player)` unless `skipEHP`.
     if !opts.build.skip_ehp {
+        if enemy_may_be_chilled(&env) {
+            chill_enemy(&cx, doc, equipment, &mut env, &sopts);
+        }
         crate::ehp::build_defence_estimations(&mut env, &config);
     }
     let scope = if skills == Pass2Skills::Needed && probe.is_none() { SkillScope::MainAnd(&PASS2_LIST_STATS) } else { SkillScope::All };
@@ -577,6 +588,7 @@ pub(crate) fn run_pass2_sweep(
         }
     }
 
+    let mut ailments_applied = false;
     let mut env = match env_opt {
         Some(env) => env,
         None => {
@@ -611,11 +623,7 @@ pub(crate) fn run_pass2_sweep(
                 ),
                 None => init_env(game, doc, tinput, config, equipment, &popts),
             };
-            if let Some(row) = pass1.gem_requirements.iter().find(|r| r.support_gems) {
-                for (var, attr) in [("RedSupportGems", row.str), ("GreenSupportGems", row.dex), ("BlueSupportGems", row.int)] {
-                    env.player.set_multiplier(var, attr / 5.0);
-                }
-            }
+            set_support_gem_colours(&mut env.player, &pass1.gem_requirements);
             if can_fp_b {
                 let cache = ropts.p2_cache.expect("can_fp_b");
                 // Fast Path B: `alloc = true` removal (or plain-jewel removal) inert to
@@ -681,6 +689,13 @@ pub(crate) fn run_pass2_sweep(
                 install_fast_minion_ex(&mut env, setup, mb, ropts.fast_minion_skip_pools, ropts.fast_minion_skip_asm, pa);
             }
             if !opts.build.skip_ehp {
+                if enemy_may_be_chilled(&env) {
+                    match ropts.p2_cache.filter(|_| ropts.reuse_skills && ropts.reuse_ailments) {
+                        Some(cache) => cache.ailments.apply(&mut env.enemy, &mut env.output),
+                        None => chill_enemy(&cx, doc, equipment, &mut env, &sopts),
+                    }
+                    ailments_applied = true;
+                }
                 crate::ehp::build_defence_estimations(&mut env, config);
             }
             env
@@ -697,7 +712,9 @@ pub(crate) fn run_pass2_sweep(
     // Fast path: reuse cached Pass-2 `ActiveSkill`s and `non_damaging_ailments` delta when inert.
     if ropts.reuse_skills && ropts.reuse_ailments {
         if let Some(cache) = ropts.p2_cache {
-            cache.ailments.apply(&mut env.enemy, &mut env.output);
+            if !ailments_applied {
+                cache.ailments.apply(&mut env.enemy, &mut env.output);
+            }
             let off_out = if ropts.run_poff {
                 let inst = cache.main_skill.as_ref().and_then(|cs| {
                     if ropts.plan.skip_offence_display {
@@ -797,11 +814,7 @@ pub(crate) fn run_pass2_offdef_traced(
         let mut env = init_env(game, doc, tinput, config, equipment, &popts);
         env.skill_effects = Some(effects);
         env.skill_reservations = reservations;
-        if let Some(row) = gem_requirements.iter().find(|r| r.support_gems) {
-            for (var, attr) in [("RedSupportGems", row.str), ("GreenSupportGems", row.dex), ("BlueSupportGems", row.int)] {
-                env.player.set_multiplier(var, attr / 5.0);
-            }
-        }
+        set_support_gem_colours(&mut env.player, &gem_requirements);
         env.skill_requirements = gem_requirements;
         env.minion_setups = minion_setups;
         env.main_minion = main_minion;
@@ -1635,11 +1648,7 @@ pub(crate) fn build_sweep_p2_cache_for_level(
     };
     env.skill_effects = Some(effects);
     env.skill_reservations = reservations;
-    if let Some(row) = gem_requirements.iter().find(|r| r.support_gems) {
-        for (var, attr) in [("RedSupportGems", row.str), ("GreenSupportGems", row.dex), ("BlueSupportGems", row.int)] {
-            env.player.set_multiplier(var, attr / 5.0);
-        }
-    }
+    set_support_gem_colours(&mut env.player, &gem_requirements);
     env.skill_requirements = gem_requirements;
     env.minion_setups = minion_setups;
     env.main_minion = main_minion;

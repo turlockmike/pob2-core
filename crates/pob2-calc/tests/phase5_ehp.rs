@@ -297,7 +297,7 @@ fn phase5_adversarial_ehp_and_maximum_hit_match_the_oracle() {
         }
     }
     eprintln!("adversarial defence: {variants} variants, {} values compared, {} mismatches {failing:?}", d.compared, d.out.len());
-    assert_eq!(variants, 41, "every p5 build × variant");
+    assert_eq!(variants, 48, "every p5 build × variant");
     assert!(d.out.is_empty(), "{} mismatches:\n{}", d.out.len(), d.out.join("\n"));
 }
 

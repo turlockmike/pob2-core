@@ -155,7 +155,7 @@ pub(super) fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &Equipm
     let mut merged: BTreeSet<usize> = BTreeSet::new();
     for (slot, gs) in &eq.granted_skills {
         let Some(effect) = cat.effect(&gs.skill_id) else { continue };
-        let level = gs.level.max(1.0) as u32;
+        let level = granted_level(cat, effect, gs, doc.character.level);
         let first_is = |p: &GroupPlan<'_>| p.gems.first().is_some_and(|f| f.primary(cat).is_some_and(|e| e.id == gs.skill_id));
         let exact = out.iter().position(|p| !merged.contains(&p.index) && first_is(p) && p.slot.as_deref() == Some(slot.as_str()));
         let legacy = || out.iter().position(|p| !merged.contains(&p.index) && first_is(p) && p.source_item.is_none() && p.gems[0].level == level);
@@ -222,6 +222,18 @@ pub(super) fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &Equipm
         );
     }
     out
+}
+
+/// Level of an item-granted skill. A default attack ("Grants Skill: Raise Shield", no level) is
+/// used at the highest level whose requirement the character meets (upstream's
+/// `getGrantedSkillLevel`); any other skill has the level its line states, or 1.
+fn granted_level(cat: &SkillCatalog, effect: &GrantedEffect, gs: &crate::item::GrantedSkill, character_level: u32) -> u32 {
+    if !gs.states_level && cat.skill_types.has(&effect.skill_types, "Attack") {
+        let cap = cat.gem_for_effect(&effect.id).map_or(u32::MAX, |g| g.natural_max_level);
+        let usable = effect.levels.range(..=cap).rev().find(|(_, row)| row.level_requirement <= f64::from(character_level));
+        return usable.map_or(1, |(n, _)| *n);
+    }
+    gs.level.max(1.0) as u32
 }
 
 /// Active gem of an item-granted skill (`activeGemInstance` of CalcSetup's granted-skill update).

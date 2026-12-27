@@ -395,7 +395,11 @@ pub(super) fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f6
         if off.env.player.get_condition("CanArmourBreakBelowZero", &off.env.q()) {
             armour_min = -edb.sum(ModKind::Base, &QueryConfig::new().with_source("Config"), &["Armour"]);
         }
-        let mut armour = edb.override_val(&eq_nil, &["Armour"]).and_then(|v| v.as_f64()).unwrap_or_else(|| f64::max(edb.val(&eq_nil, "Armour"), armour_min));
+        let below_zero_max = armour_min < 0.0 && edb.flag(&eq_nil, &["Condition:ArmourBrokenBelowZeroMax"]);
+        let mut armour = edb
+            .override_val(&eq_nil, &["Armour"])
+            .and_then(|v| v.as_f64())
+            .unwrap_or_else(|| if below_zero_max { armour_min } else { f64::max(edb.val(&eq_nil, "Armour"), armour_min) });
         let chance_ignore = f64::min(sdb.sum(ModKind::Base, &sq, &["ChanceToIgnoreEnemyArmour"]) / 100.0, 1.0);
         let ignore = if sdb.flag(&sq, &["IgnoreEnemyArmour"]) { armour } else { edb.val(&eq_nil, "IgnoreArmour") };
         if armour > 0.0 {

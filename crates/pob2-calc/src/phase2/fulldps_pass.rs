@@ -209,11 +209,7 @@ pub(crate) fn build_fulldps_group_env<'a>(
         ),
         None => init_env(game, doc, tinput, config, equipment, &popts),
     };
-    if let Some(row) = pass1.gem_requirements.iter().find(|r| r.support_gems) {
-        for (var, attr) in [("RedSupportGems", row.str), ("GreenSupportGems", row.dex), ("BlueSupportGems", row.int)] {
-            env.player.set_multiplier(var, attr / 5.0);
-        }
-    }
+    set_support_gem_colours(&mut env.player, &pass1.gem_requirements);
     if can_fp_b {
         let cache = opts.p2_cache.expect("can_fp_b");
         if !opts.run_wither && !opts.run_exposure {
@@ -492,11 +488,7 @@ pub(crate) fn analyze_fulldps_group(
         let mut env = init_env(game, doc, tinput, config, equipment, &p1_popts);
         env.skill_effects = Some(effects);
         env.skill_reservations = reservations;
-        if let Some(row) = gem_requirements.iter().find(|r| r.support_gems) {
-            for (var, attr) in [("RedSupportGems", row.str), ("GreenSupportGems", row.dex), ("BlueSupportGems", row.int)] {
-                env.player.set_multiplier(var, attr / 5.0);
-            }
-        }
+        set_support_gem_colours(&mut env.player, &gem_requirements);
         env.skill_requirements = gem_requirements;
         env
     });
@@ -1277,11 +1269,7 @@ pub(crate) fn build_fulldps_p1_overlay_p2(
             let mut env = init_env_cached(init_cache, game, doc, tinput, config, equipment, &p1_popts, true, None, Some(&[]), None);
             env.skill_effects = Some(effects);
             env.skill_reservations = reservations;
-            if let Some(row) = gem_requirements.iter().find(|r| r.support_gems) {
-                for (var, attr) in [("RedSupportGems", row.str), ("GreenSupportGems", row.dex), ("BlueSupportGems", row.int)] {
-                    env.player.set_multiplier(var, attr / 5.0);
-                }
-            }
+            set_support_gem_colours(&mut env.player, &gem_requirements);
             env.skill_requirements = gem_requirements;
 
             let snap_init = EnvDelta::snap(&mut env);

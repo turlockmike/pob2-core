@@ -126,13 +126,16 @@ pub fn armour_break_mods(config: &ConfigContext) -> Vec<Mod> {
     let count = config.number("multiplierArmourBreak").unwrap_or(0.0);
     let eff = || Tag::condition("Effective");
     let below_zero = |neg: bool| Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "CanArmourBreakBelowZero").with("neg", neg);
-    let mut enemy = vec![Mod::flag("Condition:ArmourBrokenBelowZeroMax").tag(eff()).tag(below_zero(false))];
+    let mut enemy = Vec::new();
     if count < 1.0 {
+        // No amount entered: Armour is broken as far as it can be.
+        enemy.push(Mod::flag("Condition:ArmourBrokenBelowZeroMax").tag(eff()).tag(below_zero(false)));
         enemy.push(Mod::flag("Condition:ArmourFullyBroken").tag(eff()));
         enemy.push(Mod::num("Armour", ModKind::Override, 0.0).tag(Tag::condition("ArmourFullyBroken")).tag(below_zero(true)));
     }
     if count > 0.0 {
         enemy.push(Mod::flag("Condition:ArmourBroken").tag(eff()));
+        enemy.push(Mod::num("Armour", ModKind::Base, -count).tag(Tag::condition("ArmourBroken")));
     }
     enemy.into_iter().map(|m| label(super::supports::wrap_list("EnemyModifier", label(m, "ArmourBreak")), "ArmourBreak")).collect()
 }
