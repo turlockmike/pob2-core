@@ -470,6 +470,21 @@ fn apply_resolved_squire_mods(
             }
             continue;
         }
+        if let Some(mult) = m.tags.iter().find(|t| t.kind == Some(TagKind::Multiplier)) {
+            if !is_non_attack_scope && matches!(mult.str("var"), Some("Rage" | "RageEffect")) {
+                let div = mult.num("div").unwrap_or(1.0);
+                if div > 0.0 {
+                    if let Some(val) = m.number() {
+                        match (m.name.as_str(), &m.kind) {
+                            ("PhysicalMin", ModKind::Base) => out.phys_per_rage_min += val / div,
+                            ("PhysicalMax", ModKind::Base) => out.phys_per_rage_max += val / div,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         if m.name == "EatSoulOnOpenWeaknessHit" || m.name == "Condition:CanHaveSoulEater" {
             out.has_soul_eater = true;
             continue;
@@ -905,9 +920,10 @@ pub fn parse_squire_item(game: Option<&GameData>, parser: Option<&ModParser>, sl
 
             apply_resolved_squire_mods(&resolved, is_weapon, is_gloves, headers.runic_ward.is_some(), &mut out);
 
-            // Clean fallback for any Squire-specific unique line not parsed by `pob2-mods`.
+            // Clean fallback for any Squire-specific unique line not parsed by `pob2-mods`,
+            // or Rage-scaled Abyssus lines if parsed to an unrecognized tag form.
             for line in &parsed.lines {
-                if !line.applied {
+                if !line.applied || (out.phys_per_rage_max == 0.0 && line.text().to_ascii_lowercase().contains("every rage")) {
                     apply_squire_special_line(line.text(), &mut out);
                 }
             }
