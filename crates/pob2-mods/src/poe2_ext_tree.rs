@@ -437,6 +437,42 @@ fn parse_charges_combo_volatility_rage(s: &str) -> Option<Vec<Mod>> {
             }
         }
     }
+    // "Minions Gain <N>% of <From> Damage as [Extra ]<To> Damage" (e.g. Entropic Incarnation)
+    if let Some(r) = s.strip_prefix("minions gain ") {
+        if let Some((n, r)) = take_pct(r) {
+            if let Some(r) = r.strip_prefix(" of ") {
+                let (from, r) = if let Some(rest) = r.strip_prefix("physical damage as ") {
+                    ("Physical", rest)
+                } else if let Some(rest) = r.strip_prefix("fire damage as ") {
+                    ("Fire", rest)
+                } else if let Some(rest) = r.strip_prefix("cold damage as ") {
+                    ("Cold", rest)
+                } else if let Some(rest) = r.strip_prefix("lightning damage as ") {
+                    ("Lightning", rest)
+                } else {
+                    ("", "")
+                };
+                if !from.is_empty() {
+                    let r = r.strip_prefix("extra ").unwrap_or(r);
+                    let to = match r {
+                        "fire damage" => Some("Fire"),
+                        "cold damage" => Some("Cold"),
+                        "lightning damage" => Some("Lightning"),
+                        "chaos damage" => Some("Chaos"),
+                        _ => None,
+                    };
+                    if let Some(to) = to {
+                        let inner = Mod::num(&format!("{from}DamageGainAs{to}"), ModKind::Base, n);
+                        return Some(vec![Mod::new(
+                            "MinionModifier",
+                            ModKind::List,
+                            ModValue::List(ListPayload::Wrapped { inner: Box::new(inner), fields: Default::default() }),
+                        )]);
+                    }
+                }
+            }
+        }
+    }
     if let Some(r) = s.strip_prefix("volatile power also grants ") {
         let (n, r) = take_pct(r)?;
         if r == " increased critical hit chance per volatility exploded" {
@@ -2453,6 +2489,8 @@ mod tests {
         assert_eq!(fs[0].name, "EnemyModifier");
         let cf = try_parse("chosen skill has 100% increased runic ward cost efficiency and no reservation").unwrap();
         assert_eq!(cf.len(), 2);
+        let ei = try_parse("minions gain 10% of physical damage as chaos damage").unwrap();
+        assert_eq!(ei[0].name, "MinionModifier");
         assert_eq!(cf[1].name, "HasNoBaseReservation");
         assert!(es_stun[0].tags.iter().any(|t| t.kind == Some(TagKind::PercentStat) && t.str("stat") == Some("EnergyShield") && t.num("percent") == Some(15.0)));
         assert_eq!(try_parse("add 12% of maximum energy shield to your ailment threshold").unwrap()[0].name, "AilmentThreshold");
