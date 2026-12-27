@@ -6454,6 +6454,24 @@
           "ref_to": "BuffTemplates"
         }
       ]
+    },
+    "GrantedEffectLabels": {
+      "path": "data/balance/grantedeffectlabels.datc64",
+      "row_size": 19,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Label",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        }
+      ]
     }
   }
 }

@@ -125,3 +125,26 @@ pub fn items_json(pack: &pob2_data::Pack) -> J {
         })).collect::<Vec<_>>(),
     })
 }
+
+/// The gems and skills of a pack as JSON, keyed by ID (`pob2-pack dump-skills`).
+pub fn skills_json(pack: &pob2_data::Pack) -> Result<J, String> {
+    let details = pack.skill_details().map_err(|e| e.to_string())?;
+    let list = pack.skills();
+    let types = |v: &[u32]| v.iter().copied().collect::<std::collections::BTreeSet<_>>();
+    let strs = |v: &[pob2_data::Sym]| -> Vec<&str> { v.iter().map(|&s| pack.str(s)).collect() };
+    let gems = list.gems.iter().map(|g| {
+        let gem = serde_json::json!({
+            "name": pack.str(g.name), "effect": pack.str(g.granted_effect_id), "additional": strs(&g.additional_granted_effects),
+            "support": g.support, "tags": strs(&g.tags), "req": [g.req_str, g.req_dex, g.req_int], "tier": g.tier,
+        });
+        (pack.str(g.id).to_string(), gem)
+    });
+    let skills = list.skills.iter().zip(&details.details).map(|(s, d)| {
+        let skill = serde_json::json!({
+            "name": pack.str(s.name), "support": s.support, "types": types(&s.skill_types), "minions": strs(&s.minion_list),
+            "hooks": strs(&s.hooks), "detail": d.to_json(pack.symbols()),
+        });
+        (pack.str(s.id).to_string(), skill)
+    });
+    Ok(serde_json::json!({"gems": gems.collect::<serde_json::Map<_, _>>(), "skills": skills.collect::<serde_json::Map<_, _>>()}))
+}

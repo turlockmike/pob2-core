@@ -229,12 +229,17 @@ pub(super) fn build_trees_section(
             if asc_row.is_some() && clean_name.is_empty() && !pr.ascendancy_start {
                 continue;
             }
+            // A nameless passive without stats is an unfinished placeholder, not an allocatable node.
+            if clean_name.is_empty() && !pr.ascendancy_start && !pr.jewel_socket && render_ps_stats(pr).is_empty() {
+                continue;
+            }
             let asc_name_opt = asc_row.map(|a| strip_ggg_markup(&a.name));
             if pr.ascendancy_start {
-                if let Some(an) = &asc_name_opt {
-                    if !an.is_empty() {
-                        clean_name = an.clone();
-                    }
+                // An unreleased ascendancy ("DNT-UNUSED Boatman") or one without a name.
+                match &asc_name_opt {
+                    Some(an) if an.is_empty() || an.contains("DNT") => continue,
+                    Some(an) => clean_name = an.clone(),
+                    None => {}
                 }
             }
 
@@ -276,7 +281,9 @@ pub(super) fn build_trees_section(
             if pr.keystone {
                 flags |= node_flags::KEYSTONE;
             }
-            if pr.jewel_socket {
+            // A notable that holds a jewel (Crystalline Phylactery) stays a notable; see
+            // `CONTAIN_JEWEL_SOCKET` below.
+            if pr.jewel_socket && !pr.notable {
                 flags |= node_flags::JEWEL_SOCKET;
             }
             if pr.attribute {

@@ -7,6 +7,7 @@ mod affixes;
 mod bases;
 mod items;
 mod skills;
+mod stat_sets;
 mod stats;
 mod tree;
 mod uniques;
@@ -446,7 +447,7 @@ fn assemble_pack_contents(
         &gepl_rows,
         semantics,
         &mut i,
-    );
+    )?;
     let monsters_section =
         world::build_monsters_section(game_version, tables, &ge_rows, semantics, &mut i);
     let (constants, config_section, world_section, hooks_section) =

@@ -86,10 +86,22 @@ pub fn strip_ggg_markup(s: &str) -> String {
             }
         }
         let ch = s[i..].chars().next().expect("valid utf8");
-        out.push(ch);
+        out.push(plain_letter(ch));
         i += ch.len_utf8();
     }
     out
+}
+
+/// The unaccented letter Path of Building writes for an accented one (`Common.lua` `sanitiseText`).
+/// Imported builds and item text are folded the same way, so a pack name must be too: otherwise
+/// "Mjolner" or "Morrigan's Insight" from an import would not match anything.
+fn plain_letter(c: char) -> char {
+    match c {
+        '\u{e4}' => 'a',
+        '\u{f6}' | '\u{f3}' => 'o',
+        '\u{ed}' => 'i',
+        c => c,
+    }
 }
 
 fn sample_vec(set: &BTreeSet<String>, n: usize) -> Vec<String> {

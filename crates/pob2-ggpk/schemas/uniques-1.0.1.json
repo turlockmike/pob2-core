@@ -5,7 +5,7 @@
     "source": "pob2-ggpk export-uniques (live .datc64 UniqueStashLayout+Words + standalone roll catalog)",
     "client_datc64_names": 510,
     "catalog_entries": 507,
-    "matched_client_names": 492,
+    "matched_client_names": 491,
     "client_only_names": [
       "Aerisvane's Wings",
       "Brynabas",
@@ -16,6 +16,7 @@
       "Husk of Dreams",
       "Infernoclasp",
       "Kingsguard",
+      "Mjolner",
       "Requiem",
       "Sekhema's Resolve Cold",
       "Sekhema's Resolve Fire",

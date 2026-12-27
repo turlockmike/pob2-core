@@ -58,6 +58,9 @@ pub struct SkillSemanticOverlay {
     pub extra_detail_hooks: BTreeMap<String, J>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stat_sets: BTreeMap<usize, StatSetOverlay>,
+    /// The skill's stat sets in PathOfBuilding's order, when not just the one named after it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stat_set_ids: Vec<String>,
 }
 
 /// Standalone player minion template (`MonstersSection::minions`).
@@ -301,6 +304,10 @@ pub fn export_semantics_from_pack(
                 ov.extra_detail_hooks.insert(k.clone(), v.clone());
             }
         }
+        ov.stat_set_ids = json_str_list(obj.get("statSetIds"));
+        if ov.stat_set_ids == [id.as_str()] {
+            ov.stat_set_ids.clear();
+        }
         if let Some(arr) = obj.get("statSets").and_then(J::as_array) {
             for (ss_i, ss) in arr.iter().enumerate() {
                 let mut sso = StatSetOverlay {
@@ -347,6 +354,7 @@ pub fn export_semantics_from_pack(
             || ov.minion_has_item_set
             || !ov.hooks.is_empty()
             || !ov.extra_detail_hooks.is_empty()
+            || !ov.stat_set_ids.is_empty()
             || !ov.stat_sets.is_empty();
         if non_empty {
             skill_overlays.insert(id, ov);

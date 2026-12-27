@@ -4,6 +4,22 @@ use crate::csd::CsdDatabase;
 use crate::datc64::{Dat64Table, GrantedEffectRow};
 use crate::diff::strip_ggg_markup;
 use crate::semantics::{merge_spectre_skills, SemanticBundle};
+
+/// Largest Spirit discount of a Spectre. Source: the 1.0.0 patch notes ("up to 35% less" for
+/// monsters with lower life and damage).
+const SPECTRE_SPIRIT_MAX_DISCOUNT: f64 = 0.35;
+/// ESTIMATE: life and damage multiplier (geometric mean) up to which a Spectre gets the whole
+/// discount, and from which it gets none. Neither the patch notes nor the client tables say how the
+/// discount falls off; low confidence. The engine reports `skill.spectre_spirit_estimate`.
+const SPECTRE_SPIRIT_DISCOUNT_RANGE: (f64, f64) = (1.0, 2.0);
+
+/// Share of the undiscounted Spirit reservation that a Spectre costs in 1.0.
+fn spectre_spirit_scale(life_mult: f64, damage_mult: f64) -> f64 {
+    let power = (life_mult.max(0.0) * damage_mult.max(0.0)).sqrt();
+    let (full, none) = SPECTRE_SPIRIT_DISCOUNT_RANGE;
+    let t = ((power - full) / (none - full)).clamp(0.0, 1.0);
+    1.0 - SPECTRE_SPIRIT_MAX_DISCOUNT + SPECTRE_SPIRIT_MAX_DISCOUNT * t
+}
 use crate::slice1::Slice1Data;
 use crate::slice5::{QuestStaticRewardEntry, Slice5Report};
 use crate::templates::GggTemplate;
@@ -234,19 +250,14 @@ pub(super) fn build_monsters_section(
             let ef = f64::from(exp_mult) / 100.0;
             let base_spec = ef.powf(0.75) * 50.0;
             let spec_cost = if is_1_0 {
-                // PoE2 1.0: Bind Spectre reduces Spirit reservation by up to 35% for
-                // monsters with lower life and damage, scaling down to 0% reduction for
-                // high-life/damage monsters (>= 2.0x).
-                let power = (life_mult.max(0.0) * damage_mult.max(0.0)).sqrt();
-                let t = (power - 1.0).clamp(0.0, 1.0);
-                let scale = 0.65 + 0.35 * t;
-                (base_spec * scale).floor()
+                (base_spec * spectre_spirit_scale(life_mult, damage_mult)).floor()
             } else {
                 base_spec.floor()
             };
             (
                 Some(spec_cost),
-                Some(((ef.sqrt() * 100.0).floor() / 100.0) * 30.0),
+                // Whole hundredths times 30: one decimal place, without the binary64 tail.
+                Some(((ef.sqrt() * 100.0).floor() * 3.0).round() / 10.0),
             )
         } else {
             (None, None)
@@ -483,4 +494,18 @@ pub(super) fn build_constants_config_world_hooks(
     hooks_vec.dedup_by(|a, b| a.id == b.id);
     let hooks_section = HooksSection { hooks: hooks_vec };
     (constants, config_section, world_section, hooks_section)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spectre_spirit_scale;
+
+    #[test]
+    fn spectre_discount_is_full_for_weak_monsters_and_gone_for_strong_ones() {
+        assert_eq!(spectre_spirit_scale(0.5, 0.5), 0.65);
+        assert_eq!(spectre_spirit_scale(1.0, 1.0), 0.65);
+        assert_eq!(spectre_spirit_scale(1.5, 1.5), 0.825);
+        assert_eq!(spectre_spirit_scale(2.0, 2.0), 1.0);
+        assert_eq!(spectre_spirit_scale(3.0, 3.0), 1.0);
+    }
 }

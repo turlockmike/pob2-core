@@ -1,6 +1,7 @@
 //! Skill gems, granted effects, per-level stats, and skill detail assembly.
 
-use super::stats::{build_cost_types, build_skill_type_id_map, build_skills_globals, build_stat_set_json};
+use super::stat_sets::StatSetTables;
+use super::stats::{build_cost_types, build_skill_type_id_map, build_skills_globals};
 use crate::datc64::{
     BaseItemTypeRow, Dat64Table, GrantedEffectPerLevelRow, GrantedEffectRow, SkillGemRow,
 };
@@ -12,6 +13,20 @@ use serde_json::{json, Map, Value as J};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[allow(clippy::too_many_arguments)]
+/// Colour of a gem by its dominant attribute requirement: 1 red, 2 green, 3 blue, 4 white
+/// (upstream `Export/Scripts/skills.lua` `gemColor`).
+fn gem_color(str_req: i32, dex_req: i32, int_req: i32) -> f64 {
+    if str_req >= 50 {
+        1.0
+    } else if int_req >= 50 {
+        3.0
+    } else if dex_req >= 50 {
+        2.0
+    } else {
+        4.0
+    }
+}
+
 pub(super) fn build_skills_and_details(
     tables: &HashMap<String, Dat64Table>,
     base_rows: &[BaseItemTypeRow],
@@ -20,7 +35,7 @@ pub(super) fn build_skills_and_details(
     gepl_rows: &[GrantedEffectPerLevelRow],
     semantics: Option<&SemanticBundle>,
     i: &mut Interner,
-) -> (SkillsSection, SkillDetailsSection, Vec<J>) {
+) -> Result<(SkillsSection, SkillDetailsSection, Vec<J>), String> {
     let stats_tbl = &tables["Stats"];
     let sgf_tbl = &tables["SupportGemFamily"];
     let sup_tbl = &tables["SupportGems"];
@@ -124,6 +139,7 @@ pub(super) fn build_skills_and_details(
         families: Vec<String>,
         is_lineage: bool,
         is_legacy: bool,
+        color: f64,
     }
     let mut sg_info_by_ge: HashMap<usize, GemLinkMeta> = HashMap::new();
     let mut gems: Vec<Gem> = Vec::new();
@@ -151,6 +167,7 @@ pub(super) fn build_skills_and_details(
         // `Lineage = false` (e.g. Fire Penetration II, Bleed I-IV, Armour Break I-III, DNT-*).
         let is_legacy =
             g.is_support && sg_tbl.get_key_list(g.row, "CraftingTypes").is_empty() && !is_lineage;
+        let color = gem_color(g.str_req, g.dex_req, g.int_req);
         let fams: Vec<Sym> = fams_str.iter().map(|s| i.intern(s)).collect();
         let exp_type = sg_tbl.get_key(g.row, "GemLevelProgression");
         let gem_eff_rows = sg_tbl.get_key_list(g.row, "GemEffects");
@@ -196,6 +213,7 @@ pub(super) fn build_skills_and_details(
                     .filter(|&ar| ar < as_tbl.row_count)
                     .map(|ar| strip_ggg_markup(&as_tbl.get_str(ar, "DisplayName")))
                     .filter(|s| !s.is_empty());
+                let named_by_effect = !eff_name.is_empty();
                 let nm_clean = if g.is_support && bit.id != "Metadata/Items/Gems/SupportGemBarrage"
                 {
                     raw_nm.strip_suffix(" Support").unwrap_or(&raw_nm).to_string()
@@ -221,6 +239,7 @@ pub(super) fn build_skills_and_details(
                             families: fams_str.clone(),
                             is_lineage,
                             is_legacy,
+                            color,
                         });
                 }
                 for agr in gemeff_tbl.get_key_list(eff_r, "AdditionalGrantedEffects") {
@@ -233,15 +252,23 @@ pub(super) fn build_skills_and_details(
                             families: fams_str.clone(),
                             is_lineage,
                             is_legacy,
+                            color,
                         });
                 }
+                // The gem is named after its item; only the skill it grants uses the active skill's
+                // name (item "Skeletal Warrior", skill "Skeletal Warrior Minion").
+                let gem_name = if g.is_support || named_by_effect || nm_clean.starts_with("Spectre:") || nm_clean.starts_with("Companion:") {
+                    nm_clean
+                } else {
+                    raw_nm.strip_suffix(" Support").unwrap_or(&raw_nm).to_string()
+                };
                 (
                     if eff_id.is_empty() { bit.id.clone() } else { eff_id },
                     ge_id,
                     add_ids,
                     tags_vec,
                     order,
-                    nm_clean,
+                    gem_name,
                     raw_nm.clone(),
                 )
             } else {
@@ -273,20 +300,13 @@ pub(super) fn build_skills_and_details(
                 )
             };
 
-        let final_display_nm = semantics
-            .and_then(|sem| sem.skill_overlays.get(&primary_ge_id))
-            .and_then(|ov| ov.name_override.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .unwrap_or(display_nm);
         let extra = if disp_order.is_empty() {
             Value::Null
         } else {
             Value::from_json(&json!({ "grantedEffectDisplayOrder": disp_order }), i)
         };
         let id_sym = i.intern(&bit.id);
-        let name_sym = i.intern(&final_display_nm);
+        let name_sym = i.intern(&display_nm);
         let base_type_sym = i.intern(&base_type_nm);
         let variant_sym = i.intern(&variant_id_str);
         let ge_sym = i.intern(&primary_ge_id);
@@ -320,7 +340,15 @@ pub(super) fn build_skills_and_details(
     let ecc_vals: Vec<f64> = (0..ecc_tbl.row_count)
         .map(|r| f64::from(ecc_tbl.get_f32(r, "Value")))
         .collect();
-
+    let set_tables = StatSetTables {
+        sets: gess_tbl,
+        per_level: gesspl_tbl,
+        stats: stats_tbl,
+        labels: &tables["GrantedEffectLabels"],
+        rows_by_set: &gesspl_by_set,
+        effectiveness: &ecc_vals,
+    };
+    let set_row_by_id: HashMap<String, usize> = (0..gess_tbl.row_count).map(|r| (gess_tbl.get_str(r, "Id"), r)).collect();
 
     let skill_allow: Option<BTreeSet<&str>> = semantics
         .filter(|sem| !sem.skill_allowlist.is_empty())
@@ -383,9 +411,8 @@ pub(super) fn build_skills_and_details(
                 for (ci, &ct_row) in cost_type_rows.iter().enumerate() {
                     if let Some(res_name) = cost_resources.get(ct_row) {
                         if let Some(&amt) = row.cost_amounts.get(ci) {
-                            if amt != 0 {
-                                cost_obj.insert(res_name.clone(), json!(amt));
-                            }
+                            // A cost of 0 is still a cost: added costs apply to it.
+                            cost_obj.insert(res_name.clone(), json!(amt));
                         }
                     }
                 }
@@ -432,13 +459,15 @@ pub(super) fn build_skills_and_details(
                     );
                 }
                 if let Some(&sr) = primary_spl_by_lvl.get(&lvl_key) {
-                    let crit = gesspl_tbl.get_i32(sr, "AttackCritChance");
-                    if crit != 0 {
-                        lo.insert("critChance".into(), json!(f64::from(crit) / 100.0));
+                    for column in ["AttackCritChance", "OffhandCritChance"] {
+                        let crit = gesspl_tbl.get_i32(sr, column);
+                        if crit != 0 {
+                            lo.insert("critChance".into(), json!(f64::from(crit) / 100.0));
+                        }
                     }
                     let bm = gesspl_tbl.get_i32(sr, "BaseMultiplier");
                     if bm != 0 {
-                        lo.insert("baseMultiplier".into(), json!(f64::from(bm) / 10000.0 + 1.0));
+                        lo.insert("baseMultiplier".into(), json!(f64::from(bm + 10000) / 10000.0));
                     }
                 }
                 levels_obj.insert(lvl_key.to_string(), J::Object(lo));
@@ -524,15 +553,20 @@ pub(super) fn build_skills_and_details(
         }
         detail_map.insert("levels".into(), J::Object(levels_obj));
 
-        let mut stat_sets_arr: Vec<J> = Vec::new();
-        if let Some(ss_r) = ge.stat_set.filter(|&r| r < gess_tbl.row_count) {
-            stat_sets_arr.push(build_stat_set_json(gess_tbl, gesspl_tbl, stats_tbl, &gesspl_by_set, &ecc_vals, ss_r, &display_name));
-        }
-        for add_ss_r in ge_tbl.get_key_list(ge.row, "AdditionalStatSets") {
-            if add_ss_r < gess_tbl.row_count {
-                stat_sets_arr.push(build_stat_set_json(gess_tbl, gesspl_tbl, stats_tbl, &gesspl_by_set, &ecc_vals, add_ss_r, &display_name));
-            }
-        }
+        let overlay = semantics.and_then(|sem| sem.skill_overlays.get(&ge.id));
+        let primary = ge.stat_set.filter(|&r| r < gess_tbl.row_count);
+        // Saved builds pick a stat set by its position in PathOfBuilding's list, which can leave
+        // out sets the game has.
+        let set_rows: Vec<usize> = match overlay.filter(|ov| !ov.stat_set_ids.is_empty()) {
+            Some(ov) => ov
+                .stat_set_ids
+                .iter()
+                .map(|id| set_row_by_id.get(id).copied().ok_or_else(|| format!("stat set {id} of {} is not in GrantedEffectStatSets", ge.id)))
+                .collect::<Result<_, _>>()?,
+            None if semantics.is_some() => primary.into_iter().collect(),
+            None => primary.into_iter().chain(ge_tbl.get_key_list(ge.row, "AdditionalStatSets").into_iter().filter(|&r| r < gess_tbl.row_count)).collect(),
+        };
+        let stat_sets_arr: Vec<J> = set_rows.iter().enumerate().map(|(n, &r)| set_tables.json(r, (n > 0).then(|| set_rows[0]), &display_name)).collect();
         let stat_set_count = stat_sets_arr.len() as u32;
         if !stat_sets_arr.is_empty() {
             detail_map.insert("statSets".into(), J::Array(stat_sets_arr));
@@ -564,6 +598,10 @@ pub(super) fn build_skills_and_details(
             }
         }
 
+        let color = sg_meta.map(|m| m.color);
+        if let Some(c) = color {
+            detail_map.insert("color".into(), json!(c));
+        }
         let detail = Value::from_json(&J::Object(detail_map), i);
         let sk = Skill {
             id: id_sym,
@@ -571,7 +609,7 @@ pub(super) fn build_skills_and_details(
             file: None,
             support: ge.is_support,
             hidden: sg_meta.is_none(),
-            color: None,
+            color,
             cast_time: (!ge.is_support).then(|| f64::from(ge.cast_time) / 1000.0),
             skill_types: skill_types_ids,
             minion_list: sk_minion_list,
@@ -657,5 +695,18 @@ pub(super) fn build_skills_and_details(
         _ => Value::Null,
     };
     let skill_details = SkillDetailsSection { details, stat_map };
-    (skills_section, skill_details, costs_json_arr)
+    Ok((skills_section, skill_details, costs_json_arr))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gem_color;
+
+    #[test]
+    fn gem_colour_follows_the_dominant_attribute() {
+        assert_eq!(gem_color(100, 0, 0), 1.0);
+        assert_eq!(gem_color(0, 100, 0), 2.0);
+        assert_eq!(gem_color(0, 50, 50), 3.0);
+        assert_eq!(gem_color(0, 0, 0), 4.0);
+    }
 }

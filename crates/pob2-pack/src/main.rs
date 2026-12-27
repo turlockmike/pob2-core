@@ -18,8 +18,9 @@ usage:
                               patch/append a GGG poe2-skilltree-export data.json onto a base pack
   pob2-pack verify <pack>     full verification (re-hash every section, decode everything)
   pob2-pack info <pack>       header + pack hash (cold open only)
-  pob2-pack dump-items <pack> [--out FILE]
-                              bases, uniques, affixes and runes as JSON, for comparing two packs
+  pob2-pack dump-items|dump-skills <pack> [--out FILE]
+                              bases, uniques, affixes and runes, or gems and skills, as JSON,
+                              for comparing two packs
   pob2-pack --selftest | --help | --version
 
 build runs tools/pack-exporter/export.lua (LuaJIT, offline) when --fork is given, then
@@ -65,7 +66,8 @@ fn run(args: &[String]) -> Res {
         Some("import-tree") => import_tree(&args[1..]),
         Some("verify") => open_cmd(&args[1..], true),
         Some("info") => open_cmd(&args[1..], false),
-        Some("dump-items") => dump_items(&args[1..]),
+        Some("dump-items") => dump(&args[1..], |p| Ok(pob2_pack::items_json(p))),
+        Some("dump-skills") => dump(&args[1..], pob2_pack::skills_json),
         Some(other) => Err(usage_err(&format!("unknown command {other}"))),
     }
 }
@@ -264,8 +266,8 @@ fn embed(args: &[String]) -> Res {
     Ok(())
 }
 
-/// `dump-items <pack>`: the items section with every symbol resolved.
-fn dump_items(args: &[String]) -> Res {
+/// `dump-items|dump-skills <pack>`: one section with every symbol resolved.
+fn dump(args: &[String], section: fn(&Pack) -> Result<serde_json::Value, String>) -> Res {
     let (mut input, mut out) = (None, None);
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -276,9 +278,9 @@ fn dump_items(args: &[String]) -> Res {
             s => return Err(usage_err(&format!("unexpected argument {s}"))),
         }
     }
-    let input = input.ok_or_else(|| usage_err("dump-items needs a pack path"))?;
+    let input = input.ok_or_else(|| usage_err("a dump needs a pack path"))?;
     let pack = Pack::open(&input).map_err(|e| (1, e.to_string()))?;
-    let text = serde_json::to_string_pretty(&pob2_pack::items_json(&pack)).map_err(|e| (1, e.to_string()))?;
+    let text = serde_json::to_string_pretty(&section(&pack).map_err(|e| (1, e))?).map_err(|e| (1, e.to_string()))?;
     match out {
         Some(p) => std::fs::write(&p, text + "\n").map_err(|e| (1, format!("{}: {e}", p.display()))),
         None => {

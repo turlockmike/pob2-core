@@ -613,6 +613,18 @@ local function export(fork_dir, out_dir)
 		for k in pairs(skills) do if not before[k] then skill_file[k] = f end end
 		skill_sources[#skill_sources + 1] = "Data/Skills/" .. f .. ".lua"
 	end
+	-- The game IDs of a skill's stat sets are only in the export templates.
+	for _, f in ipairs(skillFiles) do
+		local id
+		for line in read_file(src .. "/Export/Skills/" .. f .. ".txt"):gmatch("[^\r\n]+") do
+			id = line:match("^#skill (%w+)") or id
+			local set = line:match("^#set (%w+)")
+			if set and skills[id] then
+				skills[id].statSetIds = skills[id].statSetIds or {}
+				table.insert(skills[id].statSetIds, set)
+			end
+		end
+	end
 	local statMap = env.LoadModule("Data/SkillStatMap")(stub_mod, stub_flag, stub_skill)
 	write_domain("gems", { gems = gems }, { sources = { "Data/Gems.lua" }, owner_depth = 2 })
 	local skill_sources_all = { unpack(skill_sources) }
