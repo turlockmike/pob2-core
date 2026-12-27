@@ -1050,7 +1050,8 @@ fn exclusive_table(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "eat a soul when you hit a unique enemy, no more than once every {num} seconds" => vec![f("Condition:CanHaveSoulEater"), b("EatSoulOnUniqueHitCooldown", a)],
         "eat a soul when you hit an enemy with an open weakness" => vec![f("Condition:CanHaveSoulEater"), f("EatSoulOnOpenWeaknessHit")],
         "elemental ailments other than freeze you inflict are reflected to you" => vec![f("ElementalAilmentsReflectedToSelf")],
-        "elemental damage from your hits is resisted by the enemy's lowest elemental resistance" => vec![f("ElementalDamageUsesLowestResistance")],
+        "elemental damage from your hits is resisted by the enemy's lowest elemental resistance"
+        | "enemies in your presence resist elemental damage based on their lowest resistance" => vec![f("ElementalDamageUsesLowestResistance")],
         "enemies killed by zombies' hits explode, dealing {num}% of their life as fire damage" => vec![b("ZombieKillExplodeLifePercent", a)],
         "enemies do not block your movement for {num} seconds on rampage" => vec![b("PhasingOnRampageDuration", a)],
         "enemies killed by your hits are destroyed" => vec![f("EnemiesDestroyedOnKill")],
@@ -1122,6 +1123,22 @@ fn exclusive_table(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
                 fields: Default::default(),
             }),
         )],
+        "minions deal {num}% increased damage per {num} of your maximum life" => vec![Mod::new(
+            "MinionModifier",
+            ModKind::List,
+            ModValue::List(crate::ListPayload::Wrapped {
+                inner: Box::new(inc("Damage", a).tag(Tag::new(TagKind::PerStat).with("stat", "Life").with("div", d).with("actor", "parent"))),
+                fields: Default::default(),
+            }),
+        )],
+        "minions have {num}% increased critical hit chance per {num} of your maximum life" => vec![Mod::new(
+            "MinionModifier",
+            ModKind::List,
+            ModValue::List(crate::ListPayload::Wrapped {
+                inner: Box::new(inc("CritChance", a).tag(Tag::new(TagKind::PerStat).with("stat", "Life").with("div", d).with("actor", "parent"))),
+                fields: Default::default(),
+            }),
+        )],
         "{num}% increased effect of suffixes" => vec![inc("LocalSuffixEffect", a)],
         "{num}% increased effect of prefixes" => vec![inc("LocalPrefixEffect", a)],
         "{num}% to maximum quality" => vec![b("MaxQuality", a)],
@@ -1163,6 +1180,10 @@ fn exclusive_table(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "regenerate {num} life over {num} second when you cast a spell" => vec![b("LifeRegenOnCast", a), b("LifeRegenOnCastDuration", d)],
         "regenerate {num}% of maximum life per second if you've taken a savage hit in the past {num} second" => vec![c(b("LifeRegenPercent", a), "TakenSavageHitRecently")],
         "regenerate {num}% of your armour as life over {num} second when you block" => vec![b("ArmourAsLifeRegenOnBlockPercent", a), b("ArmourAsLifeRegenOnBlockDuration", d)],
+        "recover energy shield equal to {num}% of armour over {num} seconds when you block"
+        | "recover energy shield equal to {num}% of armour over {num} second when you block" => {
+            vec![b("ArmourAsEnergyShieldOnBlockPercent", a), b("ArmourAsEnergyShieldOnBlockDuration", d)]
+        }
         "remove bleeding when you use a life flask" => vec![f("RemoveBleedOnLifeFlask")],
         "removes burning when you use a flask" => vec![f("RemoveIgniteOnFlask")],
         "removes elemental ailments on rampage" => vec![f("RemoveElementalAilmentsOnRampage")],
@@ -1525,5 +1546,15 @@ mod tests {
         assert_eq!((ff_arm[0].name.as_str(), ff_arm[0].number()), ("AllyArmourFromPlayerArmourPercent", Some(25.0)));
         let ff_ev = p("Allies in your Presence gain 25% of the total Evasion on your equipped Armour Items").unwrap();
         assert_eq!((ff_ev[0].name.as_str(), ff_ev[0].number()), ("AllyEvasionFromPlayerEvasionPercent", Some(25.0)));
+
+        // Vaal-mutated Rathpith Globe, Aegis Aurora, Sacred Flame (PoE2 1.0.1 Squire meta)
+        let rg_dmg = p("Minions deal 7% increased Damage per 100 of your maximum Life").unwrap();
+        assert_eq!(rg_dmg[0].name, "MinionModifier");
+        let rg_crit = p("Minions have 2% increased Critical Hit Chance per 100 of your maximum Life").unwrap();
+        assert_eq!(rg_crit[0].name, "MinionModifier");
+        let aegis = p("Recover Energy Shield equal to 2% of Armour over 4 seconds when you Block").unwrap();
+        assert_eq!((aegis[0].name.as_str(), aegis[0].number()), ("ArmourAsEnergyShieldOnBlockPercent", Some(2.0)));
+        assert_eq!((aegis[1].name.as_str(), aegis[1].number()), ("ArmourAsEnergyShieldOnBlockDuration", Some(4.0)));
+        assert_eq!(p("Enemies in your Presence Resist Elemental Damage based on their Lowest Resistance").unwrap()[0].name, "ElementalDamageUsesLowestResistance");
     }
 }

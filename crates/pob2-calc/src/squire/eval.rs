@@ -104,8 +104,22 @@ impl<'a> Eval<'a> {
     fn new(env: &'a Env<'a>, db: &'a ModDB<'a>, squire: &'a SquireSetup) -> Self {
         let actors = ActorCtx { enemy: Some(&env.enemy), parent: Some(&env.player), player: Some(&env.player), ..Default::default() };
         let own = QueryConfig { actors, ..QueryConfig::new() };
+        let wep_l = squire.gear.weapon.base_name.to_ascii_lowercase();
+        let wep_flag = if wep_l.contains("dagger") || wep_l.contains("kris") || wep_l.contains("sai") || wep_l.contains("blade") {
+            ModFlags::DAGGER
+        } else if wep_l.contains("mace") || wep_l.contains("morning star") || wep_l.contains("hammer") || wep_l.contains("maul") || wep_l.contains("club") {
+            ModFlags::MACE
+        } else if wep_l.contains("sword") || wep_l.contains("rapier") || wep_l.contains("falchion") {
+            ModFlags::SWORD
+        } else if wep_l.contains("axe") || wep_l.contains("cleaver") {
+            ModFlags::AXE
+        } else if wep_l.contains("claw") {
+            ModFlags::CLAW
+        } else {
+            ModFlags::STAFF
+        };
         let own_attack = QueryConfig {
-            flags: ModFlags::ATTACK | ModFlags::MELEE | ModFlags::HIT | ModFlags::STAFF,
+            flags: ModFlags::ATTACK | ModFlags::MELEE | ModFlags::HIT | wep_flag,
             keyword_flags: KeywordFlags::ATTACK | KeywordFlags::HIT | KeywordFlags::PHYSICAL,
             ..own
         };
@@ -264,8 +278,8 @@ impl<'a> Eval<'a> {
         out.set("WorstEleEHP", elemental);
     }
 
-    fn offence(&self, [str, dex, _]: [f64; 3], out: &mut Output) {
-        let base = self.base_damage(str);
+    fn offence(&self, [str, dex, int]: [f64; 3], out: &mut Output) {
+        let base = self.base_damage(str, int);
         let increased = self.increased(str);
         let hit = self.with_gains(&base);
         let taken = self.enemy_taken();
@@ -323,7 +337,7 @@ impl<'a> Eval<'a> {
 
     /// Flat damage of the weapons (averaged over both hands), the other gear and the minion's own
     /// modifiers.
-    fn base_damage(&self, str: f64) -> ByType {
+    fn base_damage(&self, str: f64, int: f64) -> ByType {
         let gear = &self.squire.gear;
         let weapons = |f: fn(&SquireSlotStats) -> (f64, f64)| {
             let main = midpoint(f(&gear.weapon));
@@ -338,6 +352,28 @@ impl<'a> Eval<'a> {
             .filter(|s| s.fire_per_str_max > 0.0 && s.fire_per_str_step > 0.0)
             .map(|s| libm::floor(str / s.fire_per_str_step) * midpoint((s.fire_per_str_min, s.fire_per_str_max)))
             .sum::<f64>();
+        // Hand of Wisdom and Action (flat Lightning per Int).
+        let per_int = gear
+            .all_slots()
+            .iter()
+            .filter(|s| s.light_per_int_max > 0.0 && s.light_per_int_step > 0.0)
+            .map(|s| libm::floor(int / s.light_per_int_step) * midpoint((s.light_per_int_min, s.light_per_int_max)))
+            .sum::<f64>();
+        // Abyssus (flat Phys per Rage when Squire has Rage).
+        let has_rage = self.damage_has_source(&["Rage"])
+            || self.socketed("rage")
+            || self.env.sum(ModKind::Base, &["CompanionRageOnHit"]) > 0.0
+            || gear.all_slots().iter().any(|s| s.has_rage_on_hit);
+        let eff_rage = if has_rage { values::MAX_RAGE + gear.sum(|s| s.max_rage_add) } else { 0.0 };
+        let per_rage_phys = if eff_rage > 0.0 {
+            gear.all_slots()
+                .iter()
+                .filter(|s| s.phys_per_rage_max > 0.0)
+                .map(|s| eff_rage * midpoint((s.phys_per_rage_min, s.phys_per_rage_max)))
+                .sum::<f64>()
+        } else {
+            0.0
+        };
         // Heft raises the maximum only.
         let heft = self.support_more("support_heft_maximum_physical_damage_+%_final") - 1.0;
         let heft = if heft == 0.0 {
@@ -346,11 +382,12 @@ impl<'a> Eval<'a> {
             heft * (weapons(|s| (0.0, s.phys_max)) + others(|s| (0.0, s.flat_phys_max)) + midpoint((0.0, self.attack_base("PhysicalMax"))))
         };
         ByType {
-            phys: weapons(|s| (s.phys_min, s.phys_max)) + others(|s| (s.flat_phys_min, s.flat_phys_max)) + added("PhysicalMin", "PhysicalMax") + heft,
+            phys: weapons(|s| (s.phys_min, s.phys_max)) + others(|s| (s.flat_phys_min, s.flat_phys_max)) + added("PhysicalMin", "PhysicalMax") + per_rage_phys + heft,
             fire: weapons(|s| (s.fire_min, s.fire_max)) + others(|s| (s.flat_fire_min, s.flat_fire_max)) + per_str + added("FireMin", "FireMax"),
             cold: weapons(|s| (s.cold_min, s.cold_max)) + others(|s| (s.flat_cold_min, s.flat_cold_max)) + added("ColdMin", "ColdMax"),
             lightning: weapons(|s| (s.lightning_min, s.lightning_max))
                 + others(|s| (s.flat_lightning_min, s.flat_lightning_max))
+                + per_int
                 + added("LightningMin", "LightningMax"),
             chaos: weapons(|s| (s.chaos_min, s.chaos_max)) + others(|s| (s.flat_chaos_min, s.flat_chaos_max)) + added("ChaosMin", "ChaosMax"),
         }
@@ -419,8 +456,18 @@ impl<'a> Eval<'a> {
         };
         let resist = |stats: &[&str]| enemy.sum(ModKind::Base, &self.enemy_hit, stats).min(75.0);
         let invert = self.socketed("rakiata's flow");
+        let use_lowest = self.db.flag(&self.own_attack, &["ElementalDamageUsesLowestResistance"])
+            || env.flag(&["ElementalDamageUsesLowestResistance"])
+            || enemy.flag(&self.enemy, &["ElementalDamageUsesLowestResistance"]);
+        let lowest_ele = if use_lowest {
+            resist(&["FireResist", "ElementalResist"])
+                .min(resist(&["ColdResist", "ElementalResist"]))
+                .min(resist(&["LightningResist", "ElementalResist"]))
+        } else {
+            0.0
+        };
         let elemental = |stat: &str| {
-            let res = resist(&[stat, "ElementalResist"]);
+            let res = if use_lowest { lowest_ele } else { resist(&[stat, "ElementalResist"]) };
             (1.0 - if invert { -res } else { res } / 100.0).max(0.0)
         };
 
@@ -477,7 +524,11 @@ impl<'a> Eval<'a> {
         let counted_rage = self.damage_has_source(&["Rage"]);
         let extra_rage = self.squire.gear.sum(|s| s.max_rage_add);
         let rage = 1.0 + (values::MAX_RAGE + extra_rage) / 100.0;
-        if !counted_rage && (self.socketed("rage") || self.env.sum(ModKind::Base, &["CompanionRageOnHit"]) > 0.0) {
+        if !counted_rage
+            && (self.socketed("rage")
+                || self.env.sum(ModKind::Base, &["CompanionRageOnHit"]) > 0.0
+                || self.squire.gear.all_slots().iter().any(|s| s.has_rage_on_hit))
+        {
             more *= rage;
         } else if counted_rage && extra_rage > 0.0 {
             more *= rage / (1.0 + values::MAX_RAGE / 100.0);
@@ -503,9 +554,17 @@ impl<'a> Eval<'a> {
         let gear = &self.squire.gear;
         let corrupted = gear.all_slots().iter().filter(|s| s.corrupted).count() as f64;
         let of_gear: f64 = gear.non_weapon_slots().iter().map(|s| s.inc_attack_speed_pct + s.inc_speed_per_corrupted_item_pct * corrupted).sum();
-        // Pillar of the Caged God.
-        let of_dex = if gear.pillar_pct_per_str() > 0.0 { dex / 10.0 } else { 0.0 };
-        let inc = self.attack_inc("Speed") + of_gear + of_dex + self.support_sum("attack_speed_+%");
+        // Pillar of the Caged God + Hand of Wisdom and Action (AS per Dex).
+        let of_dex = if gear.pillar_pct_per_str() > 0.0 { dex / 10.0 } else { 0.0 }
+            + gear
+                .all_slots()
+                .iter()
+                .filter(|s| s.inc_as_per_dex_pct > 0.0 && s.inc_as_per_dex_step > 0.0)
+                .map(|s| libm::floor(dex / s.inc_as_per_dex_step) * s.inc_as_per_dex_pct)
+                .sum::<f64>();
+        // The Master's Reach (Soul Eater): conservative 20 stacks x 5% Skill Speed = +100% inc speed.
+        let of_soul_eater = if gear.all_slots().iter().any(|s| s.has_soul_eater) { 100.0 } else { 0.0 };
+        let inc = self.attack_inc("Speed") + of_gear + of_dex + of_soul_eater + self.support_sum("attack_speed_+%");
 
         let main = if gear.weapon.aps > 0.0 { gear.weapon.aps } else { 1.40 };
         let weapon_aps = gear.weapon2.as_ref().map_or(main, |w| 0.5 * (main + if w.aps > 0.0 { w.aps } else { main }));
@@ -600,6 +659,19 @@ impl<'a> Eval<'a> {
             let of_sunder = sunder.map_or(0.0, |gem| hit(gem) * uses_per_second(gem) * ancestral);
             let forge_hits = if sunder.is_some() { attack::MOLTEN_FORGE_HITS_WITH_SUNDER } else { attack::MOLTEN_FORGE_HITS };
             return of_sunder + forge.map_or(0.0, |gem| hit(gem) * forge_hits);
+        }
+        // Generic PoE2 1.0 melee attack dispatch (e.g. 4-skill Dagger Squire: Shroud, Blade of
+        // Night, Viper Strike, Viper's Bite, Shadow Extraction, or Shattering Palm): average DPS
+        // across all socketed non-Bell attack skills using their exact pack multipliers & timings.
+        let generic_attacks: Vec<&SquireSocketedGem> = self
+            .squire
+            .socketed_gems
+            .iter()
+            .filter(|g| !g.is_support && g.attack.is_some() && !g.name.eq_ignore_ascii_case("Tempest Bell") && g.effect_id.as_deref() != Some("TempestBellPlayer"))
+            .collect();
+        if !generic_attacks.is_empty() {
+            let sum_dps: f64 = generic_attacks.iter().map(|gem| hit(gem) * uses_per_second(gem) * ancestral).sum();
+            return sum_dps / generic_attacks.len() as f64;
         }
         if self.attack_gem_or_id("Tempest Bell", "TempestBellPlayer").is_some() {
             return 0.0;

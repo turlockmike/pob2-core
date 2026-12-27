@@ -375,7 +375,13 @@ pub(super) fn defence_prerequisites(env: &mut Env<'_>) -> bool {
         env.out("LifeOnBlock", lob);
         env.out("LifeOnSuppress", los);
         for k in ["ManaOnBlock", "WardOnBlock", "EnergyShieldOnBlock", "EnergyShieldOnSpellBlock", "EnergyShieldOnSuppress"] {
-            let v = env.sum(ModKind::Base, &[k]);
+            let mut v = env.sum(ModKind::Base, &[k]);
+            if k == "EnergyShieldOnBlock" {
+                let armour_pct = env.sum(ModKind::Base, &["ArmourAsEnergyShieldOnBlockPercent"]);
+                if armour_pct > 0.0 {
+                    v += env.output.num("Armour") * (armour_pct / 100.0);
+                }
+            }
             env.out(k, v);
         }
     }

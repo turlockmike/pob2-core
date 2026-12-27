@@ -682,9 +682,12 @@ impl BuildDoc {
                 }
             }
         }
-        self.item_sets
-            .iter()
-            .position(|s| s.title.as_deref().is_some_and(|t| t.trim().eq_ignore_ascii_case("Squire")))
+        self.item_sets.iter().position(|s| {
+            s.title.as_deref().is_some_and(|t| {
+                let tl = t.trim().to_ascii_lowercase();
+                matches!(tl.as_str(), "squire" | "merc" | "mercenary" | "companion")
+            })
+        })
     }
 
     /// Return the Companion/Squire [`ItemSet`], if any.

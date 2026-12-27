@@ -88,6 +88,15 @@ pub struct SquireSlotStats {
     pub fire_per_str_min: f64,
     pub fire_per_str_max: f64,
     pub fire_per_str_step: f64,
+    pub light_per_int_min: f64,
+    pub light_per_int_max: f64,
+    pub light_per_int_step: f64,
+    pub inc_as_per_dex_pct: f64,
+    pub inc_as_per_dex_step: f64,
+    pub phys_per_rage_min: f64,
+    pub phys_per_rage_max: f64,
+    pub has_soul_eater: bool,
+    pub has_rage_on_hit: bool,
     pub gain_as_extra_fire_pct: f64,
     pub gain_as_extra_cold_pct: f64,
     pub gain_as_extra_light_pct: f64,
@@ -428,27 +437,47 @@ fn apply_resolved_squire_mods(
             continue;
         }
         if let Some(per) = m.tags.iter().find(|t| t.kind == Some(TagKind::PerStat)) {
-            if per.str("stat") == Some("Str") && !is_non_attack_scope {
-                let div = per.num("div").unwrap_or(1.0);
-                if div > 0.0 {
-                    if let Some(val) = m.number() {
-                        match (m.name.as_str(), &m.kind) {
-                            ("Damage", ModKind::Inc) if (m.flags.0 & !atk_mask.0) == 0 => {
-                                out.pillar_str_pct_per_str += val / div;
-                            }
-                            ("FireMin", ModKind::Base) => {
-                                out.fire_per_str_min += val;
-                                out.fire_per_str_step = div;
-                            }
-                            ("FireMax", ModKind::Base) => {
-                                out.fire_per_str_max += val;
-                                out.fire_per_str_step = div;
-                            }
-                            _ => {}
+            let div = per.num("div").unwrap_or(1.0);
+            if div > 0.0 && !is_non_attack_scope {
+                if let Some(val) = m.number() {
+                    match (per.str("stat"), m.name.as_str(), &m.kind) {
+                        (Some("Str"), "Damage", ModKind::Inc) if (m.flags.0 & !atk_mask.0) == 0 => {
+                            out.pillar_str_pct_per_str += val / div;
                         }
+                        (Some("Str"), "FireMin", ModKind::Base) => {
+                            out.fire_per_str_min += val;
+                            out.fire_per_str_step = div;
+                        }
+                        (Some("Str"), "FireMax", ModKind::Base) => {
+                            out.fire_per_str_max += val;
+                            out.fire_per_str_step = div;
+                        }
+                        (Some("Int"), "LightningMin", ModKind::Base) => {
+                            out.light_per_int_min += val;
+                            out.light_per_int_step = div;
+                        }
+                        (Some("Int"), "LightningMax", ModKind::Base) => {
+                            out.light_per_int_max += val;
+                            out.light_per_int_step = div;
+                        }
+                        (Some("Dex"), "Speed", ModKind::Inc) if m.flags.0 == 0 || m.flags.contains(ModFlags::ATTACK) => {
+                            out.inc_as_per_dex_pct += val;
+                            out.inc_as_per_dex_step = div;
+                        }
+                        _ => {}
                     }
                 }
             }
+            continue;
+        }
+        if m.name == "EatSoulOnOpenWeaknessHit" || m.name == "Condition:CanHaveSoulEater" {
+            out.has_soul_eater = true;
+            continue;
+        }
+        if matches!(m.name.as_str(), "RageOnHit" | "RageOnMeleeHit" | "GainRageOnMeleeHit" | "MeleeHitRage")
+            && m.number().unwrap_or(1.0) > 0.0
+        {
+            out.has_rage_on_hit = true;
             continue;
         }
 
@@ -655,6 +684,26 @@ fn apply_squire_special_line(raw_line: &str, out: &mut SquireSlotStats) -> bool 
         if let Some((amt, _)) = take_first_num(&lower) {
             out.finality_guard_amount = out.finality_guard_amount.max(amt);
         }
+        return true;
+    }
+    // Abyssus: "Every Rage also grants 1 to 4 Added Physical Damage to Melee Attacks"
+    if lower.contains("every rage") && lower.contains("physical damage") {
+        if let Some((lo, rest)) = take_first_num(&lower) {
+            if let Some((hi, _)) = take_first_num(rest) {
+                out.phys_per_rage_min += lo;
+                out.phys_per_rage_max += hi;
+                return true;
+            }
+        }
+    }
+    // The Master's Reach: "Eat a Soul when you Hit an enemy with an Open Weakness"
+    if lower.contains("eat a soul when you hit") {
+        out.has_soul_eater = true;
+        return true;
+    }
+    // Squire Gloves/Boots Rage on Hit rune ("Gain 1 Rage on Melee Hit" / "Gain 1 Rage on Hit")
+    if lower.contains("rage on melee hit") || lower.contains("rage on hit") {
+        out.has_rage_on_hit = true;
         return true;
     }
     false
@@ -980,5 +1029,32 @@ mod tests {
         assert_eq!(d.melee_skill_levels, 3);
         assert_eq!(d.inc_ele_damage_pct, 55.0);
         assert_eq!(d.gain_as_extra_rand_pct, 20.0);
+    }
+
+    #[test]
+    fn parse_squire_abyssus_masters_reach_and_glove_rage_on_hit() {
+        let abyssus = pob2_model::itemtext::parse(
+            5,
+            "Rarity: UNIQUE\nAbyssus\nEzomyte Burgonet\nImplicits: 0\n+40% to Critical Damage Bonus\nEvery Rage also grants 1 to 4 Added Physical Damage to Melee Attacks\n+4 to maximum Rage",
+        );
+        let a = parse_squire_item(None, None, "Helmet", &abyssus);
+        assert_eq!((a.phys_per_rage_min, a.phys_per_rage_max), (1.0, 4.0));
+        assert_eq!(a.max_rage_add, 4.0);
+        assert_eq!(a.crit_multi_add_pct, 40.0);
+
+        let reach = pob2_model::itemtext::parse(
+            6,
+            "Rarity: UNIQUE\nThe Master's Reach\nTethering Bands\nImplicits: 0\nEat a Soul when you Hit an enemy with an Open Weakness",
+        );
+        let r = parse_squire_item(None, None, "Gloves", &reach);
+        assert!(r.has_soul_eater);
+
+        let rage_gloves = pob2_model::itemtext::parse(
+            7,
+            "Rarity: RARE\nRage Palm\nBound Cuffs\nImplicits: 0\nGain 1 Rage on Melee Hit\n+2 to Level of all Melee Skills",
+        );
+        let g = parse_squire_item(None, None, "Gloves", &rage_gloves);
+        assert!(g.has_rage_on_hit);
+        assert_eq!(g.melee_skill_levels, 2);
     }
 }

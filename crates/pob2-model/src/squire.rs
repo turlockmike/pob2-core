@@ -226,6 +226,19 @@ pub fn format_squire_item_text(gear: &SquireSlotGear) -> String {
     if !ele_parts.is_empty() {
         lines.push(format!("Elemental Damage: {}", ele_parts.join(", ")));
     }
+    if gear.fire_max > 0.0 {
+        lines.push(format!("Fire Damage: {}-{}", fmt_num(gear.fire_min), fmt_num(gear.fire_max)));
+    }
+    if gear.cold_max > 0.0 {
+        lines.push(format!("Cold Damage: {}-{}", fmt_num(gear.cold_min), fmt_num(gear.cold_max)));
+    }
+    if gear.lightning_max > 0.0 {
+        lines.push(format!(
+            "Lightning Damage: {}-{}",
+            fmt_num(gear.lightning_min),
+            fmt_num(gear.lightning_max)
+        ));
+    }
     if gear.chaos_max > 0.0 {
         lines.push(format!("Chaos Damage: {}-{}", fmt_num(gear.chaos_min), fmt_num(gear.chaos_max)));
     }
@@ -782,5 +795,14 @@ mod tests {
         attach_squire_gear_json(&mut doc, zero_crit).unwrap();
         let raw = doc.items.values().next().unwrap().raw.as_deref().unwrap();
         assert!(raw.contains("Critical Hit Chance: 0%"), "expected explicit 0% crit header, got:\n{raw}");
+
+        // Tri-elemental weapons must emit per-element tooltip headers so `TooltipHeaders`
+        // overrides base weapon elemental damage accurately without losing or double-counting.
+        let tri_ele = r#"{"schema":"squire-gear/1","slots":{"weapon":{"name":"Bolting","base":"Bolting Quarterstaff","rarity":"RARE","phys_min":55,"phys_max":100,"fire_min":140,"fire_max":240,"cold_min":125,"cold_max":215,"lightning_min":25,"lightning_max":410,"aps":1.45,"crit_chance":13.0}}}"#;
+        attach_squire_gear_json(&mut doc, tri_ele).unwrap();
+        let raw_ele = doc.items.values().next().unwrap().raw.as_deref().unwrap();
+        assert!(raw_ele.contains("Fire Damage: 140-240"), "missing fire header:\n{raw_ele}");
+        assert!(raw_ele.contains("Cold Damage: 125-215"), "missing cold header:\n{raw_ele}");
+        assert!(raw_ele.contains("Lightning Damage: 25-410"), "missing lightning header:\n{raw_ele}");
     }
 }
