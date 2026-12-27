@@ -6,6 +6,7 @@ Thank you for contributing to `pob2-core`. Every change must preserve our three 
 
 - **Rust:** Stable toolchain `>= 1.85` from [rustup.rs](https://rustup.rs) (`rustup target add wasm32-unknown-unknown` for WASM builds). No `git clone --recursive` or submodules are needed; everything builds using Cargo and crates.io.
 - **Node.js:** `>= 20` (for `sdk/ts` and `ui` tests using `node --test`).
+- **Python:** `>= 3.8` (standard library only; `tools/ci/check.py` runs every check).
 - **Bun + Platform WebView:** Required only if building the opt-in PoB Redux desktop app in `apps/pob-redux` (see [apps/pob-redux/README.md](apps/pob-redux/README.md)).
 
 ### Quick Clone & Build

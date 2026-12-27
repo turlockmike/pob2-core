@@ -98,6 +98,7 @@ An unread line on an item or passive is never dropped silently: `summary` report
 | `beyond_pob.batch4_support_stats` | Further unmapped support stats. |
 | `beyond_pob.enduring_legacy_reservation_and_granted_quality` | Enduring Legacy reserves Spirit per socketed Banner, checked against a live character. |
 | `beyond_pob.demon_magus_actor` | The Demon Magus is a minion that casts the socketed Spell. |
+| `beyond_pob.squire_actor` | The Squire is an actor with its gems and gear, partly from assumed numbers. |
 | `beyond_pob.swarm_minion_count` | Swarm skills count their real number of minions. |
 | `beyond_pob.client_spectres` | Spectres that the client allows and PoB2's list lacks. |
 | `beyond_pob.strongbox_strangler_is_not_a_spectre` | A monster that the client does not allow as a Spectre. |
@@ -118,7 +119,7 @@ An unread line on an item or passive is never dropped silently: `summary` report
 
 - Trigger rates of skills that supports trigger, and Energy generation of meta gems, follow an older model than PoB2 0.28.1.
 - PoB2's 0.28.1 rework of leech and its Decay system are not ported.
-- Numbers that the client does not contain are estimates. They live in one named place each and are reported with an `..._estimate` diagnostic, for example the Spirit cost of Spectres.
+- Numbers that the client does not contain are estimates. They live in one named place each and are reported with an `..._estimate` diagnostic, for example the Spirit cost of Spectres and everything the Squire deals. The command line shows these at the default `--diagnostics` level.
 
 ---
 

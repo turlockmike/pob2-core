@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use pob2_data::Severity;
+use pob2_data::{Diagnostic, Severity};
 use pob2_sdk::{OPTIMIZE_KINDS, UPGRADE_KINDS};
 
 pub const USAGE: &str = "\
@@ -109,7 +109,7 @@ global flags:
   --pack PATH                 Data Pack file or directory (else $POB2_PACK, ./packs, exe dir, data dirs)
   --squire-gear FILE          attach squire-gear/1 JSON to the loaded build before evaluation
   --pretty                    indent JSON output
-  --diagnostics LEVEL         none | errors | warnings (default: errors+warnings) | full
+  --diagnostics LEVEL         none | errors | warnings (default: errors, warnings, estimates) | full
   --workers N                 sweep worker threads (default: available cores; ping.workers)
 ";
 
@@ -123,11 +123,12 @@ pub enum DiagLevel {
 }
 
 impl DiagLevel {
-    pub(super) fn keeps(self, s: Severity) -> bool {
+    pub(super) fn keeps(self, d: &Diagnostic) -> bool {
         match self {
             DiagLevel::None => false,
-            DiagLevel::Errors => s == Severity::Error,
-            DiagLevel::Warnings => s != Severity::Info,
+            DiagLevel::Errors => d.severity == Severity::Error,
+            // An estimate needs no action, so it is `info`, but nobody may mistake it for a fact.
+            DiagLevel::Warnings => d.severity != Severity::Info || d.code.ends_with("_estimate"),
             DiagLevel::Full => true,
         }
     }

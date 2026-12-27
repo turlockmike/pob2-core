@@ -176,6 +176,16 @@ fn diagnostics_levels_filter_output() {
     assert!(warn <= full);
 }
 
+/// Without any flag: the Squire's damage and Life rest on assumed numbers, and the output says so.
+#[test]
+fn summary_labels_the_squire_as_an_estimate() {
+    let build = repo().join("crates/pob2-runtime/tests/data/squire_build.xml").display().to_string();
+    let (code, out, err) = run(&["summary", &build], None);
+    assert_eq!(code, 0, "{err}");
+    let out = json_out(&out);
+    assert!(out["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "minion.squire_estimate"), "{}", out["diagnostics"]);
+}
+
 #[test]
 fn usage_errors_exit_2_on_stderr() {
     for args in [&[][..], &["frobnicate"][..], &["info"][..], &["info", "a", "b"][..], &["--bogus"][..], &["pack"][..], &["schema", "a", "b"][..]] {

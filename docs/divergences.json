@@ -311,6 +311,28 @@
       "review_by": "next upstream release"
     },
     {
+      "id": "beyond_pob.squire_actor",
+      "kind": "beyond_pob",
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "fulldps.*",
+          "minion.*"
+        ],
+        "applies_when": "the build summons the Squire (Summon Squire)"
+      },
+      "justification": "PoB2 has no model of the Squire's socketed gems and gear. The engine evaluates it as an actor. Skill damage by level, support values and the Squire's level (the player's less one) come from the game data. Hit rates, uptimes and the growth of base Life by level are not in it: they are measured on one Squire or assumed, and every result carries the diagnostic minion.squire_estimate.",
+      "evidence": {
+        "client": "GrantedEffects and stat sets of the socketed gems; stat mercenary_companion_level_equals_player_level_minus_1 (1.0.1); live client, one level 72 Squire",
+        "rust": "crates/pob2-calc/src/squire/mod.rs; crates/pob2-calc/src/squire/values.rs (every hand-set number, with source and confidence)",
+        "rust_test": "crates/pob2-calc/tests/squire_baseline.rs (the_squire_is_one_level_below_the_player, squire_attacks_and_supports_use_the_values_of_the_game_data)"
+      },
+      "introduced_in": "poe2-1.0-only",
+      "review_by": "next upstream release"
+    },
+    {
       "id": "beyond_pob.swarm_minion_count",
       "kind": "beyond_pob",
       "scope": {

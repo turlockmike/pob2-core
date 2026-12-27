@@ -35,6 +35,7 @@ fn sum_to_beat_counts_the_squires_life_like_the_listing_weights_do() {
     let per_life = life["weight"].as_f64().unwrap();
     let bar = out["sum_to_beat"].as_f64().unwrap();
     assert!(per_life > 0.0, "{life}");
+    assert!(out["estimates"].as_array().unwrap().contains(&json!("squire_combat")), "{}", out["estimates"]);
     assert!((bar - 90.0 * per_life).abs() <= 0.05 * 90.0 * per_life, "sum_to_beat {bar}, 90 Life x {per_life}");
 }
 

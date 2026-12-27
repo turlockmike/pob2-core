@@ -518,9 +518,18 @@ mod estimate {
     /// not the character.
     pub const SQUIRE_LIFE_PER_PCT: f64 = 0.65;
     pub const SQUIRE_LIFE_FLOOR: f64 = 1000.0;
-    /// What the response calls them. Slot probes also have [`super::with_score_floors`].
-    pub const IN_SLOTS: [&str; 4] = ["spirit", "mana_sustain", "squire_life", "score_floors"];
-    pub const IN_UNIQUES: [&str; 2] = ["spirit", "mana_sustain"];
+    /// What the response calls them. Slot probes also have [`super::with_score_floors`], and on a
+    /// Squire build every DPS gain rests on `pob2_calc::squire`'s assumed numbers.
+    const IN_SLOTS: [&str; 4] = ["spirit", "mana_sustain", "squire_life", "score_floors"];
+    const IN_UNIQUES: [&str; 2] = ["spirit", "mana_sustain"];
+
+    pub fn in_slots(uses_squire: bool) -> Vec<&'static str> {
+        IN_SLOTS.into_iter().chain(uses_squire.then_some("squire_combat")).collect()
+    }
+
+    pub fn in_uniques(uses_squire: bool) -> Vec<&'static str> {
+        IN_UNIQUES.into_iter().chain(uses_squire.then_some("squire_combat")).collect()
+    }
 }
 
 struct WeightsCtx<'a> {
@@ -814,7 +823,7 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToke
         "min_weight": trade.min_weight,
         "sum_to_beat": sum_to_beat,
         "linearity_check": linearity_check,
-        "estimates": estimate::IN_SLOTS,
+        "estimates": estimate::in_slots(ctx.traits.uses_squire),
         "weights": weights,
         "probes": run.probes,
         "trade_query": trade.query,
@@ -2569,7 +2578,7 @@ fn compute_unique_weights(
         "league": ctx.league,
         "mode": ctx.mode,
         "dps_metric": ctx.dps_stat,
-        "estimates": estimate::IN_UNIQUES,
+        "estimates": estimate::in_uniques(ctx.traits.uses_squire),
         "variable_lines": variable_out,
         "fixed_lines": lines.fixed,
         "trade_query": trade_query,

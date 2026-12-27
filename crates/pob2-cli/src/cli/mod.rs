@@ -118,7 +118,7 @@ pub(super) fn wall_ms(started: Instant) -> f64 {
 /// Apply `--diagnostics` to the top-level `diagnostics` list of a result object.
 pub fn filter_diagnostics(v: &mut Value, level: DiagLevel) {
     if let Some(Value::Array(list)) = v.get_mut("diagnostics") {
-        list.retain(|d| serde_json::from_value::<Diagnostic>(d.clone()).map(|d| level.keeps(d.severity)).unwrap_or(true));
+        list.retain(|d| serde_json::from_value::<Diagnostic>(d.clone()).map(|d| level.keeps(&d)).unwrap_or(true));
     }
 }
 

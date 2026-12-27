@@ -506,7 +506,7 @@ pub(super) fn batch_cmd(args: &Args, started: Instant) -> i32 {
             let diags: Vec<_> = first
                 .diagnostics
                 .into_iter()
-                .filter(|d| args.diagnostics.keeps(d.severity))
+                .filter(|d| args.diagnostics.keeps(d))
                 .collect();
             results.push(json!({
                 "id": label,

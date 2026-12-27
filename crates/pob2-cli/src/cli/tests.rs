@@ -137,6 +137,10 @@ fn diagnostics_filter_levels() {
     assert_eq!(count(DiagLevel::Errors), 1);
     assert_eq!(count(DiagLevel::Warnings), 2);
     assert_eq!(count(DiagLevel::Full), 3);
+
+    let mut v = json!({ "diagnostics": [{ "code": "x_estimate", "severity": "info", "cap": "CAP-02", "subject": "s", "message": "m" }] });
+    filter_diagnostics(&mut v, DiagLevel::Warnings);
+    assert_eq!(v["diagnostics"].as_array().unwrap().len(), 1, "the default level labels estimates");
 }
 
 #[test]
