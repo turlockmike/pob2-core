@@ -340,6 +340,9 @@ pub struct PassiveSkillRow {
     pub apply_to_armour: bool,
     pub granted_skill: Option<usize>,
     pub constraint_nodes: Vec<usize>,
+    /// Which `PassiveSkillVariants` set the player picks from, for quest rewards and ascendancy
+    /// nodes that offer a choice.
+    pub variant_type: Option<usize>,
     pub stats: Vec<usize>,
     pub stat_values: Vec<i32>,
 }
@@ -369,6 +372,7 @@ pub fn decode_passive_skills(t: &Dat64Table) -> Vec<PassiveSkillRow> {
             apply_to_armour: t.get_bool(r, "ApplyToArmour?"),
             granted_skill: t.get_key(r, "GrantedSkill"),
             constraint_nodes: t.get_short_key_list(r, "ConstraintNode"),
+            variant_type: t.cols.contains_key("VariantType").then(|| t.get_key(r, "VariantType")).flatten(),
             stats: t.get_key_list(r, "Stats"),
             stat_values: vec![
                 t.get_i32(r, "Stat1"),

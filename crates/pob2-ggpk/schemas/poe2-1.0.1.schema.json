@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "game_version": "1.0.0",
-  "steam_build_id": "27308842",
+  "game_version": "1.0.1",
+  "steam_build_id": "27643583",
   "sentinel_hex": "bbbbbbbbbbbbbbbb",
   "tables": {
     "ActiveSkillType": {
@@ -4867,6 +4867,13 @@
           "list": false
         },
         {
+          "name": "VariantType",
+          "offset": 419,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkillVariantTypes"
+        },
+        {
           "name": "QuestFlag",
           "offset": 439,
           "kind": "Key",
@@ -6248,6 +6255,139 @@
           "name": "StartNodeId",
           "offset": 88,
           "kind": "String"
+        }
+      ]
+    },
+    "Tags": {
+      "path": "data/balance/tags.datc64",
+      "row_size": 44,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Hash32",
+          "offset": 8,
+          "kind": "UInt",
+          "list": false
+        },
+        {
+          "name": "DisplayText",
+          "offset": 12,
+          "kind": "String",
+          "list": false
+        }
+      ]
+    },
+    "ModFamily": {
+      "path": "data/balance/modfamily.datc64",
+      "row_size": 8,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        }
+      ]
+    },
+    "ModType": {
+      "path": "data/balance/modtype.datc64",
+      "row_size": 41,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Stats",
+          "offset": 8,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        }
+      ]
+    },
+    "CharacterSkillDisplayMods": {
+      "path": "data/balance/characterskilldisplaymods.datc64",
+      "row_size": 33,
+      "columns": [
+        {
+          "name": "Mod",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "SkillGem",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SkillGems"
+        },
+        {
+          "name": "OffHandOnly",
+          "offset": 32,
+          "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "UtilityFlaskBuffs": {
+      "path": "data/balance/utilityflaskbuffs.datc64",
+      "row_size": 64,
+      "columns": [
+        {
+          "name": "BuffDefinitionsKey",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BuffDefinitions"
+        },
+        {
+          "name": "StatValues",
+          "offset": 16,
+          "kind": "Int",
+          "list": true
+        }
+      ]
+    },
+    "PassiveSkillVariants": {
+      "path": "data/balance/passiveskillvariants.datc64",
+      "row_size": 32,
+      "columns": [
+        {
+          "name": "Type",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkillVariantTypes"
+        },
+        {
+          "name": "Variant",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkills"
+        }
+      ]
+    },
+    "PassiveSkillQuestStaticRewards": {
+      "path": "data/balance/passiveskillqueststaticrewards.datc64",
+      "row_size": 89,
+      "columns": [
+        {
+          "name": "PassiveSkill",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkills"
         }
       ]
     }

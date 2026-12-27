@@ -349,6 +349,19 @@ impl Pack {
     pub fn base(&self, name: &str) -> Option<&Base> {
         by_sym(&self.symbols, &self.items.bases, name, |b| b.name)
     }
+    /// Whether `affix` can roll on an item with these (lower-case) base tags: the first spawn tag
+    /// the item has decides, as in game. Mods without spawn tags are not restricted.
+    pub fn affix_rolls_on(&self, affix: &Affix, tags: &std::collections::BTreeSet<String>) -> bool {
+        if affix.weight_keys.is_empty() {
+            return true;
+        }
+        affix
+            .weight_keys
+            .iter()
+            .zip(&affix.weight_vals)
+            .find(|(k, _)| tags.contains(&self.str(**k).to_ascii_lowercase()))
+            .is_some_and(|(_, w)| *w > 0.0)
+    }
     pub fn uniques_by_name(&self, name: &str) -> Vec<&Unique> {
         lookup(&self.symbols, &self.indexes.unique_by_name, &fold_key(name))
             .iter()

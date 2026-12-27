@@ -27,6 +27,8 @@ pub mod node_flags {
     pub const APPLY_TO_ARMOUR: u32 = 1 << 12;
     pub const CONTAIN_JEWEL_SOCKET: u32 = 1 << 13;
     pub const CLASS_START: u32 = 1 << 14;
+    /// Granted by a quest; effects that scale passive skills leave it alone.
+    pub const QUEST_REWARD: u32 = 1 << 15;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,7 +277,8 @@ pub struct Unique {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Affix {
     pub id: Sym,
-    /// Pool key (`Item`, `Exclusive`, `Jewel`, `Flask`, `Charm`, `Corruption`, `Desecrated`, `IncursionLimb`).
+    /// Pool key (`Item`, `Exclusive`, `Jewel`, `Flask`, `Charm`, `Corruption`, `Desecrated`,
+    /// `AssassinCoin`, `Bloodmarked`).
     pub pool: Sym,
     pub kind: Option<Sym>,
     pub affix: Option<Sym>,

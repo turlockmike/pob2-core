@@ -230,8 +230,8 @@ mod tests {
 
     #[test]
     fn resolves_committed_schema_assets() {
-        assert!(resolve_schema_asset("poe2-0.5.5h.schema.json").is_some());
-        assert!(resolve_schema_asset("skill-stat-map-0.5.5h.json").is_some());
-        assert!(resolve_schema_asset("uniques-0.5.5h.json").is_some());
+        assert!(resolve_schema_asset("poe2-1.0.1.schema.json").is_some());
+        assert!(resolve_schema_asset("skill-stat-map-1.0.1.json").is_some());
+        assert!(resolve_schema_asset("uniques-1.0.1.json").is_some());
     }
 }

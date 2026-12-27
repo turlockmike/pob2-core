@@ -123,6 +123,8 @@ pub struct ConfigOptionSemantic {
 pub struct SemanticBundle {
     pub schema_version: u32,
     pub game_version: String,
+    /// PathOfBuilding-PoE2 commit the semantics were exported from; becomes the pack's `fork_commit`.
+    pub upstream_commit: String,
     pub skill_stat_map: BTreeMap<String, J>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skill_allowlist: Vec<String>,
@@ -146,6 +148,53 @@ impl SemanticBundle {
         let txt = fs::read_to_string(path)
             .map_err(|e| format!("read semantics {}: {e}", path.display()))?;
         serde_json::from_str(&txt).map_err(|e| format!("parse semantics {}: {e}", path.display()))
+    }
+}
+
+/// pob2-core's own additions to a [`SemanticBundle`] (`schemas/semantics-extensions-<version>.json`):
+/// stats and minions the client has but PoB2 does not model. `evidence` says why each one is right.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SemanticExtensions {
+    pub description: String,
+    pub evidence: BTreeMap<String, String>,
+    pub skill_stat_map: BTreeMap<String, J>,
+    /// `minionList` of a skill that has none in the bundle.
+    pub minion_lists: BTreeMap<String, Vec<String>>,
+    pub minions: Vec<MinionSemanticEntry>,
+}
+
+impl SemanticExtensions {
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let txt = fs::read_to_string(path).map_err(|e| format!("read semantic extensions {}: {e}", path.display()))?;
+        serde_json::from_str(&txt).map_err(|e| format!("parse semantic extensions {}: {e}", path.display()))
+    }
+}
+
+impl SemanticBundle {
+    /// Merge pob2-core's additions. An addition that the bundle already has is an error: PoB2 closed
+    /// the gap, so the addition must be reviewed and dropped rather than override it unnoticed.
+    pub fn extend(&mut self, ext: &SemanticExtensions) -> Result<(), String> {
+        let taken = |what: &str, k: &str| Err(format!("semantic extension {what} {k:?} is already in the bundle; compare the two and drop the extension"));
+        for (k, v) in &ext.skill_stat_map {
+            if self.skill_stat_map.insert(k.clone(), v.clone()).is_some() {
+                return taken("stat", k);
+            }
+        }
+        for (k, list) in &ext.minion_lists {
+            let ov = self.skill_overlays.entry(k.clone()).or_default();
+            if ov.minion_list.as_ref().is_some_and(|l| !l.is_empty()) {
+                return taken("minion list", k);
+            }
+            ov.minion_list = Some(list.clone());
+        }
+        for m in &ext.minions {
+            if self.minions.iter().any(|x| x.id == m.id) {
+                return taken("minion", &m.id);
+            }
+            self.minions.push(m.clone());
+        }
+        Ok(())
     }
 }
 
@@ -383,6 +432,7 @@ pub fn export_semantics_from_pack(
     Ok(SemanticBundle {
         schema_version: 1,
         game_version: game_version.to_string(),
+        upstream_commit: pack.header().fork_commit.clone(),
         skill_stat_map,
         skill_allowlist,
         skill_overlays,
@@ -547,5 +597,29 @@ mod tests {
         let encoded = serde_json::to_string(&bundle).expect("ser");
         let decoded: SemanticBundle = serde_json::from_str(&encoded).expect("de");
         assert_eq!(decoded.game_version, "0.5.5h");
+    }
+
+    #[test]
+    fn extensions_add_to_the_bundle_but_never_override_it() {
+        let ext: SemanticExtensions = serde_json::from_value(json!({
+            "description": "", "evidence": {}, "skill_stat_map": {"new_stat": []}, "minion_lists": {"S": ["M"]}, "minions": []
+        }))
+        .unwrap();
+        let mut b = SemanticBundle::default();
+        b.extend(&ext).unwrap();
+        assert!(b.skill_stat_map.contains_key("new_stat"));
+        assert_eq!(b.skill_overlays["S"].minion_list.as_deref(), Some(&["M".to_string()][..]));
+        assert!(b.extend(&ext).unwrap_err().contains("already in the bundle"));
+    }
+
+    #[test]
+    fn committed_extensions_fit_the_committed_bundle_and_are_all_explained() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("schemas");
+        let mut b = SemanticBundle::load(&dir.join("skill-stat-map-1.0.1.json")).unwrap();
+        let ext = SemanticExtensions::load(&dir.join("semantics-extensions-1.0.1.json")).unwrap();
+        b.extend(&ext).unwrap();
+        for k in ext.skill_stat_map.keys().chain(ext.minion_lists.keys()) {
+            assert!(ext.evidence.contains_key(k), "{k} has no evidence");
+        }
     }
 }

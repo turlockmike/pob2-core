@@ -5,16 +5,16 @@ use pob2_data::{Interner, Value};
 use serde_json::{json, Map, Value as J};
 use std::collections::HashMap;
 
-/// Canonical 0.5.5h `SkillType` name → ID table matching `parser-rules-0.5.5h.p2pr.deflate`
-/// and `pob2-calc`'s pinned `SKILL_TYPE_*` constants.
-const CANONICAL_SKILL_TYPES_JSON: &str = include_str!("../../schemas/skill-types-0.5.5h.json");
+/// Canonical `SkillType` name → ID table (PoB2 0.28.1 `Data/Global.lua`), matching the ids in
+/// `parser-rules-1.0.1.p2pr.deflate` and `pob2-calc`'s pinned `SKILL_TYPE_*` constants.
+const CANONICAL_SKILL_TYPES_JSON: &str = include_str!("../../schemas/skill-types-1.0.1.json");
 
 /// Map each row of `ActiveSkillType.datc64` to its canonical `SkillType` numeric ID so
 /// `parser-rules` `Tag::SkillType` numbers stay aligned even when GGPK adds/reorders rows
-/// between PoE2 patches (e.g. 0.5.5h → 1.0 shifted 280 of 290 `ActiveSkillType` rows).
+/// between PoE2 patches.
 pub(super) fn build_skill_type_id_map(ast_tbl: &Dat64Table) -> (Vec<u32>, Map<String, J>) {
     let canonical: HashMap<String, u32> =
-        serde_json::from_str(CANONICAL_SKILL_TYPES_JSON).unwrap_or_default();
+        serde_json::from_str(CANONICAL_SKILL_TYPES_JSON).expect("committed skill-types JSON");
     let mut next_id: u32 = canonical.values().copied().max().unwrap_or(0) + 1;
     let mut row_to_id = Vec::with_capacity(ast_tbl.row_count);
     let mut skill_type_map = Map::new();

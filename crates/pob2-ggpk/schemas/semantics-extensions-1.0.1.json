@@ -1,0 +1,86 @@
+{
+  "description": "pob2-core additions on top of skill-stat-map-1.0.1.json (upstream PathOfBuilding-PoE2 0.28.1). Merged by build-pack, which fails when an entry here also exists upstream, so a gap upstream closes is dropped instead of silently overriding it.",
+  "evidence": {
+    "active_skill_hidden_minion_damage_+%_final": "Client stat in the constant stats of e.g. Raging Spirits and Skeletal Arsonists (25). Upstream has no SkillStatMap entry, so the 25% more minion damage is dropped.",
+    "inflict_impale_X_times_on_hit": "Client stat text 'Inflict Impale {0} times on Hit'. Upstream has no SkillStatMap entry.",
+    "DemonMagusPlayer": "Upstream has no minionList for Summon Demon Magus, so the Magus itself deals no damage there. Life 300, damage 100, attack time 1000 ms and movement speed 37 are the client MonsterVarieties row Metadata/Monsters/Companions/DemonMagusPlayerSummoned. ESTIMATE: that row grants no skills; MinionMelee stands in for its default attack."
+  },
+  "skill_stat_map": {
+    "active_skill_hidden_minion_damage_+%_final": [
+      {
+        "$ctor": "mod",
+        "flags": 0,
+        "keywordFlags": 0,
+        "name": "MinionModifier",
+        "tags": [],
+        "type": "LIST",
+        "value": {
+          "mod": {
+            "$ctor": "mod",
+            "flags": 0,
+            "keywordFlags": 0,
+            "name": "Damage",
+            "tags": [],
+            "type": "MORE"
+          }
+        }
+      }
+    ],
+    "inflict_impale_X_times_on_hit": {
+      "1": {
+        "$ctor": "mod",
+        "flags": 1,
+        "keywordFlags": 0,
+        "name": "ImpaleChance",
+        "tags": [],
+        "type": "BASE"
+      },
+      "mult": 100
+    }
+  },
+  "minion_lists": {
+    "DemonMagusPlayer": [
+      "DemonMagusPlayerSummoned"
+    ]
+  },
+  "minions": [
+    {
+      "id": "DemonMagusPlayerSummoned",
+      "name": "Demon Magus",
+      "life": 3.0,
+      "damage": 1.0,
+      "spectre_reservation": 50.0,
+      "companion_reservation": 30.0,
+      "monster_category": "Demon",
+      "monster_tags": [
+        "demon",
+        "medium_movement",
+        "Unarmed_onhit_audio"
+      ],
+      "skill_list": [
+        "MinionMelee"
+      ],
+      "stats": {
+        "accuracy": 1,
+        "armour": 0.0,
+        "attackRange": 10,
+        "attackTime": 1.0,
+        "baseDamageIgnoresAttackSpeed": true,
+        "baseMovementSpeed": 37,
+        "chaosResist": 0,
+        "coldResist": 0,
+        "companionChaosResist": 0,
+        "companionColdResist": 0,
+        "companionFireResist": 0,
+        "companionLightningResist": 0,
+        "critChance": 5,
+        "damageSpread": 0.2,
+        "evasion": 0.0,
+        "fireResist": 0,
+        "lightningResist": 0,
+        "modList": [],
+        "spawnLocation": []
+      }
+    }
+  ]
+}

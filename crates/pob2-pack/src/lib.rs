@@ -95,3 +95,33 @@ pub fn run_exporter(luajit: &str, exporter: &Path, fork: &Path, out: &Path) -> R
     }
     Ok(())
 }
+
+/// The items section of a pack as JSON with every symbol resolved (`pob2-pack dump-items`), so two
+/// packs, or a pack and another tool's export, can be compared by ID.
+pub fn items_json(pack: &pob2_data::Pack) -> J {
+    let strs = |v: &[pob2_data::Sym]| -> Vec<&str> { v.iter().map(|&s| pack.str(s)).collect() };
+    let it = pack.items();
+    serde_json::json!({
+        "bases": it.bases.iter().map(|b| serde_json::json!({
+            "name": pack.str(b.name), "type": pack.str(b.item_type), "sub_type": pack.opt_str(b.sub_type),
+            "tags": strs(&b.tags), "implicit": pack.opt_str(b.implicit), "quality": b.quality,
+            "socket_limit": b.socket_limit, "spirit": b.spirit, "charm_limit": b.charm_limit,
+            "hidden": b.hidden, "extra": b.extra.to_json(pack.symbols()),
+        })).collect::<Vec<_>>(),
+        "affixes": it.affixes.iter().map(|a| serde_json::json!({
+            "id": pack.str(a.id), "pool": pack.str(a.pool), "kind": pack.opt_str(a.kind), "affix": pack.opt_str(a.affix),
+            "group": pack.opt_str(a.group), "level": a.level, "lines": strs(&a.lines), "stat_order": a.stat_order,
+            "mod_tags": strs(&a.mod_tags), "weight_keys": strs(&a.weight_keys), "weight_vals": a.weight_vals,
+            "extra": a.extra.to_json(pack.symbols()),
+        })).collect::<Vec<_>>(),
+        "uniques": it.uniques.iter().map(|u| serde_json::json!({
+            "name": pack.str(u.name), "base": pack.str(u.base), "base_resolved": u.base_resolved,
+            "variants": strs(&u.variants), "implicits": u.implicits, "lines": strs(&u.lines),
+            "meta": u.meta.iter().map(|&(k, v)| [pack.str(k), pack.str(v)]).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "runes": it.runes.iter().map(|r| serde_json::json!({
+            "name": pack.str(r.name), "slot": pack.str(r.slot), "kind": pack.str(r.kind), "level_req": r.level_req,
+            "lines": strs(&r.lines), "bonded_lines": strs(&r.bonded_lines), "limit": r.limit,
+        })).collect::<Vec<_>>(),
+    })
+}

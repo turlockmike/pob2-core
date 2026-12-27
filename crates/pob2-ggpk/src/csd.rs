@@ -265,6 +265,12 @@ impl CsdDatabase {
 
     /// Render a map of `stat_id -> (min, max)` into human-readable English lines (matching PoB2 `statdesc.lua`).
     pub fn describe_stats(&self, stats: &BTreeMap<String, (i64, i64)>) -> Vec<String> {
+        self.describe_stats_ordered(stats).into_iter().map(|(_, line)| line).collect()
+    }
+
+    /// [`Self::describe_stats`] with each line's sort position: the descriptor's order, plus 0.1
+    /// for every further line of a multi-line description (PoB2's `statOrder`).
+    pub fn describe_stats_ordered(&self, stats: &BTreeMap<String, (i64, i64)>) -> Vec<(f64, String)> {
         let mut active_descs: BTreeSet<usize> = BTreeSet::new();
         for (sid, &(mn, mx)) in stats {
             if mn == 0 && mx == 0 {
@@ -304,14 +310,14 @@ impl CsdDatabase {
 
             if let Some(rule) = matched {
                 let rendered = render_rule(rule, &raw_vals);
-                for line in rendered.split("\\n") {
+                for (n, line) in rendered.split("\\n").enumerate() {
                     let clean = strip_ggg_markup(line)
                         .trim()
                         .trim_start_matches('\u{2022}')
                         .trim()
                         .to_string();
                     if !clean.is_empty() {
-                        out.push(clean);
+                        out.push((desc.order as f64 + n as f64 / 10.0, clean));
                     }
                 }
             }
@@ -512,6 +518,8 @@ fn render_rule(rule: &DescRule, raw_vals: &[(i64, i64)]) -> String {
                 };
                 if let Some(&(mn, mx, flt)) = vals.get(vidx) {
                     let plus = fmt.contains('+');
+                    // `{0:-d}` also asks for the sign outside a rolled range.
+                    let signed = plus || fmt.contains('-');
                     let s = if (mn - mx).abs() < 1e-9 {
                         let num = format_num(mn, flt);
                         if plus && mn >= 0.0 && !num.starts_with('+') {
@@ -519,7 +527,7 @@ fn render_rule(rule: &DescRule, raw_vals: &[(i64, i64)]) -> String {
                         } else {
                             num
                         }
-                    } else if plus {
+                    } else if signed {
                         if mx < 0.0 {
                             format!("-({}-{})", format_num(-mn, flt), format_num(-mx, flt))
                         } else {
@@ -598,6 +606,23 @@ description
                 "8% reduced Attack Speed",
             ]
         );
+    }
+
+    #[test]
+    fn negative_ranges_keep_their_sign_outside_the_brackets() {
+        let mut db = CsdDatabase::default();
+        db.parse_text(
+            "description\n\t1 a\n\t1\n\t\t# \"applies {0:-d}%% to Resistance\"\n\
+             description\n\t1 b\n\t1\n\t\t# \"line one {0}\\nline two\"\n",
+        );
+        let stats = BTreeMap::from([("a".to_string(), (-15, -10)), ("b".to_string(), (3, 3))]);
+        assert_eq!(
+            db.describe_stats_ordered(&stats).iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>(),
+            ["applies -(15-10)% to Resistance", "line one 3", "line two"]
+        );
+        let orders: Vec<f64> = db.describe_stats_ordered(&stats).iter().map(|(o, _)| *o).collect();
+        assert!((orders[2] - orders[1] - 0.1).abs() < 1e-9, "{orders:?}");
+        assert!(orders[1] - orders[0] >= 1.0, "{orders:?}");
     }
 
     #[test]

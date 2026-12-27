@@ -32,16 +32,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-const DEFAULT_SCHEMA_NAME: &str = "poe2-0.5.5h.schema.json";
-const DEFAULT_SEMANTICS_NAME: &str = "skill-stat-map-0.5.5h.json";
-const DEFAULT_UNIQUES_NAME: &str = "uniques-0.5.5h.json";
-const DEFAULT_PARSER_RULES_NAME: &str = "parser-rules-0.5.5h.p2pr.deflate";
-const DEFAULT_CONFIG_RULES_NAME: &str = "config-rules-0.5.5h.p2cr.deflate";
+const DEFAULT_SCHEMA_NAME: &str = "poe2-1.0.1.schema.json";
+const DEFAULT_SEMANTICS_NAME: &str = "skill-stat-map-1.0.1.json";
+const DEFAULT_UNIQUES_NAME: &str = "uniques-1.0.1.json";
+const DEFAULT_PARSER_RULES_NAME: &str = "parser-rules-1.0.1.p2pr.deflate";
+const DEFAULT_CONFIG_RULES_NAME: &str = "config-rules-1.0.1.p2cr.deflate";
 
 const USAGE: &str = "pob2-ggpk — build or inspect a PoE2 Data Pack directly from a local PoE2 install
 
 usage:
-  pob2-ggpk build-pack [--poe2 DIR] [--out packs/poe2-0_5.pack]
+  pob2-ggpk build-pack [--poe2 DIR] [--out packs/poe2-1_0.pack]
                        [--schema FILE] [--semantics FILE] [--uniques-catalog FILE]
                        [--parser-rules FILE] [--config-rules FILE] [--no-rules]
                        [--overlay FILE]... [--game-version VERSION]
@@ -50,16 +50,16 @@ usage:
       --game-version labels the pack when the client is newer than the schema's version
       (e.g. 1.0.1 data read with the unchanged 1.0.0 table layout).
 
-  pob2-ggpk verify-pack [--poe2 DIR] [--ref packs/poe2-0_5.pack] [--out FILE]
+  pob2-ggpk verify-pack [--poe2 DIR] [--ref packs/poe2-1_0.pack] [--out FILE]
                         [--semantics FILE] [--uniques-catalog FILE] [--overlay FILE]...
-  pob2-ggpk smoke-calc  [--poe2 DIR] [--build FILE] [--ref-pack packs/poe2-0_5.pack]
-  pob2-ggpk verify-corpus [--poe2 DIR] [--corpus FILE] [--ref-pack packs/poe2-0_5.pack]
-  pob2-ggpk export-semantics [--pack packs/poe2-0_5.pack] [--out FILE]
-  pob2-ggpk export-uniques   [--pack packs/poe2-0_5.pack] [--out FILE]
-  pob2-ggpk export-rules     [--pack packs/poe2-0_5.pack] [--out-dir crates/pob2-ggpk/schemas]
+  pob2-ggpk smoke-calc  [--poe2 DIR] [--build FILE] [--ref-pack packs/poe2-1_0.pack]
+  pob2-ggpk verify-corpus [--poe2 DIR] [--corpus FILE] [--ref-pack packs/poe2-1_0.pack]
+  pob2-ggpk export-semantics [--pack packs/poe2-1_0.pack] [--out FILE]
+  pob2-ggpk export-uniques   [--pack packs/poe2-1_0.pack] [--out FILE]
+  pob2-ggpk export-rules     [--pack packs/poe2-1_0.pack] [--out-dir crates/pob2-ggpk/schemas]
   pob2-ggpk inventory        [--poe2 DIR] [--schema FILE] [--out FILE]
   pob2-ggpk extract-raw      [--poe2 DIR] --out-dir DIR [--path VPATH]...
-  pob2-ggpk dump-lists       [--poe2 DIR] [--schema FILE] [--ref packs/poe2-0_5.pack] --out-dir DIR
+  pob2-ggpk dump-lists       [--poe2 DIR] [--schema FILE] [--ref packs/poe2-1_0.pack] --out-dir DIR
   pob2-ggpk [--poe2 DIR] [--audit-schema] [--help]";
 
 #[derive(Debug, Default)]
@@ -110,8 +110,8 @@ struct ExtendedReport {
 fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> {
     let mut a = CliArgs {
         poe2_path: PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"),
-        schema_path: PathBuf::from("crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json"),
-        pack_path: PathBuf::from("packs/poe2-0_5.pack"),
+        schema_path: PathBuf::from("crates/pob2-ggpk/schemas/poe2-1.0.1.schema.json"),
+        pack_path: PathBuf::from("packs/poe2-1_0.pack"),
         build_path: PathBuf::from("fixtures/moonlaif.char.json"),
         corpus_path: PathBuf::from("fixtures/archetypes/corpus.json"),
         ..CliArgs::default()
@@ -197,7 +197,17 @@ fn resolve_poe2_path(args: &CliArgs) -> Result<PathBuf, String> {
     detect_poe2_dir()
 }
 
-/// Resolve schema file (explicit `--schema` or default `crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json`).
+/// An explicitly given asset path, or the committed one of that name. Never silently absent.
+fn asset(given: &Option<PathBuf>, name: &str) -> Result<PathBuf, String> {
+    given.clone().or_else(|| resolve_schema_asset(name)).ok_or_else(|| format!("{name} not found under crates/pob2-ggpk/schemas"))
+}
+
+/// The game version the client schema was written for.
+fn schema_version(args: &CliArgs) -> Result<String, String> {
+    Ok(SchemaFile::load(&resolve_schema_path(args)?)?.game_version)
+}
+
+/// Resolve schema file (explicit `--schema` or default `crates/pob2-ggpk/schemas/poe2-1.0.1.schema.json`).
 fn resolve_schema_path(args: &CliArgs) -> Result<PathBuf, String> {
     if args.schema_explicit {
         return Ok(args.schema_path.clone());
@@ -356,7 +366,7 @@ struct DatTableSummary {
     row_count: usize,
     row_size: Option<usize>,
     uneven: bool,
-    in_0_5_schema: bool,
+    in_schema: bool,
 }
 
 #[derive(Serialize)]
@@ -373,7 +383,7 @@ struct InventoryReport {
     extensions: BTreeMap<String, DirStat>,
     dat_tables: Vec<DatTableSummary>,
     new_dat_tables: Vec<String>,
-    missing_0_5_tables: Vec<String>,
+    missing_tables: Vec<String>,
     schema_ok: Vec<String>,
     schema_drifts: Vec<String>,
     csd_files: Vec<String>,
@@ -489,20 +499,20 @@ fn run_inventory(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
             row_count,
             row_size,
             uneven,
-            in_0_5_schema: in_schema,
+            in_schema,
         });
     }
 
     let mut schema_ok = Vec::new();
     let mut schema_drifts = Vec::new();
-    let mut missing_0_5_tables = Vec::new();
+    let mut missing_tables = Vec::new();
     for (tname, tschema) in &schema.tables {
         match idx.extract(&tschema.path, &mut codecs) {
             Ok(raw) => match Dat64Table::parse(tname, raw, tschema) {
                 Ok(tbl) => schema_ok.push(format!("{tname} ({} rows, {} B/row)", tbl.row_count, tbl.row_size)),
                 Err(e) => schema_drifts.push(e.to_string()),
             },
-            Err(e) => missing_0_5_tables.push(format!("{tname}: {} ({e})", tschema.path)),
+            Err(e) => missing_tables.push(format!("{tname}: {} ({e})", tschema.path)),
         }
     }
 
@@ -530,18 +540,18 @@ fn run_inventory(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
         println!("  {k:<36} {:>6} files  {:>8.2} MiB", v.files, v.bytes as f64 / 1_048_576.0);
     }
     println!(
-        "Core tables: balance+.datc64={} (new_vs_0.5={}) | .csd={} | .psg={}",
+        "Core tables: balance+.datc64={} (not_in_schema={}) | .csd={} | .psg={}",
         dat_tables.len(),
         new_dat_tables.len(),
         csd_files.len(),
         psg_files.len()
     );
     println!(
-        "0.5.5h schema audit ({} tables): ok={} drifted={} missing={}",
+        "schema audit ({} tables): ok={} drifted={} missing={}",
         schema.tables.len(),
         schema_ok.len(),
         schema_drifts.len(),
-        missing_0_5_tables.len()
+        missing_tables.len()
     );
 
     let report = InventoryReport {
@@ -557,7 +567,7 @@ fn run_inventory(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
         extensions,
         dat_tables,
         new_dat_tables,
-        missing_0_5_tables,
+        missing_tables,
         schema_ok,
         schema_drifts,
         csd_files: csd_files.into_iter().collect(),
@@ -644,52 +654,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.build_pack {
         let poe2_path = resolve_poe2_path(&args)?;
         let schema_path = resolve_schema_path(&args)?;
-        let is_1_0_schema = schema_path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .is_some_and(|n| n.contains("1.0"));
-        let semantics_path = args.semantics_path.clone().or_else(|| {
-            if is_1_0_schema {
-                resolve_schema_asset("skill-stat-map-1.0.0.json")
-                    .or_else(|| resolve_schema_asset(DEFAULT_SEMANTICS_NAME))
-            } else {
-                resolve_schema_asset(DEFAULT_SEMANTICS_NAME)
-            }
-        });
-        let uniques_path = args.uniques_catalog.clone().or_else(|| {
-            if is_1_0_schema {
-                resolve_schema_asset("uniques-1.0.0.json")
-                    .or_else(|| resolve_schema_asset(DEFAULT_UNIQUES_NAME))
-            } else {
-                resolve_schema_asset(DEFAULT_UNIQUES_NAME)
-            }
-        });
+        let semantics_path = asset(&args.semantics_path, DEFAULT_SEMANTICS_NAME)?;
+        let uniques_path = asset(&args.uniques_catalog, DEFAULT_UNIQUES_NAME)?;
         let out_path = args
             .pack_out
             .clone()
-            .unwrap_or_else(|| PathBuf::from("packs/poe2-0_5.pack"));
+            .unwrap_or_else(|| PathBuf::from("packs/poe2-1_0.pack"));
 
         let built = build_pack_from_client_as_version(
             &poe2_path,
             &schema_path,
-            uniques_path.as_deref(),
-            semantics_path.as_deref(),
+            Some(&uniques_path),
+            Some(&semantics_path),
             &args.overlays,
             args.game_version.as_deref(),
         )?;
         let (final_bytes, schema_ver) = if args.no_rules {
             (built.pack_bytes, 1u32)
         } else {
-            let p_path = args
-                .parser_rules
-                .clone()
-                .or_else(|| resolve_schema_asset(DEFAULT_PARSER_RULES_NAME))
-                .ok_or("parser rules not found; pass --parser-rules or --no-rules")?;
-            let c_path = args
-                .config_rules
-                .clone()
-                .or_else(|| resolve_schema_asset(DEFAULT_CONFIG_RULES_NAME))
-                .ok_or("config rules not found; pass --config-rules or --no-rules")?;
+            let p_path = asset(&args.parser_rules, DEFAULT_PARSER_RULES_NAME)?;
+            let c_path = asset(&args.config_rules, DEFAULT_CONFIG_RULES_NAME)?;
             (embed_rules_into_pack(&built.pack_bytes, &p_path, &c_path)?, 2u32)
         };
         if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -728,10 +712,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
-        let bundle = export_semantics_from_pack(&ref_pack, "0.5.5h", &known_ge)?;
+        let bundle = export_semantics_from_pack(&ref_pack, &schema_version(&args)?, &known_ge)?;
         let out_path = args
             .pack_out
-            .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas/skill-stat-map-0.5.5h.json"));
+            .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas/skill-stat-map-1.0.1.json"));
         let txt = serde_json::to_string(&bundle)?;
         fs::write(&out_path, &txt)?;
         println!(
@@ -752,7 +736,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let ref_bytes = fs::read(&args.pack_path)?;
         let ref_pack = Pack::from_bytes(ref_bytes)?;
         let mut client_names: BTreeSet<String> = BTreeSet::new();
-        let mut game_version = "0.5.5h".to_string();
+        let mut game_version = ref_pack.header().game_version.clone();
         if args.poe2_path.exists() && args.schema_path.exists() {
             let schema = SchemaFile::load(&args.schema_path)?;
             game_version = schema.game_version.clone();
@@ -786,7 +770,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let cat = export_unique_catalog_from_pack(&ref_pack, &client_names, &game_version);
         let out_path = args
             .pack_out
-            .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas/uniques-0.5.5h.json"));
+            .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas/uniques-1.0.1.json"));
         let txt = serde_json::to_string_pretty(&cat)? + "\n";
         fs::write(&out_path, &txt)?;
         println!(
@@ -856,7 +840,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let rep = verify_pack_against_ref(&built, &args.pack_path)?;
         println!(
-            "=== pob2-ggpk verify-pack (zero-PoB 0.5.5h -> pob2_data::Pack::from_bytes + verify()) ==="
+            "=== pob2-ggpk verify-pack (zero-PoB pack -> pob2_data::Pack::from_bytes + verify()) ==="
         );
         println!(
             "  Pack bytes: {:.2} MB (built={} vs ref={:.2} MB) | verify_ok={} | hash={}",
@@ -876,7 +860,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             rep.timing.verify_s
         );
         println!(
-            "  Tree 0_5: nodes={}/{} (built={}) edges={}/{} anoints={}/{} jewel_slots={}/{} (exact={}) classes={}/{} stat_lines={}/{}",
+            "  Tree: nodes={}/{} (built={}) edges={}/{} anoints={}/{} jewel_slots={}/{} (exact={}) classes={}/{} stat_lines={}/{}",
             rep.tree_nodes_overlap,
             rep.tree_nodes_ref,
             rep.tree_nodes_built,
@@ -1274,7 +1258,7 @@ mod tests {
                 "--build",
                 "fixtures/moonlaif.char.json",
                 "--ref-pack",
-                "packs/poe2-0_5.pack",
+                "packs/poe2-1_0.pack",
                 "--rules-dir",
                 "packs",
             ]
@@ -1284,7 +1268,7 @@ mod tests {
         .expect("parse smoke-calc");
         assert!(b.smoke_calc);
         assert_eq!(b.build_path, PathBuf::from("fixtures/moonlaif.char.json"));
-        assert_eq!(b.pack_path, PathBuf::from("packs/poe2-0_5.pack"));
+        assert_eq!(b.pack_path, PathBuf::from("packs/poe2-1_0.pack"));
         assert_eq!(b.rules_dir, Some(PathBuf::from("packs")));
 
         let c = parse_cli(

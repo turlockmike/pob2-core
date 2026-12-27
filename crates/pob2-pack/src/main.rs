@@ -8,7 +8,7 @@ const USAGE: &str = "pob2-pack — compile PoB2 game data into a pob2 Data Pack 
 
 usage:
   pob2-pack build --fork <PathOfBuilding-PoE2 dir> [--ir-out DIR] [--luajit BIN] [--exporter FILE]
-                  [--out packs/poe2-0_5.pack] [--coverage packs/coverage.json]
+                  [--out packs/poe2-1_0.pack] [--coverage packs/coverage.json]
                   [--parser-rules FILE] [--config-rules FILE] [--no-rules]
   pob2-pack build --ir <Raw IR dir> [--out ...] [--coverage ...] [rules options]
   pob2-pack embed <pack> [--parser-rules FILE] [--config-rules FILE] [--out FILE]
@@ -18,6 +18,8 @@ usage:
                               patch/append a GGG poe2-skilltree-export data.json onto a base pack
   pob2-pack verify <pack>     full verification (re-hash every section, decode everything)
   pob2-pack info <pack>       header + pack hash (cold open only)
+  pob2-pack dump-items <pack> [--out FILE]
+                              bases, uniques, affixes and runes as JSON, for comparing two packs
   pob2-pack --selftest | --help | --version
 
 build runs tools/pack-exporter/export.lua (LuaJIT, offline) when --fork is given, then
@@ -63,6 +65,7 @@ fn run(args: &[String]) -> Res {
         Some("import-tree") => import_tree(&args[1..]),
         Some("verify") => open_cmd(&args[1..], true),
         Some("info") => open_cmd(&args[1..], false),
+        Some("dump-items") => dump_items(&args[1..]),
         Some(other) => Err(usage_err(&format!("unknown command {other}"))),
     }
 }
@@ -78,7 +81,7 @@ fn build(args: &[String]) -> Res {
     let mut ir_out = None;
     let mut luajit = "luajit".to_owned();
     let mut exporter = workspace_root().join("tools/pack-exporter/export.lua");
-    let mut out = PathBuf::from("packs/poe2-0_5.pack");
+    let mut out = PathBuf::from("packs/poe2-1_0.pack");
     let mut coverage = PathBuf::from("packs/coverage.json");
     let mut rules = RulesArgs::default();
     let mut it = args.iter();
@@ -183,8 +186,8 @@ impl RulesArgs {
                 } else {
                     let schemas = workspace_root().join("crates/pob2-ggpk/schemas");
                     let (dp, dc) = (
-                        schemas.join("parser-rules-0.5.5h.p2pr.deflate"),
-                        schemas.join("config-rules-0.5.5h.p2cr.deflate"),
+                        schemas.join("parser-rules-1.0.1.p2pr.deflate"),
+                        schemas.join("config-rules-1.0.1.p2cr.deflate"),
                     );
                     Ok((dp.is_file() && dc.is_file()).then_some((dp, dc)))
                 }
@@ -259,6 +262,30 @@ fn embed(args: &[String]) -> Res {
     });
     println!("{summary}");
     Ok(())
+}
+
+/// `dump-items <pack>`: the items section with every symbol resolved.
+fn dump_items(args: &[String]) -> Res {
+    let (mut input, mut out) = (None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--out" => out = Some(PathBuf::from(it.next().ok_or_else(|| usage_err("--out needs a value"))?)),
+            s if s.starts_with("--") => return Err(usage_err(&format!("unknown option {s}"))),
+            s if input.is_none() => input = Some(PathBuf::from(s)),
+            s => return Err(usage_err(&format!("unexpected argument {s}"))),
+        }
+    }
+    let input = input.ok_or_else(|| usage_err("dump-items needs a pack path"))?;
+    let pack = Pack::open(&input).map_err(|e| (1, e.to_string()))?;
+    let text = serde_json::to_string_pretty(&pob2_pack::items_json(&pack)).map_err(|e| (1, e.to_string()))?;
+    match out {
+        Some(p) => std::fs::write(&p, text + "\n").map_err(|e| (1, format!("{}: {e}", p.display()))),
+        None => {
+            println!("{text}");
+            Ok(())
+        }
+    }
 }
 
 fn import_tree(args: &[String]) -> Res {

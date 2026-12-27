@@ -3,6 +3,8 @@
 //! `.psg`, `.csd`, `.it`, and `.ot` client data (plus an optional standalone uniques JSON overlay),
 //! with zero PoB2 files required at runtime.
 
+mod affixes;
+mod bases;
 mod items;
 mod skills;
 mod stats;
@@ -17,12 +19,13 @@ use crate::bundle::BundleIndex;
 use crate::csd::CsdDatabase;
 use crate::datc64::{
     decode_ascendancy, decode_base_item_types, decode_granted_effects,
-    decode_granted_effects_per_level, decode_passive_skills, decode_skill_gems, Dat64Table,
-    SchemaFile,
+    decode_granted_effects_per_level, decode_passive_skills, decode_skill_gems, BaseItemTypeRow,
+    Dat64Table, SchemaFile,
 };
 use crate::overlay::{apply_overlays, load_overlay, LoadedOverlay, OverlayApplySummary};
 use crate::psg::PsgGraph;
-use crate::semantics::SemanticBundle;
+use crate::detect::resolve_schema_asset;
+use crate::semantics::{SemanticBundle, SemanticExtensions};
 use crate::slice1::{decode_slice1, Slice1Tables};
 use crate::slice5::{decode_slice5, Slice5Tables};
 use crate::templates::GggTemplate;
@@ -34,6 +37,9 @@ use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::time::Instant;
+
+/// pob2-core's additions to the semantic bundle, merged into every pack built from the client.
+const SEMANTIC_EXTENSIONS: &str = "semantics-extensions-1.0.1.json";
 
 /// Optional standalone uniques JSON overlay entry (since GGG keeps unique explicit rolls server-side).
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -265,7 +271,12 @@ pub fn build_pack_from_client_as_version(
         schema.game_version = v.to_string();
     }
     let semantics = match semantics_path {
-        Some(p) => Some(SemanticBundle::load(p)?),
+        Some(p) => {
+            let mut bundle = SemanticBundle::load(p)?;
+            let ext = resolve_schema_asset(SEMANTIC_EXTENSIONS).ok_or_else(|| format!("{SEMANTIC_EXTENSIONS} not found under crates/pob2-ggpk/schemas"))?;
+            bundle.extend(&SemanticExtensions::load(&ext)?)?;
+            Some(bundle)
+        }
         None => None,
     };
     let loaded_uniques: Option<LoadedUniqueCatalog> = match uniques_catalog_path {
@@ -296,12 +307,16 @@ pub fn build_pack_from_client_as_version(
     let csd_general = CsdDatabase::load_from_bundle(&idx, "stat_descriptions.csd", &mut codecs)?;
     let char_ot = GggTemplate::parse(&idx.extract("metadata/characters/character.ot", &mut codecs)?);
     let mon_ot = GggTemplate::parse(&idx.extract("metadata/monsters/monster.ot", &mut codecs)?);
+    let base_rows = decode_base_item_types(&tables["BaseItemTypes"]);
+    let item_templates = bases::load_item_templates(&idx, &tables, &base_rows, &mut codecs)?;
     let extract_s = t1.elapsed().as_secs_f64();
 
     let t2 = Instant::now();
     let (contents, meta, overlay_summary) = assemble_pack_contents(
         &schema.game_version,
         &tables,
+        &base_rows,
+        &item_templates,
         &psg,
         &csd_passive,
         &csd_general,
@@ -347,6 +362,8 @@ pub fn build_pack_from_client_as_version(
 fn assemble_pack_contents(
     game_version: &str,
     tables: &HashMap<String, Dat64Table>,
+    base_rows: &[BaseItemTypeRow],
+    item_templates: &HashMap<String, bases::ItemTemplate>,
     psg: &PsgGraph,
     csd_passive: &CsdDatabase,
     csd_general: &CsdDatabase,
@@ -359,7 +376,6 @@ fn assemble_pack_contents(
     let mut i = Interner::new();
     let passive_rows = decode_passive_skills(&tables["PassiveSkills"]);
     let asc_rows = decode_ascendancy(&tables["Ascendancy"]);
-    let base_rows = decode_base_item_types(&tables["BaseItemTypes"]);
     let gem_rows = decode_skill_gems(&tables["SkillGems"]);
     let ge_rows = decode_granted_effects(&tables["GrantedEffects"]);
     let gepl_rows = decode_granted_effects_per_level(&tables["GrantedEffectsPerLevel"]);
@@ -401,7 +417,7 @@ fn assemble_pack_contents(
         passive_rows: &passive_rows,
     });
 
-    let tree_version = tree_version_for_game(game_version);
+    let tree_version = tree_version_for_game(game_version)?;
     let trees_section = tree::build_trees_section(
         &tree_version,
         tables,
@@ -409,21 +425,22 @@ fn assemble_pack_contents(
         csd_passive,
         &passive_rows,
         &asc_rows,
-        &base_rows,
+        base_rows,
         &gem_rows,
         &s5,
         &mut i,
     );
     let items_section = items::build_items_section(
         tables,
+        item_templates,
         csd_general,
-        &base_rows,
+        base_rows,
         loaded_uniques,
         &mut i,
-    );
+    )?;
     let (skills_section, skill_details, costs_json_arr) = skills::build_skills_and_details(
         tables,
-        &base_rows,
+        base_rows,
         &gem_rows,
         &ge_rows,
         &gepl_rows,
@@ -506,7 +523,7 @@ fn assemble_pack_contents(
     contents.symbols = i.finish();
     let meta = HeaderMeta {
         game_version: game_version.to_string(),
-        fork_commit: "zero-pob-ggpk".into(),
+        fork_commit: semantics.map_or_else(|| "none".into(), |s| s.upstream_commit.clone()),
         exporter_version: "pob2-ggpk/0.1.0".into(),
         ir_schema: 1,
         tree_versions: vec![tree_version.clone()],
@@ -515,11 +532,12 @@ fn assemble_pack_contents(
     Ok((contents, meta, overlay_summary))
 }
 
-fn tree_version_for_game(game_version: &str) -> String {
+/// The passive tree version of a game version (`1.0.1` → `1_0`).
+fn tree_version_for_game(game_version: &str) -> Result<String, String> {
     let mut parts = game_version.split('.');
     match (parts.next(), parts.next()) {
-        (Some(maj), Some(min)) if !maj.is_empty() && !min.is_empty() => format!("{maj}_{min}"),
-        _ => "0_5".into(),
+        (Some(maj), Some(min)) if !maj.is_empty() && !min.is_empty() => Ok(format!("{maj}_{min}")),
+        _ => Err(format!("game version {game_version:?} is not MAJOR.MINOR.PATCH")),
     }
 }
 

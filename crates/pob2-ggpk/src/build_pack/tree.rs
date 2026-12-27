@@ -10,7 +10,7 @@ use crate::slice5::Slice5Report;
 use pob2_data::model::*;
 use pob2_data::{Interner, Sym, Value};
 use serde_json::{json, Map, Value as J};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::f64::consts::PI;
 
 pub(super) const ORBIT_RADII: [f64; 10] = [0.0, 82.0, 162.0, 335.0, 493.0, 662.0, 846.0, 251.0, 1080.0, 1322.0];
@@ -170,6 +170,20 @@ pub(super) fn build_trees_section(
         }
     }
 
+    // Choices of a quest-reward or ascendancy node, by `PassiveSkillVariants.Type`.
+    let mut variants_by_type: HashMap<usize, Vec<usize>> = HashMap::new();
+    if let Some(t) = tables.get("PassiveSkillVariants") {
+        for r in 0..t.row_count {
+            if let (Some(ty), Some(ps)) = (t.get_key(r, "Type"), t.get_key(r, "Variant")) {
+                variants_by_type.entry(ty).or_default().push(ps);
+            }
+        }
+    }
+    let quest_rewards: HashSet<usize> = tables
+        .get("PassiveSkillQuestStaticRewards")
+        .map(|t| (0..t.row_count).filter_map(|r| t.get_key(r, "PassiveSkill")).collect())
+        .unwrap_or_default();
+
     // Character row -> display name
     let char_names: Vec<String> = (0..chars_tbl.row_count)
         .map(|r| strip_ggg_markup(&chars_tbl.get_str(r, "Name")))
@@ -203,7 +217,7 @@ pub(super) fn build_trees_section(
             };
             let mut clean_name = strip_ggg_markup(&pr.name);
             // Filter disabled ascendancy nodes & DNT-UNUSED placeholders (mirrors PoB2 passivetree.lua)
-            if clean_name.starts_with("DNT-UNUSED") || clean_name.starts_with("[DNT") {
+            if clean_name.contains("DNT") {
                 continue;
             }
             let asc_row = pr.ascendancy.and_then(|ar| asc_rows.get(ar));
@@ -289,6 +303,9 @@ pub(super) fn build_trees_section(
             if pr.apply_to_armour {
                 flags |= node_flags::APPLY_TO_ARMOUR;
             }
+            if quest_rewards.contains(&pr.row) {
+                flags |= node_flags::QUEST_REWARD;
+            }
             if asc_row.is_some() && pr.jewel_socket {
                 flags |= node_flags::CONTAIN_JEWEL_SOCKET;
             }
@@ -335,6 +352,20 @@ pub(super) fn build_trees_section(
                             extra: Value::Null,
                         });
                     }
+                }
+            }
+
+            if !pr.attribute {
+                for &v in pr.variant_type.iter().filter_map(|t| variants_by_type.get(t)).flatten() {
+                    let Some(choice) = passive_rows.get(v) else { continue };
+                    options.push(NodeOption {
+                        id: u32::from(choice.node_hash),
+                        class_name: None,
+                        name: i.intern(&strip_ggg_markup(&choice.name)),
+                        icon: (!choice.icon.is_empty()).then(|| i.intern(&choice.icon)),
+                        stats: render_ps_stats(choice).iter().map(|s| i.intern(s)).collect(),
+                        extra: Value::Null,
+                    });
                 }
             }
 
@@ -413,9 +444,11 @@ pub(super) fn build_trees_section(
     nodes.dedup_by_key(|n| n.hash);
     groups.sort_by_key(|g| g.id);
 
+    // Decorative nodes (mastery images) are drawn but never linked, as in PoB2's PassiveTree.lua.
+    let linkable: HashSet<u32> = nodes.iter().filter(|n| n.kind != NodeKind::OnlyImage).map(|n| n.hash).collect();
     let edges: Vec<Edge> = edge_set
         .into_iter()
-        .filter(|(a, b, _)| kept_hashes.contains(a) && kept_hashes.contains(b))
+        .filter(|(a, b, _)| a != b && linkable.contains(a) && linkable.contains(b))
         .map(|(a, b, orbit)| Edge {
             a,
             b,
