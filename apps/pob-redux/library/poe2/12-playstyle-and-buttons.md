@@ -1,5 +1,8 @@
 # Playstyle: buttons, automation and movement
 
+Written before 1.0 and not fully rechecked. Look a number up in the build, the data
+tools or the encyclopedia before a recommendation depends on it.
+
 Two things that drive real build decisions and do not show up in any stat block.
 The first is measured from the build files; the second is why a measured number
 looks the way it does.

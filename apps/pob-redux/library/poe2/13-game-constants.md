@@ -4,7 +4,9 @@ Hard numbers read out of PoB's own `data.misc`, `data.characterConstants` and
 `data.gameConstants`. These are what the app calculates with, so where a guide
 disagrees, **this file wins for anything the app reports**.
 
-Verified against the vendored PoB at `src-tauri/resources/pob` on 2026-09-03.
+Ailment and stun values checked against Path of Building 2 0.28.1 (client 1.0.1) on
+2026-12-27, and so were the attribute, per-level and cap values. Quality, leech and the
+last table (Limits) were not rechecked.
 
 ## Attributes
 
@@ -112,8 +114,11 @@ it.
 
 | Constant | Value |
 |---|---|
-| Bleeding damage | **900% per minute = 15% per second** |
-| Base bleeding duration | **5 seconds** |
+| Bleeding damage | **1800% per minute = 30% per second** |
+| Base bleeding duration | **8 seconds** on monsters, 5 on players |
+| Ignite and poison damage | 1200% per minute = 20% per second |
+| Base ignite duration | 5 seconds |
+| Base poison duration | 4 seconds |
 | Bleeding multiplier while moving or aggravated | **×2** |
 | Bloodstained-after-bleeding duration | 6 seconds |
 | Base critical damage bonus | 100% |
@@ -126,10 +131,8 @@ it.
 | Stun-count window | 4000 ms |
 | Poise decay | 50% per second after 2 seconds |
 
-**Bleed conflict:** Mobalytics says bleed magnitude is 20% of the hit's physical
-damage per second. PoB says **15%** (`BleedingHitDamagePercentPerMinute = 900`),
-over a **5 second** base duration. Use 15% when explaining a PoB number, and
-treat the 20% figure as either outdated or a different measure.
+**Guides lag here.** 1.0 doubled the bleed magnitude (it was 15% per second over 5
+seconds) and lengthened ignite and poison. Use this table when a guide disagrees.
 
 **Stun has diminishing returns nobody documents.** Each time you are stunned
 within a 4-second window, your light stun threshold rises by 50% (final). Being
@@ -177,7 +180,7 @@ them.
 | Monster armour from strength | ×3 |
 | Monster evasion from dexterity | ×2 |
 | Monster base maximum resistance | 75% |
-| Enemy physical damage reduction cap | 90% |
+| Enemy physical damage reduction cap | 75% |
 
 ## Limits
 

@@ -1,5 +1,8 @@
 # Progression curve
 
+> Measured on builds published **before 1.0**, when the campaign was Acts 1-4 plus
+> interludes. Not rechecked.
+
 What a build should look like at each stage, measured from 324 saved stages
 across 63 guides. Use this to sanity-check whether a recommendation is the right
 size for the character asking.

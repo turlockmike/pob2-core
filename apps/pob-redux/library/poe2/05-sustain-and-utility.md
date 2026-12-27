@@ -1,6 +1,7 @@
 # Sustain and utility
 
-Written against 0.5.5.
+Written before 1.0 and not fully rechecked. Look a number up in the build, the data
+tools or the encyclopedia before a recommendation depends on it.
 
 ## Four separate recovery mechanics
 

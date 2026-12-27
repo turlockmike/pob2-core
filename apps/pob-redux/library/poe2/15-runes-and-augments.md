@@ -3,7 +3,8 @@
 A whole mechanic the library was missing. Runes are free power on any gear piece
 with an open socket, and they are available from Act 1.
 
-Written against 0.5.5, from poe2db.
+Written from poe2db before 1.0 and not rechecked: read the live text of a
+keystone, rune or soul core in the app before relying on it.
 
 ## Augments
 

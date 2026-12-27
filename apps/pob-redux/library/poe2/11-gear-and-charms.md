@@ -1,5 +1,8 @@
 # Gear slots and charms
 
+Written before 1.0 and not fully rechecked. Look a number up in the build, the data
+tools or the encyclopedia before a recommendation depends on it.
+
 What experienced builds actually put in each slot. Counted from the modifier
 lines on 4,124 saved gear entries across 63 endgame builds.
 

@@ -1,6 +1,7 @@
 # Ailments and status effects
 
-Written against 0.5.5.
+The base magnitudes and durations of ignite, bleeding and poison are the 1.0.1 values from
+PoB's game constants. The rest was written before 1.0 and not fully rechecked.
 
 ## The two kinds
 
@@ -49,7 +50,7 @@ build whose damage comes from an ailment.
 
 ### Ignite
 
-- Base magnitude **20% of the hit's fire damage per second**, for **4 seconds**.
+- Base magnitude **20% of the hit's fire damage per second**, for **5 seconds**.
 - Only fire damage in the hit counts.
 - **Does not stack.** Only the highest-damage ignite deals damage; the others sit
   there and take over as each expires.
@@ -61,10 +62,10 @@ build whose damage comes from an ailment.
 
 ### Bleeding
 
-- Base magnitude **15% of the hit's physical damage per second**, over a base
-  duration of **5 seconds**. (Mobalytics states 20%; PoB's
-  `BleedingHitDamagePercentPerMinute = 900` gives 15%, and PoB is what the app
-  calculates with — see [13-game-constants.md](13-game-constants.md).)
+- Base magnitude **30% of the hit's physical damage per second**, over a base
+  duration of **8 seconds** on monsters and 5 seconds on players. 1.0 raised both:
+  older guides say 15% or 20% over 5 seconds. See
+  [13-game-constants.md](13-game-constants.md).
 - Only physical damage in the hit counts.
 - **Does not stack** — same highest-wins behaviour as ignite.
 - **Deals 100% extra damage against moving monsters**, or when aggravated. Not
@@ -76,7 +77,7 @@ build whose damage comes from an ailment.
 ### Poison
 
 - Base magnitude **20% of the hit's combined physical and chaos damage per
-  second**, dealt as **chaos** damage.
+  second**, dealt as **chaos** damage, for **4 seconds**.
 - **Limited to one stack by default.** Raising the limit (Escalating Poison) is
   the main way poison builds scale. All poisons persist; only the highest-damage
   ones up to your limit have any effect.

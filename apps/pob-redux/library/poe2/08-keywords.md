@@ -1,7 +1,8 @@
 # Keyword reference
 
-Short definitions for mechanics that come up in gem and modifier text. Written
-against 0.5.5. The bigger topics have their own files; this is the lookup table
+Short definitions for mechanics that come up in gem and modifier text. Exposure
+and Withered are the 1.0 rules; the rest was written before 1.0 and not fully
+rechecked. The bigger topics have their own files; this is the lookup table
 for everything else.
 
 ## Debuffs you apply to enemies
@@ -10,13 +11,14 @@ for everything else.
 Cuts both ways in the hit calculation: a blinded enemy hits you less and evades
 you less.
 
-**Exposure** — lowers a specific resistance by a set amount. **Stacks additively
+**Exposure** — lowers a specific resistance, by **30%** at base (20% before 1.0). **Stacks additively
 with curses** and can push resistance below 0%. Multiple sources of the *same*
 exposure do not stack — only the strongest applies — but different types stack
 with each other (cold exposure and fire exposure together are fine).
 
 **Withered** — stacking debuff, **up to 10 stacks**, each giving **5% increased
-chaos damage taken** (50% at cap). New stacks do not refresh existing ones.
+damage over time taken** of every type (50% at cap). Before 1.0 it raised chaos
+damage taken instead. New stacks do not refresh existing ones.
 Applied late in the chain, after mitigation.
 
 **Daze** — **50% more stun buildup**, 8 seconds. Multiplicative with the inherent

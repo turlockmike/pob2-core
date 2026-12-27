@@ -4,21 +4,17 @@ Why this file exists: asked for "a build for an up to level 21 Ranger", the assi
 never set the level and had no idea how many passive points such a character has.
 None of this is in PoB's data — PoB knows the max is 123, not how many you have earned.
 
-> **Early access, and this file has a known expiry date.** Written against 0.5.5.
-> Path of Exile 2 launches 1.0 on **11 December 2026**, and the campaign
-> structure changes: **the interludes go away and the game becomes Acts 1–6**.
-> Every quest-point total below is therefore provisional. Re-derive them after
-> launch rather than trusting this file.
+> **The campaign parts of this file describe the game before 1.0 and were not
+> rechecked.** 1.0 replaced Acts 1-4 plus the interludes with Acts 1-6. The quest
+> rewards, the 24-point total and the Spirit totals below may all have moved. Say so
+> when you quote them, and prefer the point budget the app reports for the build.
 
 ## Campaign structure
 
-**Now (0.5.5):** Acts 1–4, then the Interludes.
+**1.0:** Acts 1-6. The interludes are gone and their content is part of the acts.
+1.0 also added the **Duelist** class and sword skills.
 
-**At 1.0 (11 December 2026):** Acts 1–6. The interludes are removed and their
-content becomes part of the act structure. Also announced: the **Duelist** class,
-new sword skills, and endgame additions.
-
-PoB's data already anticipates this. `data.worldAreas` tags 23 areas as **Act 6**
+PoB's area data before 1.0 showed where the content went. `data.worldAreas` tagged 23 areas as **Act 6**
 — and one of them is literally named `Interlude (Act 6)`, alongside The Refuge,
 Holten, The Khari Bazaar, Qimah and Kriar Peaks. The interlude content is sitting
 in the Act 6 slot internally. There is **no Act 5** in the data yet.
@@ -38,7 +34,7 @@ Two sources, and only the first is arithmetic:
 | Source | Amount |
 |---|---|
 | Character levels | **1 per level after level 1** |
-| Campaign quests | **24 across the whole campaign** |
+| Campaign quests | **24 across the whole campaign before 1.0** (not rechecked) |
 
 A character starts at level 1 with **zero** points. So:
 
@@ -100,8 +96,7 @@ Act 1 has no cold resistance from quests and starts every element at ‑50%.
 
 ### Interludes — 8 points total
 
-These become part of Acts 5 and 6 at 1.0. The rewards may survive the
-restructure, but where they sit and what the totals are will change.
+Before 1.0. This content is now part of Acts 5 and 6; the rewards were not rechecked.
 
 | Interlude | Reward |
 |---|---|

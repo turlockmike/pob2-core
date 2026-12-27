@@ -1,14 +1,15 @@
 # The passive tree, and instilled notables
 
-Written against 0.5.5.
+Written before 1.0 and not fully rechecked. Look a number up in the build, the data
+tools or the encyclopedia before a recommendation depends on it.
 
 ## Shape of the tree
 
 - Over 1000 nodes, **6 starting locations**, one per attribute combination.
-- **12 base classes** in 0.5.5, two per combination: pure strength, dexterity,
+- Two base classes per combination: pure strength, dexterity,
   intelligence, and the hybrids strength/dexterity, intelligence/dexterity,
-  strength/intelligence. The **Duelist** arrives at 1.0 on 11 December 2026,
-  along with new sword skills — re-check the count and start positions then.
+  strength/intelligence. 1.0 added the **Duelist**; ask the app
+  for the current class list and start positions.
 - **Nothing is gated by class.** A Witch can path into the strength section.
   Start position is the only class restriction, and pathing cost is the only
   penalty.

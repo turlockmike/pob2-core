@@ -9,16 +9,12 @@ PoB knows how to calculate a build. It does not know how many passive points a
 level 21 character has, which skill gem drops at which level, or that 30 spirit
 is not enough for two heralds. That is what these files are for.
 
-> **Early access, with a known expiry date.** Written against **0.5.5**.
-> Path of Exile 2 launches **1.0 on 11 December 2026**, which brings **Acts 5 and
-> 6** (the interludes are removed), the **Duelist** class, new sword skills and
-> endgame additions.
->
-> Expect the campaign files to need real rework at launch:
-> [00-progression-and-points.md](00-progression-and-points.md) and
-> [10-progression-curve.md](10-progression-curve.md) are built on the Acts 1–4
-> plus interludes structure and the 24-quest-point total, all of which change.
-> The mechanics files should mostly survive; re-check the numbers anyway.
+> **Most of this was written before 1.0.** The ailment constants, Exposure and
+> Withered were updated to client 1.0.1; every other number still needs a recheck,
+> and each file says so at the top. The campaign files
+> ([00-progression-and-points.md](00-progression-and-points.md) and
+> [10-progression-curve.md](10-progression-curve.md)) need the most work: they are
+> built on Acts 1-4 plus interludes, which 1.0 replaced with Acts 1-6.
 
 ## Files
 
@@ -73,7 +69,7 @@ reports**, because the app's numbers come from PoB's calculation.
 | Topic | Guides say | PoB says | Use |
 |---|---|---|---|
 | Accuracy per dexterity | 6 (Mobalytics) / 8 (poe2db) | **6** | 6 |
-| Bleed magnitude | 20% per second | **15% per second** | 15% |
+| Bleed magnitude | 15% or 20% per second | **30% per second** (1.0) | 30% |
 | Weapon requirement on Giant's Blood | doubled | **tripled attributes** | tripled |
 
 [13-game-constants.md](13-game-constants.md) carries the engine values and is the

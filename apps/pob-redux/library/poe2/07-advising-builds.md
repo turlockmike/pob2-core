@@ -140,9 +140,9 @@ one rather than adding more of what is already there:
 
 ## Saying what you do not know
 
-The game is in early access. Quest rewards, gem tiers and numbers will move at
-1.0. When a number here drives a recommendation and it matters, say where it came
-from and that it may have changed. A range with its assumptions stated is more
+Quest rewards, gem tiers and many numbers moved at 1.0, and most of this library
+was written before it. When a number here drives a recommendation and it matters, say where it came
+from and that it may be out of date. A range with its assumptions stated is more
 useful than a confident wrong number.
 
 ## Reference builds

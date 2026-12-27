@@ -4,7 +4,8 @@ All 33 keystone passives, with the downside stated. Keystones are the
 build-defining choices on the tree, so "which keystone does this build want" is
 usually a better opening question than "which notables are good".
 
-Written against 0.5.5, from poe2db. There are also 8 timeless jewel keystones not
+Written from poe2db before 1.0 and not rechecked: read the live text of a
+keystone, rune or soul core in the app before relying on it. There are also 8 timeless jewel keystones not
 listed here.
 
 ## Damage and conversion

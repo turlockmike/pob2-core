@@ -1,6 +1,8 @@
 # Skills and gems
 
-Written against 0.5.5. This is the file that fixes bad gem advice.
+Written before 1.0 and not fully rechecked. Look a number up in the build, the data
+tools or the encyclopedia before a recommendation depends on it.
+This is the file that fixes bad gem advice.
 
 ## The problem this solves
 

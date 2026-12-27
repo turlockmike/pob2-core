@@ -1,6 +1,7 @@
 # Defences
 
-Written against 0.5.5. Numbers change between patches — re-check after a major one.
+Written before 1.0 and not fully rechecked. Look a number up in the build, the data
+tools or the encyclopedia before a recommendation depends on it.
 
 ## The order damage is processed in
 

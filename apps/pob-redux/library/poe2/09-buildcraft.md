@@ -1,5 +1,8 @@
 # Buildcraft patterns
 
+> These are builds published **before 1.0**. Treat the counts as habits of build
+> authors, not as what is strong now.
+
 What 63 published build guides (324 saved stages) actually do. Measured, not
 guessed — every number here was counted from the `.build` files in
 `Documents/My Games/Path of Exile 2/BuildPlanner`.
@@ -236,5 +239,5 @@ Compare a build against the dataset shape before calling it finished.
 ## Sources
 
 63 build guides, 324 `.build` files, analysed 2026-09-03. Node classification
-resolved against `TreeData/0_5/tree.json`; gem and unique names resolved against
+resolved against the passive tree of patch 0.5; gem and unique names resolved against
 PoB's `data.gems` and `data.uniques`.
