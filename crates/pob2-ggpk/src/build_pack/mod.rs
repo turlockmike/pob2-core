@@ -255,9 +255,8 @@ pub fn build_pack_from_client_with_overlays(
 
 /// [`build_pack_from_client_with_overlays`] with the pack's `game_version` label overridden.
 ///
-/// A patch such as 1.0.1 can keep the 1.0.0 table layout, so the schema's own version is not
-/// always the client's. The label matters: `pob2-calc` patches packs labelled exactly `1.0.0` up to
-/// 1.0.1 while loading, which would apply some balance changes twice to 1.0.1 client data.
+/// A patch can keep the table layout of the one before it, so the schema's own version is not always
+/// the client's.
 pub fn build_pack_from_client_as_version(
     poe2_dir: &Path,
     schema_path: &Path,
@@ -714,7 +713,7 @@ mod tests {
             ..PackContents::default()
         };
         let meta = HeaderMeta {
-            game_version: "0.5.5h".into(),
+            game_version: "1.0.1".into(),
             fork_commit: "zero-pob-test".into(),
             exporter_version: "pob2-ggpk/0.1.0".into(),
             ir_schema: 1,

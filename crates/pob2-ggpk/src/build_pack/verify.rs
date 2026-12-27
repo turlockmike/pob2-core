@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 
-/// Compare a freshly built zero-PoB `Pack` against a reference `poe2-0_5.pack` field-by-field.
+/// Compare a freshly built zero-PoB `Pack` against a reference pack field-by-field.
 pub fn verify_pack_against_ref(
     built_out: &BuildPackOutput,
     ref_pack_path: &Path,

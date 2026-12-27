@@ -1,5 +1,5 @@
 //! Quantitative diff between live GGG `.datc64`/`.psg` data and a compiled `pob2-data::Pack`,
-//! plus deterministic GGG gem metadata ID -> `poe2-0_5.pack` gem ID map export.
+//! plus deterministic GGG gem metadata ID -> pack gem ID map export.
 
 use crate::datc64::{BaseItemTypeRow, Dat64Table, PassiveSkillRow, SkillGemRow};
 use crate::psg::PsgGraph;
@@ -118,7 +118,7 @@ fn normalize_gem_path(lower: &str) -> String {
     }
 }
 
-/// Build the deterministic GGG `BaseItemTypes` gem metadata ID -> `poe2-0_5.pack` gem ID map.
+/// Build the deterministic GGG `BaseItemTypes` gem metadata ID -> pack gem ID map.
 pub fn build_ggg_gem_id_map(
     game_version: &str,
     gem_rows: &[SkillGemRow],

@@ -2,12 +2,12 @@
 //!
 //! GGG's live `.datc64`/`.psg`/`.csd`/`.ot` files provide 100% of numeric game data (passive tree,
 //! item bases, runes, emotions, gem links, skill level tables, stat sets, monster base stats,
-//! quest rewards, and engine constants). The only remaining layer is engine-domain semantics
+//! and engine constants). The only remaining layer is engine-domain semantics
 //! (`SkillStatMap`, per-skill `baseFlags`/`baseMods`/`statMap`/`minionList`/hooks, player minion
 //! templates, `data_lua` caps/ailment rules, `world.bosses`, and static `ConfigOptions` metadata).
 //!
 //! `SemanticBundle` serializes this pure semantic layer into a compact, deterministic JSON file
-//! (`crates/pob2-ggpk/schemas/skill-stat-map-0.5.5h.json`) with zero PoB2 runtime dependency.
+//! (`crates/pob2-ggpk/schemas/skill-stat-map-1.0.1.json`) with zero PoB2 runtime dependency.
 
 use pob2_data::Pack;
 use serde::{Deserialize, Serialize};
@@ -121,7 +121,7 @@ pub struct ConfigOptionSemantic {
     pub extra: J,
 }
 
-/// Versioned standalone Phase 8 semantic bundle (`crates/pob2-ggpk/schemas/skill-stat-map-0.5.5h.json`).
+/// Versioned standalone Phase 8 semantic bundle (`crates/pob2-ggpk/schemas/skill-stat-map-1.0.1.json`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SemanticBundle {
     pub schema_version: u32,
@@ -610,12 +610,12 @@ mod tests {
 
         let bundle = SemanticBundle {
             schema_version: 1,
-            game_version: "0.5.5h".into(),
+            game_version: "1.0.1".into(),
             ..Default::default()
         };
         let encoded = serde_json::to_string(&bundle).expect("ser");
         let decoded: SemanticBundle = serde_json::from_str(&encoded).expect("de");
-        assert_eq!(decoded.game_version, "0.5.5h");
+        assert_eq!(decoded.game_version, "1.0.1");
     }
 
     #[test]

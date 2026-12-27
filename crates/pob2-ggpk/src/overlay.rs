@@ -1061,7 +1061,7 @@ mod tests {
                 "name": "unreleased-0.6-preview",
                 "version": "1.0.0",
                 "author": "pob2-core-test",
-                "game_version": "0.5.5h",
+                "game_version": "1.0.1",
                 "description": "Custom unique, passive, active skill, and support gem without Rust rebuild",
                 "source": "offline-unit-test"
             },
@@ -1161,7 +1161,7 @@ mod tests {
 
         contents.symbols = i.finish();
         let meta = HeaderMeta {
-            game_version: "0.5.5h".into(),
+            game_version: "1.0.1".into(),
             fork_commit: "overlay-test".into(),
             exporter_version: "pob2-ggpk/test".into(),
             ir_schema: 1,
@@ -1272,16 +1272,5 @@ Gold Ring
         );
 
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn poe2_1_0_0_patch_notes_overlay_parses_cleanly() {
-        let json = include_str!("../../../packs/overlays/poe2-1.0.0-patch-notes.overlay.json");
-        let ov: CustomOverlay = serde_json::from_str(json).expect("valid pob2-overlay/1 JSON");
-        assert_eq!(ov.schema, CUSTOM_OVERLAY_SCHEMA);
-        assert_eq!(ov.provenance.game_version, "1.0.0");
-        assert!(!ov.passives.is_empty());
-        assert!(!ov.uniques.is_empty());
-        assert!(!ov.skills.is_empty());
     }
 }

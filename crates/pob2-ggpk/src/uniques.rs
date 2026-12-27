@@ -3,7 +3,7 @@
 //! GGG's live client `.datc64` tables (`UniqueStashLayout` -> `Words`) provide canonical unique
 //! item names, while unique explicit roll ranges are server-side. `UniqueCatalog` pairs live
 //! `.datc64` unique names with explicit roll ranges, variants, implicit counts, and metadata in
-//! a self-contained versioned JSON file (`crates/pob2-ggpk/schemas/uniques-0.5.5h.json`) owned by
+//! a self-contained versioned JSON file (`crates/pob2-ggpk/schemas/uniques-1.0.1.json`) owned by
 //! `pob2-core` with zero PoB2 runtime dependency.
 
 use crate::build_pack::UniqueOverlayEntry;
@@ -55,46 +55,16 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Load a standalone unique catalog from disk.
-///
-/// Accepts both the versioned `pob2-uniques/1` object schema AND legacy bare JSON arrays of
-/// `UniqueOverlayEntry` (e.g. `uniques-moonlaif-overlay.json`) for backwards compatibility.
+/// Load a standalone `pob2-uniques/1` unique catalog from disk.
 pub fn load_unique_catalog(path: &Path) -> Result<LoadedUniqueCatalog, String> {
     let raw = fs::read(path).map_err(|e| format!("read unique catalog {}: {e}", path.display()))?;
     let sha256 = sha256_hex(&raw);
     let text = std::str::from_utf8(&raw)
         .map_err(|e| format!("utf8 unique catalog {}: {e}", path.display()))?;
-    let trimmed = text.trim_start();
-
-    let catalog = if trimmed.starts_with('[') {
-        let uniques: Vec<UniqueOverlayEntry> = serde_json::from_str(trimmed)
-            .map_err(|e| format!("parse legacy unique array {}: {e}", path.display()))?;
-        let count = uniques.len();
-        UniqueCatalog {
-            schema: UNIQUE_CATALOG_SCHEMA.into(),
-            game_version: "unknown".into(),
-            provenance: UniqueCatalogProvenance {
-                source: format!("legacy-array:{}", path.display()),
-                client_datc64_names: 0,
-                catalog_entries: count,
-                matched_client_names: 0,
-                client_only_names: Vec::new(),
-            },
-            uniques,
-        }
-    } else {
-        let parsed: UniqueCatalog = serde_json::from_str(trimmed)
-            .map_err(|e| format!("parse unique catalog {}: {e}", path.display()))?;
-        if parsed.schema != UNIQUE_CATALOG_SCHEMA {
-            return Err(format!(
-                "unsupported unique catalog schema '{}' in {} (expected '{}')",
-                parsed.schema,
-                path.display(),
-                UNIQUE_CATALOG_SCHEMA
-            ));
-        }
-        parsed
-    };
+    let catalog: UniqueCatalog = serde_json::from_str(text).map_err(|e| format!("parse unique catalog {}: {e}", path.display()))?;
+    if catalog.schema != UNIQUE_CATALOG_SCHEMA {
+        return Err(format!("unsupported unique catalog schema '{}' in {} (expected '{UNIQUE_CATALOG_SCHEMA}')", catalog.schema, path.display()));
+    }
 
     Ok(LoadedUniqueCatalog {
         path: path.display().to_string(),
@@ -164,7 +134,7 @@ mod tests {
     use pob2_data::{HeaderMeta, Interner, PackContents};
 
     #[test]
-    fn unique_catalog_exports_loads_v1_and_legacy_array_offline() {
+    fn unique_catalog_round_trips_and_rejects_other_schemas() {
         let mut i = Interner::new();
         let u = Unique {
             name: i.intern("The Vertex"),
@@ -172,7 +142,7 @@ mod tests {
             base_resolved: true,
             file: i.intern("helmet"),
             ordinal: 0,
-            variants: vec![i.intern("Pre 0.5")],
+            variants: vec![i.intern("Pre 1.0")],
             meta: vec![(i.intern("Requires Level"), i.intern("52"))],
             implicits: 0,
             lines: vec![
@@ -190,7 +160,7 @@ mod tests {
             ..PackContents::default()
         };
         let meta = HeaderMeta {
-            game_version: "0.5.5h".into(),
+            game_version: "1.0.1".into(),
             fork_commit: "test".into(),
             exporter_version: "test".into(),
             ir_schema: 1,
@@ -204,7 +174,7 @@ mod tests {
         client_names.insert("The Vertex".to_string());
         client_names.insert("Unreleased Client Unique".to_string());
 
-        let cat = export_unique_catalog_from_pack(&pack, &client_names, "0.5.5h");
+        let cat = export_unique_catalog_from_pack(&pack, &client_names, "1.0.1");
         assert_eq!(cat.schema, UNIQUE_CATALOG_SCHEMA);
         assert_eq!(cat.uniques.len(), 1);
         assert_eq!(cat.provenance.client_datc64_names, 2);
@@ -223,16 +193,10 @@ mod tests {
         assert_eq!(loaded_v1.catalog.uniques[0].name, "The Vertex");
         assert_eq!(loaded_v1.sha256.len(), 64);
 
-        let legacy_path = dir.join("uniques-legacy.json");
-        fs::write(&legacy_path, serde_json::to_string(&cat.uniques).unwrap()).unwrap();
-        let loaded_legacy = load_unique_catalog(&legacy_path).expect("load legacy");
-        assert_eq!(loaded_legacy.catalog.uniques.len(), 1);
-        assert_eq!(loaded_legacy.catalog.uniques[0].base, "Tribal Mask");
-
         let bad_path = dir.join("uniques-bad.json");
         fs::write(
             &bad_path,
-            r#"{"schema":"wrong/99","game_version":"0.5.5h","uniques":[]}"#,
+            r#"{"schema":"wrong/99","game_version":"1.0.1","uniques":[]}"#,
         )
         .unwrap();
         assert!(load_unique_catalog(&bad_path).is_err());

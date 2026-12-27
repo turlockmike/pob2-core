@@ -1,7 +1,7 @@
 //! Slice #1: Engine math & scaling tables (`GameConstants`, `DefaultMonsterStats`,
 //! `MonsterMapDifficulty`, `MonsterMapBossDifficulty`, `ResistancePenaltyPerAreaLevel`,
 //! `AttackSkillDamageScalingValues`, `FlatPhysicalDamageValues`, `EffectivenessCostConstants`,
-//! `MinionGemLevelScaling`, `PlayerMinionIntrinsicStats`) + live diff against `poe2-0_5.pack`.
+//! `MinionGemLevelScaling`, `PlayerMinionIntrinsicStats`) + live diff against a reference pack.
 
 use crate::datc64::Dat64Table;
 use pob2_data::Pack;
@@ -254,7 +254,7 @@ pub fn compare_map_f64(
     }
 }
 
-/// Diff extracted `0.5.5h` Slice #1 engine constants & scaling tables directly against `poe2-0_5.pack`.
+/// Diff extracted Slice #1 engine constants & scaling tables directly against a reference pack.
 pub fn diff_slice1_against_pack(live: &Slice1Data, pack: &Pack) -> Result<Slice1PackDiff, String> {
     let constants = pack
         .constants()

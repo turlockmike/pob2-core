@@ -1,4 +1,4 @@
-//! Targeted `1.0.0` extraction of Spectres, Support Gems, Skill Gems, Uniques, and Atlas Passives.
+//! Extraction of Spectres, Support Gems, Skill Gems, Uniques, and Atlas Passives.
 
 use crate::bundle::BundleIndex;
 use crate::csd::{describe_passive_points, CsdDatabase};
@@ -97,8 +97,8 @@ pub struct SpectreEntry {
     pub skills: Vec<String>,
     pub not_spectre: bool,
     pub has_override: bool,
-    pub status_vs_0_5: String,
-    pub changes_vs_0_5: Vec<String>,
+    pub status_vs_ref: String,
+    pub changes_vs_ref: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -108,8 +108,8 @@ pub struct DefaultMonsterStatComparison {
     pub monster_damage_1_0: f32,
     pub minion_life_1_0: i32,
     pub minion_damage_1_0: f32,
-    pub minion_life_0_5: Option<i64>,
-    pub minion_damage_0_5: Option<f64>,
+    pub minion_life_ref: Option<i64>,
+    pub minion_damage_ref: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -120,7 +120,7 @@ pub struct SpectresDump {
     pub removed_count: usize,
     pub spectre_overrides_rows: usize,
     pub default_monster_stats_compare: Vec<DefaultMonsterStatComparison>,
-    pub removed_from_0_5: Vec<String>,
+    pub removed_from_ref: Vec<String>,
     pub spectres: Vec<SpectreEntry>,
 }
 
@@ -152,8 +152,8 @@ pub struct GemDumpEntry {
     pub stat_lines_l1: Vec<String>,
     pub stat_lines_l20: Vec<String>,
     pub description: String,
-    pub status_vs_0_5: String,
-    pub changes_vs_0_5: Vec<String>,
+    pub status_vs_ref: String,
+    pub changes_vs_ref: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -162,7 +162,7 @@ pub struct GemsCategoryDump {
     pub new_count: usize,
     pub changed_count: usize,
     pub removed_count: usize,
-    pub removed_from_0_5: Vec<String>,
+    pub removed_from_ref: Vec<String>,
     pub gems: Vec<GemDumpEntry>,
 }
 
@@ -181,15 +181,15 @@ pub struct ClientUniqueModEntry {
 pub struct UniqueDumpEntry {
     pub name: String,
     pub category: String,
-    pub known_base_0_5: String,
+    pub known_base_ref: String,
     pub is_alternate_art: bool,
     pub show_if_empty_standard: bool,
     pub show_if_empty_challenge: bool,
-    pub status_vs_0_5: String,
-    pub variants_0_5: Vec<String>,
-    pub meta_0_5: Vec<(String, String)>,
-    pub implicits_0_5: u32,
-    pub lines_0_5: Vec<String>,
+    pub status_vs_ref: String,
+    pub variants_ref: Vec<String>,
+    pub meta_ref: Vec<(String, String)>,
+    pub implicits_ref: u32,
+    pub lines_ref: Vec<String>,
     pub matched_client_mods: Vec<ClientUniqueModEntry>,
 }
 
@@ -201,7 +201,7 @@ pub struct UniquesDump {
     pub new_count: usize,
     pub existing_count: usize,
     pub removed_count: usize,
-    pub removed_from_0_5: Vec<String>,
+    pub removed_from_ref: Vec<String>,
     pub mages_legacy_count: usize,
     pub uniques: Vec<UniqueDumpEntry>,
     pub client_unique_mods: Vec<ClientUniqueModEntry>,
@@ -367,8 +367,8 @@ fn build_spectres_dump(
             skills,
             not_spectre,
             has_override,
-            status_vs_0_5: status,
-            changes_vs_0_5: changes,
+            status_vs_ref: status,
+            changes_vs_ref: changes,
         });
     }
     spectres.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
@@ -380,7 +380,7 @@ fn build_spectres_dump(
         .collect();
     removed.sort();
 
-    // Compare DefaultMonsterStats at levels 76, 80, 82 against 0.5.5h pack
+    // Compare DefaultMonsterStats at levels 76, 80, 82 against the reference pack
     let ref_const = ref_pack.constants().map_err(|e| e.to_string())?.to_json(ref_pack.symbols());
     let ref_misc = ref_const.get("misc_data");
     let ref_ally_life = ref_misc.and_then(|m| m.get("monsterAllyLifeTable"));
@@ -402,14 +402,14 @@ fn build_spectres_dump(
                 monster_damage_1_0: dms_tbl.get_f32(r, "Damage"),
                 minion_life_1_0: dms_tbl.get_i32(r, "MinionLife"),
                 minion_damage_1_0: dms_tbl.get_f32(r, "MinionDamage"),
-                minion_life_0_5: lookup_lvl(ref_ally_life, lvl).and_then(J::as_i64),
-                minion_damage_0_5: lookup_lvl(ref_ally_dmg, lvl).and_then(J::as_f64),
+                minion_life_ref: lookup_lvl(ref_ally_life, lvl).and_then(J::as_i64),
+                minion_damage_ref: lookup_lvl(ref_ally_dmg, lvl).and_then(J::as_f64),
             });
         }
     }
 
-    let new_count = spectres.iter().filter(|s| s.status_vs_0_5 == "NEW").count();
-    let changed_count = spectres.iter().filter(|s| s.status_vs_0_5 == "CHANGED").count();
+    let new_count = spectres.iter().filter(|s| s.status_vs_ref == "NEW").count();
+    let changed_count = spectres.iter().filter(|s| s.status_vs_ref == "CHANGED").count();
     Ok(SpectresDump {
         total_1_0: spectres.len(),
         new_count,
@@ -417,7 +417,7 @@ fn build_spectres_dump(
         removed_count: removed.len(),
         spectre_overrides_rows: so_tbl.row_count,
         default_monster_stats_compare: dms_cmp,
-        removed_from_0_5: removed,
+        removed_from_ref: removed,
         spectres,
     })
 }
@@ -581,7 +581,7 @@ fn build_gems_dump(
         }
     }
 
-    // Index 0.5.5h pack gems by id, game_id, and (support, lowercase name)
+    // Index reference pack gems by id, game_id, and (support, lowercase name)
     let ref_skills = ref_pack.skills();
     struct RefGemInfo {
         id: String,
@@ -794,8 +794,8 @@ fn build_gems_dump(
             stat_lines_l1,
             stat_lines_l20,
             description: desc,
-            status_vs_0_5: status,
-            changes_vs_0_5: changes,
+            status_vs_ref: status,
+            changes_vs_ref: changes,
         };
         if eff_is_support {
             support_gems.push(entry);
@@ -818,10 +818,10 @@ fn build_gems_dump(
     removed_sup.sort();
     removed_sk.sort();
 
-    let sup_new = support_gems.iter().filter(|g| g.status_vs_0_5 == "NEW").count();
-    let sup_chg = support_gems.iter().filter(|g| g.status_vs_0_5 == "CHANGED").count();
-    let sk_new = skill_gems.iter().filter(|g| g.status_vs_0_5 == "NEW").count();
-    let sk_chg = skill_gems.iter().filter(|g| g.status_vs_0_5 == "CHANGED").count();
+    let sup_new = support_gems.iter().filter(|g| g.status_vs_ref == "NEW").count();
+    let sup_chg = support_gems.iter().filter(|g| g.status_vs_ref == "CHANGED").count();
+    let sk_new = skill_gems.iter().filter(|g| g.status_vs_ref == "NEW").count();
+    let sk_chg = skill_gems.iter().filter(|g| g.status_vs_ref == "CHANGED").count();
 
     Ok((
         GemsCategoryDump {
@@ -829,7 +829,7 @@ fn build_gems_dump(
             new_count: sup_new,
             changed_count: sup_chg,
             removed_count: removed_sup.len(),
-            removed_from_0_5: removed_sup,
+            removed_from_ref: removed_sup,
             gems: support_gems,
         },
         GemsCategoryDump {
@@ -837,7 +837,7 @@ fn build_gems_dump(
             new_count: sk_new,
             changed_count: sk_chg,
             removed_count: removed_sk.len(),
-            removed_from_0_5: removed_sk,
+            removed_from_ref: removed_sk,
             gems: skill_gems,
         },
     ))
@@ -995,7 +995,7 @@ fn build_uniques_dump(
         }
         seen_lower.insert(lower.clone());
 
-        let (status, known_base, variants_0_5, meta_0_5, implicits_0_5, lines_0_5) =
+        let (status, known_base, variants_ref, meta_ref, implicits_ref, lines_ref) =
             if let Some(info) = ref_by_name.get(&lower) {
                 (
                     "EXISTING".to_string(),
@@ -1025,15 +1025,15 @@ fn build_uniques_dump(
         uniques.push(UniqueDumpEntry {
             name: nm,
             category,
-            known_base_0_5: known_base,
+            known_base_ref: known_base,
             is_alternate_art: is_alt,
             show_if_empty_standard: show_std,
             show_if_empty_challenge: show_chl,
-            status_vs_0_5: status,
-            variants_0_5,
-            meta_0_5,
-            implicits_0_5,
-            lines_0_5,
+            status_vs_ref: status,
+            variants_ref,
+            meta_ref,
+            implicits_ref,
+            lines_ref,
             matched_client_mods,
         });
     }
@@ -1049,16 +1049,16 @@ fn build_uniques_dump(
     removed.sort();
     removed.dedup();
 
-    let new_count = uniques.iter().filter(|u| !u.is_alternate_art && u.status_vs_0_5 == "NEW").count();
-    let existing_count = uniques.iter().filter(|u| !u.is_alternate_art && u.status_vs_0_5 == "EXISTING").count();
+    let new_count = uniques.iter().filter(|u| !u.is_alternate_art && u.status_vs_ref == "NEW").count();
+    let existing_count = uniques.iter().filter(|u| !u.is_alternate_art && u.status_vs_ref == "EXISTING").count();
     Ok(UniquesDump {
-        note: "Existing 0.5.5h uniques include full base types, implicits, explicit mod lines, variants, and drop sources from poe2-0_5.pack. For brand-new 1.0.0 uniques, GGG keeps item-to-mod bindings server-side, so the Client Unique Mods view below exposes all 1.0.0 Unique* and Mutated Vaal unique mod definitions directly from Mods.datc64.".into(),
+        note: "Uniques the reference pack knows include their base type, implicits, explicit mod lines, variants and drop sources. For the others, GGG keeps item-to-mod bindings server-side, so the Client Unique Mods view below lists all Unique* and Mutated Vaal unique mod definitions directly from Mods.datc64.".into(),
         total_layout_rows: usl_tbl.row_count,
         distinct_names: seen_lower.len(),
         new_count,
         existing_count,
         removed_count: removed.len(),
-        removed_from_0_5: removed,
+        removed_from_ref: removed,
         mages_legacy_count: uml_tbl.row_count,
         uniques,
         client_unique_mods,
@@ -1171,10 +1171,10 @@ fn build_atlas_dump(
 
 fn format_spectres_md(d: &SpectresDump) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# PoE2 1.0.0 Spectres ({} total | {} NEW | {} CHANGED | {} REMOVED vs 0.5.5h)\n", d.total_1_0, d.new_count, d.changed_count, d.removed_count);
+    let _ = writeln!(s, "# PoE2 Spectres ({} total | {} NEW | {} CHANGED | {} REMOVED vs the reference pack)\n", d.total_1_0, d.new_count, d.changed_count, d.removed_count);
     if !d.default_monster_stats_compare.is_empty() {
         let _ = writeln!(s, "## DefaultMonsterStats (Spectre/Minion Base Scaling)");
-        let _ = writeln!(s, "| Level | 1.0 Monster Life | 1.0 Minion Life | 0.5 Minion Life | 1.0 Minion Dmg | 0.5 Minion Dmg |");
+        let _ = writeln!(s, "| Level | Monster Life | Minion Life | Reference Minion Life | Minion Dmg | Reference Minion Dmg |");
         let _ = writeln!(s, "|---:|---:|---:|---:|---:|---:|");
         for row in &d.default_monster_stats_compare {
             let _ = writeln!(
@@ -1183,35 +1183,35 @@ fn format_spectres_md(d: &SpectresDump) -> String {
                 row.level,
                 row.monster_life_1_0,
                 row.minion_life_1_0,
-                row.minion_life_0_5.map_or("-".into(), |v| v.to_string()),
+                row.minion_life_ref.map_or("-".into(), |v| v.to_string()),
                 row.minion_damage_1_0,
-                row.minion_damage_0_5.map_or("-".into(), |v| format!("{v:.2}")),
+                row.minion_damage_ref.map_or("-".into(), |v| format!("{v:.2}")),
             );
         }
         s.push('\n');
     }
-    if !d.removed_from_0_5.is_empty() {
-        let _ = writeln!(s, "## Removed from 0.5.5h ({})", d.removed_from_0_5.len());
-        for r in &d.removed_from_0_5 {
+    if !d.removed_from_ref.is_empty() {
+        let _ = writeln!(s, "## Removed since the reference pack ({})", d.removed_from_ref.len());
+        for r in &d.removed_from_ref {
             let _ = writeln!(s, "- {r}");
         }
         s.push('\n');
     }
-    let _ = writeln!(s, "## New / Changed Spectres vs 0.5.5h");
+    let _ = writeln!(s, "## New / Changed Spectres vs the reference pack");
     let _ = writeln!(s, "| Status | Name | Life | Dmg | Atk (s) | Res (F/C/L/Ch) | Resv | Diff / Skills |");
     let _ = writeln!(s, "|---|---|---:|---:|---:|---|---:|---|");
-    for sp in d.spectres.iter().filter(|sp| sp.status_vs_0_5 != "SAME") {
+    for sp in d.spectres.iter().filter(|sp| sp.status_vs_ref != "SAME") {
         let res = format!("{}/{}/{}/{}", sp.resists[0], sp.resists[1], sp.resists[2], sp.resists[3]);
         let rsv = sp.spectre_reservation.map_or("-".into(), |v| format!("{v:.0}"));
-        let diff = if sp.changes_vs_0_5.is_empty() { sp.skills.join(", ") } else { format!("{} ({})", sp.changes_vs_0_5.join("; "), sp.skills.join(", ")) };
-        let _ = writeln!(s, "| {} | {} (`{}`) | {:.2} | {:.2} | {:.2} | {} | {} | {} |", sp.status_vs_0_5, sp.name, sp.id, sp.life_mult, sp.damage_mult, sp.attack_time_s, res, rsv, diff);
+        let diff = if sp.changes_vs_ref.is_empty() { sp.skills.join(", ") } else { format!("{} ({})", sp.changes_vs_ref.join("; "), sp.skills.join(", ")) };
+        let _ = writeln!(s, "| {} | {} (`{}`) | {:.2} | {:.2} | {:.2} | {} | {} | {} |", sp.status_vs_ref, sp.name, sp.id, sp.life_mult, sp.damage_mult, sp.attack_time_s, res, rsv, diff);
     }
-    let _ = writeln!(s, "\n## All 1.0.0 Spectres ({})", d.spectres.len());
+    let _ = writeln!(s, "\n## All Spectres ({})", d.spectres.len());
     let _ = writeln!(s, "| Name | Status | Life | Dmg | Atk (s) | Res (F/C/L/Ch) | Skills |");
     let _ = writeln!(s, "|---|---|---:|---:|---:|---|---|");
     for sp in &d.spectres {
         let res = format!("{}/{}/{}/{}", sp.resists[0], sp.resists[1], sp.resists[2], sp.resists[3]);
-        let _ = writeln!(s, "| {} | {} | {:.2} | {:.2} | {:.2} | {} | {} |", sp.name, sp.status_vs_0_5, sp.life_mult, sp.damage_mult, sp.attack_time_s, res, sp.skills.join(", "));
+        let _ = writeln!(s, "| {} | {} | {:.2} | {:.2} | {:.2} | {} | {} |", sp.name, sp.status_vs_ref, sp.life_mult, sp.damage_mult, sp.attack_time_s, res, sp.skills.join(", "));
     }
     s
 }
@@ -1237,7 +1237,7 @@ fn write_gem_row(s: &mut String, g: &GemDumpEntry) {
         "| {}{} | {} | {} | {} | {} | {} | {} |",
         g.name,
         lin,
-        g.status_vs_0_5,
+        g.status_vs_ref,
         g.color,
         g.tier,
         fams_or_tags,
@@ -1248,24 +1248,24 @@ fn write_gem_row(s: &mut String, g: &GemDumpEntry) {
 
 fn format_gems_md(title: &str, d: &GemsCategoryDump) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# PoE2 1.0.0 {title} ({} total | {} NEW | {} CHANGED | {} REMOVED vs 0.5.5h)\n", d.total_1_0, d.new_count, d.changed_count, d.removed_count);
-    if !d.removed_from_0_5.is_empty() {
-        let _ = writeln!(s, "## Removed from 0.5.5h ({})", d.removed_from_0_5.len());
-        for r in &d.removed_from_0_5 {
+    let _ = writeln!(s, "# PoE2 {title} ({} total | {} NEW | {} CHANGED | {} REMOVED vs the reference pack)\n", d.total_1_0, d.new_count, d.changed_count, d.removed_count);
+    if !d.removed_from_ref.is_empty() {
+        let _ = writeln!(s, "## Removed since the reference pack ({})", d.removed_from_ref.len());
+        for r in &d.removed_from_ref {
             let _ = writeln!(s, "- {r}");
         }
         s.push('\n');
     }
     if d.new_count > 0 {
-        let _ = writeln!(s, "## New in 1.0.0 ({})", d.new_count);
+        let _ = writeln!(s, "## New ({})", d.new_count);
         let _ = writeln!(s, "| Name | Status | Color | Tier | Tags / Families | Mana Mult / Cost | L1 Stats & Quality |");
         let _ = writeln!(s, "|---|---|---|---:|---|---|---|");
-        for g in d.gems.iter().filter(|g| g.status_vs_0_5 == "NEW") {
+        for g in d.gems.iter().filter(|g| g.status_vs_ref == "NEW") {
             write_gem_row(&mut s, g);
         }
         s.push('\n');
     }
-    let _ = writeln!(s, "## All 1.0.0 {title} ({})", d.gems.len());
+    let _ = writeln!(s, "## All {title} ({})", d.gems.len());
     let _ = writeln!(s, "| Name | Status | Color | Tier | Tags / Families | Mana Mult / Cost | L1 Stats & Quality |");
     let _ = writeln!(s, "|---|---|---|---:|---|---|---|");
     for g in &d.gems {
@@ -1276,33 +1276,33 @@ fn format_gems_md(title: &str, d: &GemsCategoryDump) -> String {
 
 fn format_uniques_md(d: &UniquesDump) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# PoE2 1.0.0 Uniques ({} distinct names / {} layout rows | {} NEW | {} EXISTING | {} REMOVED vs 0.5.5h)\n", d.distinct_names, d.total_layout_rows, d.new_count, d.existing_count, d.removed_count);
+    let _ = writeln!(s, "# PoE2 Uniques ({} distinct names / {} layout rows | {} NEW | {} EXISTING | {} REMOVED vs the reference pack)\n", d.distinct_names, d.total_layout_rows, d.new_count, d.existing_count, d.removed_count);
     let _ = writeln!(s, "> {}\n", d.note);
-    if !d.removed_from_0_5.is_empty() {
-        let _ = writeln!(s, "## Missing from 1.0 UniqueStashLayout ({})", d.removed_from_0_5.len());
-        for r in &d.removed_from_0_5 {
+    if !d.removed_from_ref.is_empty() {
+        let _ = writeln!(s, "## Missing from UniqueStashLayout ({})", d.removed_from_ref.len());
+        for r in &d.removed_from_ref {
             let _ = writeln!(s, "- {r}");
         }
         s.push('\n');
     }
-    let _ = writeln!(s, "## New in 1.0.0 ({})", d.new_count);
+    let _ = writeln!(s, "## New ({})", d.new_count);
     let _ = writeln!(s, "| Name | Stash Category | Alt Art |");
     let _ = writeln!(s, "|---|---|---|");
-    for u in d.uniques.iter().filter(|u| !u.is_alternate_art && u.status_vs_0_5 == "NEW") {
+    for u in d.uniques.iter().filter(|u| !u.is_alternate_art && u.status_vs_ref == "NEW") {
         let _ = writeln!(s, "| {} | {} | {} |", u.name, u.category, u.is_alternate_art);
     }
     let _ = writeln!(s, "\n## All Uniques in UniqueStashLayout ({})", d.uniques.len());
-    let _ = writeln!(s, "| Name | Status | Category | 0.5 Base Type | Alt Art |");
+    let _ = writeln!(s, "| Name | Status | Category | Reference Base Type | Alt Art |");
     let _ = writeln!(s, "|---|---|---|---|---|");
     for u in &d.uniques {
-        let _ = writeln!(s, "| {} | {} | {} | {} | {} |", u.name, u.status_vs_0_5, u.category, u.known_base_0_5, u.is_alternate_art);
+        let _ = writeln!(s, "| {} | {} | {} | {} | {} |", u.name, u.status_vs_ref, u.category, u.known_base_ref, u.is_alternate_art);
     }
     s
 }
 
 fn format_atlas_md(d: &AtlasPassivesDump) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# PoE2 1.0.0 Atlas Passives ({} nodes: {} Keystones, {} Notables, {} Small | PSG v{})\n", d.total_nodes, d.keystones, d.notables, d.small_passives, d.psg_version);
+    let _ = writeln!(s, "# PoE2 Atlas Passives ({} nodes: {} Keystones, {} Notables, {} Small | PSG v{})\n", d.total_nodes, d.keystones, d.notables, d.small_passives, d.psg_version);
     let mut by_sub: BTreeMap<String, Vec<&AtlasNodeEntry>> = BTreeMap::new();
     for n in &d.nodes {
         by_sub.entry(n.atlas_subtree.clone()).or_default().push(n);

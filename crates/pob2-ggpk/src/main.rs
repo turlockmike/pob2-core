@@ -47,8 +47,8 @@ usage:
                        [--overlay FILE]... [--game-version VERSION]
       Compile a self-contained schema-2 .pack directly from Steam/Standalone PoE2
       (auto-detects Steam library folders & Content.ggpk when --poe2 is omitted).
-      --game-version labels the pack when the client is newer than the schema's version
-      (e.g. 1.0.1 data read with the unchanged 1.0.0 table layout).
+      --game-version labels the pack when the client is newer than the schema's version and
+      kept its table layout.
 
   pob2-ggpk verify-pack [--poe2 DIR] [--ref packs/poe2-1_0.pack] [--out FILE]
                         [--semantics FILE] [--uniques-catalog FILE] [--overlay FILE]...
@@ -83,7 +83,6 @@ struct CliArgs {
     pack_path: PathBuf,
     build_path: PathBuf,
     corpus_path: PathBuf,
-    rules_dir: Option<PathBuf>,
     uniques_catalog: Option<PathBuf>,
     semantics_path: Option<PathBuf>,
     parser_rules: Option<PathBuf>,
@@ -146,9 +145,6 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
             }
             "--build" => a.build_path = it.next().ok_or("--build requires a path")?.into(),
             "--corpus" => a.corpus_path = it.next().ok_or("--corpus requires a path")?.into(),
-            "--rules-dir" => {
-                a.rules_dir = Some(it.next().ok_or("--rules-dir requires a path")?.into())
-            }
             "--uniques-catalog" | "--uniques-overlay" => {
                 a.uniques_catalog =
                     Some(it.next().ok_or("--uniques-catalog requires a path")?.into())
@@ -792,7 +788,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &args.build_path,
             &args.corpus_path,
             &args.pack_path,
-            args.rules_dir.as_deref(),
             args.uniques_catalog.as_deref(),
             args.semantics_path.as_deref(),
             &args.overlays,
@@ -812,7 +807,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &schema_path,
             &args.build_path,
             &args.pack_path,
-            args.rules_dir.as_deref(),
             args.uniques_catalog.as_deref(),
             args.semantics_path.as_deref(),
             &args.overlays,
@@ -1259,8 +1253,6 @@ mod tests {
                 "fixtures/moonlaif.char.json",
                 "--ref-pack",
                 "packs/poe2-1_0.pack",
-                "--rules-dir",
-                "packs",
             ]
             .into_iter()
             .map(String::from),
@@ -1269,7 +1261,6 @@ mod tests {
         assert!(b.smoke_calc);
         assert_eq!(b.build_path, PathBuf::from("fixtures/moonlaif.char.json"));
         assert_eq!(b.pack_path, PathBuf::from("packs/poe2-1_0.pack"));
-        assert_eq!(b.rules_dir, Some(PathBuf::from("packs")));
 
         let c = parse_cli(
             [

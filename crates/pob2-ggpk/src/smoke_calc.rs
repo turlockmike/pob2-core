@@ -1,5 +1,5 @@
 //! Live end-to-end `pob2_calc` smoke comparison: zero-PoB `Pack` (compiled straight from GGG
-//! client data) vs reference `poe2-0_5.pack` on a real character build (e.g. `moonlaif.char.json`).
+//! client data) vs a reference pack on a real character build (e.g. `moonlaif.char.json`).
 
 use crate::build_pack::{build_pack_from_client_with_overlays, BuildPackTiming};
 use pob2_calc::{
@@ -51,7 +51,6 @@ pub struct MetricDiff {
 pub struct SmokeCalcReport {
     pub build_path: String,
     pub ref_pack_path: String,
-    pub rules_dir: String,
     pub build_pack_timing: BuildPackTiming,
     pub zero_pob_pack_bytes: usize,
     pub ref_pack_bytes: usize,
@@ -90,63 +89,13 @@ pub const SMOKE_METRICS: &[&str] = &[
     "PhysicalMaximumHitTaken",
 ];
 
-/// Load parser and config rule bytes from `--rules-dir`, sidecar JSON beside `--ref-pack`,
-/// embedded sections inside `ref_pack`, or the committed `crates/pob2-ggpk/schemas/*.deflate` files.
-fn resolve_rules_bytes(
-    explicit: Option<&Path>,
-    ref_pack: &Pack,
-    ref_pack_path: &Path,
-) -> Result<(Vec<u8>, Vec<u8>, String), String> {
-    if let Some(dir) = explicit {
-        let p = fs::read(dir.join("parser-rules.json"))
-            .map_err(|e| format!("read {}: {e}", dir.join("parser-rules.json").display()))?;
-        let c = fs::read(dir.join("config-rules.json"))
-            .map_err(|e| format!("read {}: {e}", dir.join("config-rules.json").display()))?;
-        return Ok((p, c, dir.display().to_string()));
-    }
-    if ref_pack.has_embedded_rules() {
-        let p = ref_pack
-            .embedded_parser_rules()
-            .map_err(|e| e.to_string())?
-            .ok_or("embedded parser_rules missing")?
-            .to_vec();
-        let c = ref_pack
-            .embedded_config_rules()
-            .map_err(|e| e.to_string())?
-            .ok_or("embedded config_rules missing")?
-            .to_vec();
-        return Ok((p, c, format!("embedded({})", ref_pack_path.display())));
-    }
-    let dir = resolve_rules_dir(None, ref_pack_path)?;
-    let p = fs::read(dir.join("parser-rules.json"))
-        .map_err(|e| format!("read parser-rules.json: {e}"))?;
-    let c = fs::read(dir.join("config-rules.json"))
-        .map_err(|e| format!("read config-rules.json: {e}"))?;
-    Ok((p, c, dir.display().to_string()))
-}
-
-/// Locate `parser-rules.json` and `config-rules.json` (preferring `--rules-dir`, then beside
-/// `--ref-pack`, then `./packs`).
-pub fn resolve_rules_dir(explicit: Option<&Path>, ref_pack: &Path) -> Result<PathBuf, String> {
-    let mut candidates = Vec::new();
-    if let Some(d) = explicit {
-        candidates.push(d.to_path_buf());
-    }
-    if let Some(parent) = ref_pack.parent() {
-        if !parent.as_os_str().is_empty() {
-            candidates.push(parent.to_path_buf());
-        }
-    }
-    candidates.push(PathBuf::from("packs"));
-    for dir in &candidates {
-        if dir.join("parser-rules.json").is_file() && dir.join("config-rules.json").is_file() {
-            return Ok(dir.clone());
-        }
-    }
-    Err(format!(
-        "parser-rules.json / config-rules.json not found in {:?}",
-        candidates
-    ))
+/// The parser and config rules embedded in the reference pack. Both packs are evaluated with them,
+/// so a difference comes from the data.
+fn embedded_rules(ref_pack: &Pack) -> Result<(ModParser, Vec<u8>), String> {
+    let parser = ref_pack.embedded_parser_rules().map_err(|e| e.to_string())?.ok_or("the reference pack has no parser_rules")?;
+    let config = ref_pack.embedded_config_rules().map_err(|e| e.to_string())?.ok_or("the reference pack has no config_rules")?;
+    let parser = ModParser::from_rules_bytes(&parser).map_err(|e| format!("parse parser rules: {e:?}"))?;
+    Ok((parser, config.to_vec()))
 }
 
 /// Evaluate one build JSON string against one `Pack` through Phase 1, Phase 2 (Frost Bomb group 5
@@ -396,7 +345,7 @@ pub struct CorpusBuildReport {
 }
 
 /// End-to-end multi-build parity report (`moonlaif` + all 8 Phase 7 archetypes) comparing ONE
-/// zero-PoB `0.5.5h` Pack against the reference Pack.
+/// zero-PoB Pack against the reference Pack.
 #[derive(Debug, Clone, Serialize)]
 pub struct CorpusParityReport {
     pub corpus_path: String,
@@ -778,7 +727,6 @@ pub fn run_smoke_calc(
     schema_path: &Path,
     build_path: &Path,
     ref_pack_path: &Path,
-    rules_dir_opt: Option<&Path>,
     uniques_catalog: Option<&Path>,
     semantics_path: Option<&Path>,
     overlays: &[PathBuf],
@@ -788,10 +736,7 @@ pub fn run_smoke_calc(
     let ref_pack_bytes = ref_bytes.len();
     let ref_pack =
         Pack::from_bytes(ref_bytes).map_err(|e| format!("open ref pack: {e}"))?;
-    let (parser_bytes, config_bytes, rules_dir) =
-        resolve_rules_bytes(rules_dir_opt, &ref_pack, ref_pack_path)?;
-    let parser = ModParser::from_rules_bytes(&parser_bytes)
-        .map_err(|e| format!("parse parser rules: {e:?}"))?;
+    let (parser, config_bytes) = embedded_rules(&ref_pack)?;
 
     let build_text = fs::read_to_string(build_path)
         .map_err(|e| format!("read build {}: {e}", build_path.display()))?;
@@ -819,7 +764,6 @@ pub fn run_smoke_calc(
     Ok(SmokeCalcReport {
         build_path: build_path.display().to_string(),
         ref_pack_path: ref_pack_path.display().to_string(),
-        rules_dir,
         build_pack_timing: built.timing,
         zero_pob_pack_bytes: zero_pack_bytes,
         ref_pack_bytes,
@@ -833,7 +777,7 @@ pub fn run_smoke_calc(
 /// Format a compact, human-readable side-by-side table for stdout.
 pub fn format_smoke_report(rep: &SmokeCalcReport) -> String {
     let mut out = String::new();
-    out.push_str("=== pob2-ggpk smoke-calc (zero-PoB 0.5.5h Pack vs reference Pack) ===\n");
+    out.push_str("=== pob2-ggpk smoke-calc (zero-PoB Pack vs reference Pack) ===\n");
     out.push_str(&format!(
         "  Build: {} | Ref pack: {} ({:.2} MB) | Zero-PoB pack: {:.2} MB (built in {:.3}s)\n",
         rep.build_path,
@@ -918,7 +862,7 @@ pub fn format_smoke_report(rep: &SmokeCalcReport) -> String {
 }
 
 /// Run end-to-end zero-PoB parity across `moonlaif` + all Phase 7 corpus archetypes against ONE
-/// freshly compiled zero-PoB `0.5.5h` `Pack` vs `--ref-pack`.
+/// freshly compiled zero-PoB `Pack` vs `--ref-pack`.
 #[allow(clippy::too_many_arguments)]
 pub fn run_corpus_parity(
     poe2_dir: &Path,
@@ -926,7 +870,6 @@ pub fn run_corpus_parity(
     moonlaif_path: &Path,
     corpus_path: &Path,
     ref_pack_path: &Path,
-    rules_dir_opt: Option<&Path>,
     uniques_catalog: Option<&Path>,
     semantics_path: Option<&Path>,
     overlays: &[PathBuf],
@@ -936,10 +879,7 @@ pub fn run_corpus_parity(
     let ref_pack_bytes = ref_bytes.len();
     let ref_pack =
         Pack::from_bytes(ref_bytes).map_err(|e| format!("open ref pack: {e}"))?;
-    let (parser_bytes, config_bytes, _rules_dir) =
-        resolve_rules_bytes(rules_dir_opt, &ref_pack, ref_pack_path)?;
-    let parser = ModParser::from_rules_bytes(&parser_bytes)
-        .map_err(|e| format!("parse parser rules: {e:?}"))?;
+    let (parser, config_bytes) = embedded_rules(&ref_pack)?;
 
     let built = build_pack_from_client_with_overlays(
         poe2_dir,
@@ -1030,7 +970,7 @@ pub fn run_corpus_parity(
 /// Format a compact multi-build parity report table for stdout.
 pub fn format_corpus_report(rep: &CorpusParityReport) -> String {
     let mut out = String::new();
-    out.push_str("=== pob2-ggpk verify-corpus (zero-PoB 0.5.5h Pack vs reference Pack) ===\n");
+    out.push_str("=== pob2-ggpk verify-corpus (zero-PoB Pack vs reference Pack) ===\n");
     out.push_str(&format!(
         "  Zero-PoB pack: {:.2} MB (built in {:.3}s) vs Ref pack: {:.2} MB | Exact builds: {}/{} | Exact metrics: {}/{}\n\n",
         rep.zero_pob_pack_bytes as f64 / 1_048_576.0,
@@ -1093,17 +1033,17 @@ mod tests {
             class: "Witch".into(),
             ascendancy: Some("Lich".into()),
             level: 97,
-            active_tree_nodes: 128,
-            allocated_nodes: 128,
+            active_tree_nodes: 148,
+            allocated_nodes: 148,
             ..Default::default()
         };
-        z.values.insert("Life".into(), 1747.0);
-        z.values.insert("EnergyShield".into(), 9800.0);
+        z.values.insert("Life".into(), 1837.0);
+        z.values.insert("EnergyShield".into(), 9108.0);
         z.values.insert("FireResist".into(), 75.0);
 
         let mut r = z.clone();
-        r.values.insert("EnergyShield".into(), 10404.0);
-        r.values.insert("FullDPS_4_8".into(), 289312.37);
+        r.values.insert("EnergyShield".into(), 9712.0);
+        r.values.insert("FullDPS_4_8".into(), 80232.75);
 
         let diffs = compute_metric_diffs(&z, &r);
         let life = diffs.iter().find(|d| d.metric == "Life").expect("Life");
@@ -1127,8 +1067,7 @@ mod tests {
 
         let rep = SmokeCalcReport {
             build_path: "fixtures/moonlaif.char.json".into(),
-            ref_pack_path: "packs/poe2-0_5.pack".into(),
-            rules_dir: "packs".into(),
+            ref_pack_path: "packs/poe2-1_0.pack".into(),
             build_pack_timing: BuildPackTiming {
                 index_s: 1.0,
                 extract_s: 0.2,
@@ -1147,7 +1086,7 @@ mod tests {
         let txt = format_smoke_report(&rep);
         assert!(txt.contains("smoke-calc"));
         assert!(txt.contains("EnergyShield"));
-        assert!(txt.contains("1747.00"));
+        assert!(txt.contains("1837.00"));
         assert!(txt.contains("SkillStatMap absent"));
     }
 }

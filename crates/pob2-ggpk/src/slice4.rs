@@ -2,7 +2,7 @@
 //! `SupportGemFamily`, `CostTypes`), Buffs (`BuffDefinitions`, `BuffTemplates`, `GenericBuffAuras`),
 //! Shapeshift (`ShapeShiftForms`, `CharacterShapeshiftBasicSkills`), Minions/Spectres
 //! (`SpectreOverrides`, `SummonedSpecificMonsters`, `MonsterResistances`, `MonsterTypes`,
-//! `MinionStats`), and `.ot` template integration (`Character.ot`, `Monster.ot` parity vs `poe2-0_5.pack`).
+//! `MinionStats`), and `.ot` template integration (`Character.ot`, `Monster.ot` parity vs a reference pack).
 
 use crate::bundle::BundleIndex;
 use crate::datc64::Dat64Table;

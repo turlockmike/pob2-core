@@ -193,8 +193,8 @@ impl Dat64Table {
         self.raw[off] != 0
     }
 
-    /// Reads `SkillGems.IsSupport` across both 0.5 (`Bool`: 0/1) and 1.0 (`Enum` `GemTypes`:
-    /// 0 = ACTIVE, 1 = SUPPORT, 2 = META) so meta gems like `Demon Magus` aren't misclassified.
+    /// `IsSupport` of `GrantedEffects` (a `Bool`) or of `SkillGems` (the `GemTypes` enum:
+    /// 0 = active, 1 = support, 2 = meta, so a meta gem such as `Demon Magus` is no support).
     pub fn get_is_support(&self, row: usize, col: &str) -> bool {
         let c = &self.cols[col];
         let off = self.row_base(row) + c.offset;
