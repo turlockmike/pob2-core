@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
   <Build level="90" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
-  <Tree activeSpec="1"><Spec treeVersion="0_5" nodes="50986,52006"/></Tree>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes="50986,52006"/></Tree>
   <Items activeItemSet="1">
     <Item id="1">Rarity: RARE
 Test Staff

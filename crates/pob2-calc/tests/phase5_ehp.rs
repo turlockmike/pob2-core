@@ -4,7 +4,7 @@
 //! 1. moonlaif (`fixtures/snapshots/moonlaif.phase5.oracle.json`), all four variants (saved,
 //!    mapping, pinnacle, uber): every `evaluation.defence` key — the named outputs, the whole
 //!    estimation output table, `maximum_hit` and the keys PoB left nil — at rel 1e-6.
-//! 2. Every Phase 5 adversarial build and variant (`p5_01..p5_06`) the same way. A non-finite
+//! 2. Every Phase 5 adversarial build and variant (`p5_01..p5_07`) the same way. A non-finite
 //!    engine value (`math.huge`, e.g. Chaos maximum hit under Chaos Inoculation) matches an
 //!    oracle key that is absent / null; a Lua boolean compares as 1 / 0 and nil-as-false.
 //! 3. Full DPS of every oracle `fulldps` selection (moonlaif × 4 presets, every adversarial
@@ -297,7 +297,7 @@ fn phase5_adversarial_ehp_and_maximum_hit_match_the_oracle() {
         }
     }
     eprintln!("adversarial defence: {variants} variants, {} values compared, {} mismatches {failing:?}", d.compared, d.out.len());
-    assert_eq!(variants, 36, "every p5 build × variant");
+    assert_eq!(variants, 41, "every p5 build × variant");
     assert!(d.out.is_empty(), "{} mismatches:\n{}", d.out.len(), d.out.join("\n"));
 }
 
@@ -307,15 +307,14 @@ fn phase5_adversarial_ehp_and_maximum_hit_match_the_oracle() {
 /// the variant's defence record.
 #[test]
 fn enemy_crit_ignite_degen_and_comprehensive_regen_match_the_oracle() {
-    let a = json("fixtures/adversarial/p5_red2_u3_crit.oracle.json");
-    let b = &a["builds"]["u3"];
+    let a = json("fixtures/adversarial/phase5_adversarial.oracle.json");
+    let b = &a["builds"]["p5_07_ci_enemy_crit_ailment_degen"];
     let v = &b["variants"]["uber_crit_pen"];
     let est = &v["evaluation"]["defence"]["estimation"];
     assert!(est["EnemyCritChance"].as_f64().unwrap() > 10.1, "fixture exercises the crit-ailment threshold");
     let mut d = Diff::default();
     let evals = build_defence_diff(&mut d, "u3", b);
-    assert_eq!(evals.len(), 1);
-    let r = &evals[0].1;
+    let r = &evals.iter().find(|e| e.0 == "uber_crit_pen").expect("variant").1;
     for k in ["FireEnemyDegen", "TotalDegen", "ComprehensiveNetLifeRegen", "ComprehensiveNetManaRegen", "ComprehensiveNetEnergyShieldRegen", "ComprehensiveNetWardRegen", "ComprehensiveTotalNetRegen"] {
         let want = est[k].as_f64().unwrap_or_else(|| panic!("oracle has {k}"));
         let got = r.output(k).unwrap_or_else(|| panic!("engine left {k} nil (oracle {want})"));

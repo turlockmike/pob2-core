@@ -307,10 +307,17 @@ end
 
 -- Gem data by display name (support or active), the same lookup the gem selector's exact-name match does.
 -- @spec CAP-09#9, CAP-06#4.2
-local function gem_by_name(name)
-	for id, g in pairs(build.data.gems) do
-		if g.name == name then return id, g end
+local function gem_by_name(name, support)
+	-- Six names belong to a skill and a support gem (Unleash, Bone Shrapnel, ...). pairs() returns
+	-- them in random order, so prefer the wanted kind and then the lowest id.
+	local id, best
+	for gid, g in pairs(build.data.gems) do
+		if g.name == name then
+			local fits = ((g.grantedEffect and g.grantedEffect.support) or false) == (support or false)
+			if not id or (fits and not best) or (fits == best and gid < id) then id, best = gid, fits end
+		end
 	end
+	if id then return id, build.data.gems[id] end
 	fail("overlay.invalid_edit", "unknown gem " .. tostring(name))
 end
 
@@ -415,7 +422,7 @@ local function apply_edits(edits)
 				end)
 			elseif op == "add_support" then
 				local sg = group_of(e.group)
-				local gid, gd = gem_by_name(e.name)
+				local gid, gd = gem_by_name(e.name, true)
 				local display = sg.displayGemList
 				t_insert(sg.gemList, gem_instance(gid, gd))
 				local idx = #sg.gemList

@@ -15,7 +15,7 @@ fn repo() -> PathBuf {
 }
 
 fn opts(snapshots: PathBuf, adversarial: Option<PathBuf>) -> Options {
-    Options { phase: 1, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-0_5.pack"), threads: 4, adversarial, adversarial2: None, adversarial3: None, adversarial4: None, templates4: None, adversarial5: None, adversarial6: None }
+    Options { phase: 1, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-1_0.pack"), threads: 4, adversarial, adversarial2: None, adversarial3: None, adversarial4: None, templates4: None, adversarial5: None, adversarial6: None }
 }
 
 fn read(rel: &str) -> Value {
@@ -219,7 +219,7 @@ fn phase1_binary_exit_codes() {
     let out = std::env::temp_dir().join(format!("pob2-parity-p1-bin-{}.json", std::process::id()));
     let base = |snap: &Path| {
         let mut c = Command::new(exe);
-        c.current_dir(repo()).args(["--phase", "1", "--corpus", "fixtures/corpus.json", "--pack", "packs/poe2-0_5.pack", "--threads", "2"]).arg("--snapshots").arg(snap);
+        c.current_dir(repo()).args(["--phase", "1", "--corpus", "fixtures/corpus.json", "--pack", "packs/poe2-1_0.pack", "--threads", "2"]).arg("--snapshots").arg(snap);
         c
     };
     let st = base(&repo().join("fixtures/snapshots")).arg("--out").arg(&out).status().unwrap();
@@ -236,6 +236,6 @@ fn phase1_binary_exit_codes() {
     std::fs::copy(repo().join("fixtures/snapshots/moonlaif.phase0.oracle.json"), partial.join("moonlaif.phase0.oracle.json")).unwrap();
     assert_eq!(base(&partial).status().unwrap().code(), Some(2));
     let mut c = Command::new(exe);
-    c.current_dir(repo()).args(["--phase", "7", "--corpus", "fixtures/corpus.json", "--snapshots", "fixtures/snapshots", "--pack", "packs/poe2-0_5.pack"]);
+    c.current_dir(repo()).args(["--phase", "7", "--corpus", "fixtures/corpus.json", "--snapshots", "fixtures/snapshots", "--pack", "packs/poe2-1_0.pack"]);
     assert_eq!(c.status().unwrap().code(), Some(2), "the Phase 7 gate is not implemented");
 }

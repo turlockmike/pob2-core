@@ -1,7 +1,7 @@
 //! The Phase 5 gate (README §3 Phase 5; CAP-08 §6.5, §6.6, §6.7, §10.2, §10.4, §10.7): Full DPS,
 //! defence estimations (EHP / maximum hit) and provenance breakdowns of every Phase 5 oracle build
 //! — moonlaif (`<id>.phase5.oracle.json`, saved / mapping / pinnacle / uber) and every build of the
-//! Phase 5 adversarial file (`pob2-oracle-phase5/1`, `p5_01`..`p5_06`) — for every variant, every
+//! Phase 5 adversarial file (`pob2-oracle-phase5/1`, `p5_01`..`p5_07`) — for every variant, every
 //! oracle Full DPS selection and every oracle breakdown anchor, all evaluated end to end through
 //! [`CalcData`] ([`pob2_calc::evaluate_build_phase2`], [`pob2_calc::evaluate_full_dps`],
 //! [`pob2_calc::breakdown::breakdown`]):

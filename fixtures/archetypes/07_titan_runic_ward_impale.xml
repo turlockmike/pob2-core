@@ -88,7 +88,7 @@ Implicits: 1
 		</SkillSet>
 	</Skills>
 	<Tree activeSpec="1">
-		<Spec ascendClassId="1" ascendancyInternalId="Warrior1" classId="6" classInternalId="6" masteryEffects="" nodes="1207,3936,5800,13397,16725,22928,22975,26725,27373,32534,33556,34210,38323,46325,47175,54811,57703,64939" treeVersion="0_5">
+		<Spec ascendClassId="1" ascendancyInternalId="Warrior1" classId="6" classInternalId="6" masteryEffects="" nodes="1207,3936,5800,12276,13397,13937,13980,14693,16725,16845,21387,22928,22975,26725,27373,32534,33556,34210,38323,46325,47175,53719,54811,57703,59777,63114,64939" treeVersion="1_0">
 			<Sockets/>
 			<Overrides>
 				<AttributeOverride dexNodes="" intNodes="" strNodes="1207,13397,16725,22928,22975,27373,38323,54811,57703"/>

@@ -819,6 +819,102 @@
      "custom_mods": ""
     }
    ]
+  },
+  {
+   "id": "p5_07_ci_enemy_crit_ailment_degen",
+   "intent": "Chaos Inoculation with high Energy Shield and maximum resistances against an enemy whose crits ignite: enemy crit chance, crit damage and penetration above the presets, damage taken as another type, movement and action speed.",
+   "traps": [
+    "enemy crit chance above 10.1% makes the enemy ignite; only Fire carries a degen",
+    "the comprehensive net regeneration of every pool subtracts that degen"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Sorceress",
+     "ascendancy": "Stormweaver",
+     "level": 95,
+     "steps": [
+      {
+       "op": "alloc",
+       "name": "Chaos Inoculation",
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "match": "maximum energy shield",
+       "count": 2,
+       "attribute": 3
+      },
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: RARE\nStorm Shroud\nHexer's Robe\nQuality: 20\nImplicits: 0\n+90 to maximum Energy Shield\n95% increased Energy Shield\n+35% to Cold Resistance"
+      },
+      {
+       "op": "item",
+       "slot": "Helmet",
+       "raw": "Rarity: RARE\nStorm Crown\nBeaded Circlet\nQuality: 20\nImplicits: 0\n+40 to maximum Energy Shield\n60% increased Energy Shield\n+5% to Maximum Fire Resistance"
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 2",
+       "raw": "Rarity: RARE\nStorm Orb\nCrystal Focus\nQuality: 20\nImplicits: 0\n+35 to maximum Energy Shield\n60% increased Energy Shield"
+      },
+      {
+       "op": "item",
+       "slot": "Boots",
+       "raw": "Rarity: RARE\nStorm Tread\nLaced Boots\nQuality: 0\nImplicits: 0\n30% increased Movement Speed\n+30% to Lightning Resistance"
+      },
+      {
+       "op": "custom_mods",
+       "text": "+100 to maximum Energy Shield\n40% increased maximum Energy Shield\n+4% to all Maximum Elemental Resistances\n+120% to all Elemental Resistances\n20% of Physical Damage from Hits taken as Cold Damage\n15% of Lightning damage taken as Cold damage\n10% increased Action Speed\n15% increased Movement Speed"
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "Spark",
+      "includeInFullDPS": true,
+      "text": "Spark 20/0  1\nElemental Penetration 1/0  1"
+     }
+    ],
+    "main": "Spark"
+   },
+   "evaluate": {
+    "fulldps": [
+     {
+      "id": "saved",
+      "mode": "saved"
+     }
+    ],
+    "breakdowns": [
+     {
+      "id": "EnergyShield",
+      "kind": "energy_shield",
+      "stat": "EnergyShield"
+     },
+     {
+      "id": "Life",
+      "kind": "pool",
+      "stat": "Life"
+     }
+    ]
+   },
+   "variants": [
+    {"id": "saved"},
+    {"id": "mapping", "preset": "mapping"},
+    {"id": "pinnacle", "preset": "pinnacle"},
+    {"id": "uber", "preset": "uber"},
+    {
+     "id": "uber_crit_pen",
+     "preset": "uber",
+     "config": {
+      "enemyColdPen": 20,
+      "enemyCritChance": 25,
+      "enemyCritDamage": 70,
+      "enemyLightningPen": 15
+     }
+    }
+   ]
   }
  ]
 }

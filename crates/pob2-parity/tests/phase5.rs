@@ -1,5 +1,5 @@
 //! The Phase 5 gate (README §3 Phase 5) on the real corpus (moonlaif's Phase 5 snapshot) and the
-//! six Phase 5 adversarial builds (`p5_01`..`p5_06`) is green, complete, deterministic and
+//! seven Phase 5 adversarial builds (`p5_01`..`p5_07`) is green, complete, deterministic and
 //! schema-valid; a `FullDPS` nudged in moonlaif's oracle, a `TotalEHP` nudged beyond rel 1e-6 in
 //! the adversarial oracle and a breakdown bucket nudged in moonlaif's oracle each turn it red with
 //! the CAP-12 §14 `parity.value_mismatch` code (CAP-12 §16 items 2 and 5).
@@ -11,13 +11,14 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-const P5_BUILDS: [&str; 6] = [
+const P5_BUILDS: [&str; 7] = [
     "p5_01_fulldps_player_ailments",
     "p5_02_fulldps_minions_il_weaponsets",
     "p5_03_ehp_armour_evasion_block_deflect",
     "p5_04_ehp_es_ci_mom_eb_spectre",
     "p5_05_ehp_edge_cases",
     "p5_06_breakdowns_multi_source",
+    "p5_07_ci_enemy_crit_ailment_degen",
 ];
 
 fn repo() -> PathBuf {
@@ -31,7 +32,7 @@ fn opts(snapshots: PathBuf, adversarial5: Option<PathBuf>, threads: usize) -> Op
         phase: 5,
         corpus: repo().join("fixtures/corpus.json"),
         snapshots,
-        pack: repo().join("packs/poe2-0_5.pack"),
+        pack: repo().join("packs/poe2-1_0.pack"),
         threads,
         adversarial: None,
         adversarial2: None,

@@ -99,7 +99,7 @@ Adds 10 to 70 Lightning Damage to Spells
 		</SkillSet>
 	</Skills>
 	<Tree activeSpec="1">
-		<Spec ascendClassId="1" ascendancyInternalId="Sorceress1" classId="7" classInternalId="7" masteryEffects="" nodes="4739,5501,8616,15618,18407,21560,22419,29502,32404,36302,39886,40721,44405,46819,47555,51184,54447,56935,57710" treeVersion="0_5">
+		<Spec ascendClassId="1" ascendancyInternalId="Sorceress1" classId="7" classInternalId="7" masteryEffects="" nodes="4739,5501,8616,14543,15618,18407,21560,22419,29502,32404,36302,39886,40721,44405,46819,47555,49512,51184,54447,56935,57710" treeVersion="1_0">
 			<Sockets/>
 			<Overrides>
 				<AttributeOverride dexNodes="" intNodes="8616,18407,22419,39886,46819,47555,56935,57710" strNodes=""/>

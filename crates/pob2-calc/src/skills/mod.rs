@@ -754,6 +754,8 @@ mod tests {
         };
         let game = GameData {
             pob_model: false,
+            inevitable_crit_bonus_per_reroll: 0.0,
+            charm_empowerments: BTreeMap::new(),
             pack_hash: String::new(),
             game_version: String::new(),
             character: BTreeMap::new(),

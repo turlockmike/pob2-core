@@ -104,7 +104,7 @@ Implicits: 1
 		</SkillSet>
 	</Skills>
 	<Tree activeSpec="1">
-		<Spec ascendClassId="2" ascendancyInternalId="Ranger2" classId="2" classInternalId="2" masteryEffects="" nodes="3458,4313,5704,6772,6789,9275,15030,16460,18831,28050,28992,35234,35901,39569,39658,46990,50459,56651,60505,63888" treeVersion="0_5">
+		<Spec ascendClassId="2" ascendancyInternalId="Ranger2" classId="2" classInternalId="2" masteryEffects="" nodes="1583,2582,3458,4313,5704,6772,6789,9275,11825,15030,16460,18831,27500,27705,28050,28992,34015,35234,35901,39569,39658,48116,48773,50459,54984,56651,60505,63888" treeVersion="1_0">
 			<Sockets/>
 			<Overrides>
 				<AttributeOverride dexNodes="6772,16460,28050,35901" intNodes="60505,63888" strNodes=""/>

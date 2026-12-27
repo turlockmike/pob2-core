@@ -90,7 +90,7 @@ Implicits: 0
 		</SkillSet>
 	</Skills>
 	<Tree activeSpec="1">
-		<Spec ascendClassId="3" ascendancyInternalId="Witch3" classId="1" classInternalId="1" masteryEffects="" nodes="32699,54447" treeVersion="0_5">
+		<Spec ascendClassId="3" ascendancyInternalId="Witch3" classId="1" classInternalId="1" masteryEffects="" nodes="23710,54447" treeVersion="1_0">
 			<Sockets/>
 			<Overrides>
 				<AttributeOverride dexNodes="" intNodes="" strNodes=""/>

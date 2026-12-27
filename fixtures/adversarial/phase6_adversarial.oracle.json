@@ -156558,6 +156558,41 @@
                 {
                   "edit": {
                     "group": 2,
+                    "name": "Unleash",
+                    "op": "add_support"
+                  },
+                  "id": "Unleash",
+                  "stats": {
+                    "AllDPS": {
+                      "after": 526.73871428571431,
+                      "before": 428.24285714285713,
+                      "delta": 98.495857142857176,
+                      "pct": 23.000000000000011
+                    },
+                    "CombinedDPS": {
+                      "after": 526.73871428571431,
+                      "before": 428.24285714285713,
+                      "delta": 98.495857142857176,
+                      "pct": 23.000000000000011
+                    },
+                    "Mana": {
+                      "after": 630,
+                      "before": 630,
+                      "delta": 0,
+                      "pct": 0
+                    },
+                    "TotalEHP": {
+                      "after": 904.5505535775261,
+                      "before": 904.5505535775261,
+                      "delta": 0,
+                      "pct": 0
+                    }
+                  },
+                  "value": 98.495857142857176
+                },
+                {
+                  "edit": {
+                    "group": 2,
                     "name": "Rapid Casting II",
                     "op": "add_support"
                   },
@@ -163212,41 +163247,6 @@
                     "op": "add_support"
                   },
                   "id": "Uhtred's Exodus",
-                  "stats": {
-                    "AllDPS": {
-                      "after": 428.24285714285713,
-                      "before": 428.24285714285713,
-                      "delta": 0,
-                      "pct": 0
-                    },
-                    "CombinedDPS": {
-                      "after": 428.24285714285713,
-                      "before": 428.24285714285713,
-                      "delta": 0,
-                      "pct": 0
-                    },
-                    "Mana": {
-                      "after": 630,
-                      "before": 630,
-                      "delta": 0,
-                      "pct": 0
-                    },
-                    "TotalEHP": {
-                      "after": 904.5505535775261,
-                      "before": 904.5505535775261,
-                      "delta": 0,
-                      "pct": 0
-                    }
-                  },
-                  "value": 0
-                },
-                {
-                  "edit": {
-                    "group": 2,
-                    "name": "Unleash",
-                    "op": "add_support"
-                  },
-                  "id": "Unleash",
                   "stats": {
                     "AllDPS": {
                       "after": 428.24285714285713,
@@ -213673,8 +213673,8 @@
       }
     }
   },
-  "capture_time": "2026-12-27T09:29:17Z",
-  "content_sha256": "1447e36f2464cfaa15c634a2b2bc1a8b6f21488c0e6bdc936bb68a0533cad0f8",
+  "capture_time": "2026-12-27T09:33:02Z",
+  "content_sha256": "a01e997f42d1d2ce7a43c7be2d63b9da5c69361b7aaffa307b2620cc36078010",
   "fork_commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "invariant_failures": [],
   "kind": "adversarial",
@@ -213696,7 +213696,7 @@
     "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
     "phase2_probe_version": "1.0.0",
     "phase4_probe_lua_sha256": "7bc88025b8967d42ae9c699c76ee3fe64b3838019d457ea98ddfa1abcfee495d",
-    "phase6_probe_lua_sha256": "f5dcefefb34ea3054a460e0c89220e24224afdbbc67525a8e7b93025ff83723e",
+    "phase6_probe_lua_sha256": "08e2df79052601177c58cb27409442ce62f637c78d5f3f97b82c9f0a9eab67f1",
     "phase6_server_lua_sha256": "14b500a67b5e1878ae9355d2d7b974c63240ac1a55c54fd2c3a70bad7d512e69",
     "probe_version": "1.0.0",
     "restart_every_units": 2,
@@ -213740,60 +213740,60 @@
       "p6_01_radius_jewel_cache_key": {
         "spark": {
           "ops": {
-            "candidates": 30.888300156220794,
-            "invariants": 165.25730001740158,
-            "np_alloc_refund": 19.470999948680401,
-            "np_full": 3704.1722000576556,
-            "whatif_split": 26.857000077143312
+            "candidates": 33.968300092965364,
+            "invariants": 150.4263998940587,
+            "np_alloc_refund": 17.45050004683435,
+            "np_full": 3401.9748000428081,
+            "whatif_split": 23.174499860033393
           },
-          "total": 4132.8414999879897
+          "total": 3826.3107999227941
         }
       },
       "p6_02_dual_weapon_set_sweep": {
         "fireball_main": {
           "ops": {
-            "np_depth2": 198.26029986143112,
-            "np_refund": 76.489500002935529
+            "np_depth2": 186.35269999504089,
+            "np_refund": 70.0441999360919
           },
-          "total": 774.93680012412369
+          "total": 725.44289985671639
         },
         "spark_main": {
           "ops": {
-            "candidates": 39.255500072613358,
-            "np_depth2": 547.97230008989573,
-            "np_refund": 92.45210001245141,
-            "whatif_alloc": 32.48140006326139,
-            "whatif_set_main": 4.190799780189991
+            "candidates": 54.106900002807379,
+            "np_depth2": 202.63219997286797,
+            "np_refund": 270.31249995343387,
+            "whatif_alloc": 29.890999896451831,
+            "whatif_set_main": 3.8929001893848181
           },
-          "total": 913.39499992318451
+          "total": 815.1470001321286
         }
       },
       "p6_03_item_rune_support_upgrades": {
         "spark": {
           "ops": {
-            "config_sweep": 23.845199961215258,
-            "config_sweep_shock": 16.979800071567297,
-            "errors": 2.8643999248743057,
-            "invariants": 109.36190001666546,
-            "support_sweep": 559.34159993194044,
-            "whatif_edits": 85.80910018645227
+            "config_sweep": 24.008200038224459,
+            "config_sweep_shock": 17.369400011375546,
+            "errors": 3.0430001206696033,
+            "invariants": 104.5717999804765,
+            "support_sweep": 561.02539994753897,
+            "whatif_edits": 106.64590005762875
           },
-          "total": 986.78679997101426
+          "total": 1026.469400152564
         }
       },
       "p6_04_allocated_refund_and_orphans": {
         "boneshatter": {
           "ops": {
-            "anoint_current": 3.3933001104742289,
-            "anoint_sweep": 51.676600007340312,
-            "candidates": 29.725500149652362,
-            "invariants": 200.22409991361201,
-            "np_depth2_alloc": 275.86650010198355,
-            "np_refund": 40.217000059783459,
-            "path_power": 83.694299915805459,
-            "whatif_orphans": 10.136500000953674
+            "anoint_current": 4.1714999824762344,
+            "anoint_sweep": 126.86310010030866,
+            "candidates": 31.392999924719334,
+            "invariants": 161.06409998610616,
+            "np_depth2_alloc": 199.96230001561344,
+            "np_refund": 40.567399933934212,
+            "path_power": 85.586899891495705,
+            "whatif_orphans": 13.710400089621544
           },
-          "total": 978.06869982741773
+          "total": 832.12399994954467
         }
       }
     },
@@ -213803,9 +213803,9 @@
       "p6_03_item_rune_support_upgrades",
       "p6_04_allocated_refund_and_orphans"
     ],
-    "oracle_boot_s": 4.2823468002025038,
+    "oracle_boot_s": 4.324122300138697,
     "oracle_processes": 3,
-    "oracle_wall_ms": 14424.867499852553
+    "oracle_wall_ms": 13674.613600131124
   },
   "unparsed_failures": []
 }

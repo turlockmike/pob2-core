@@ -1,21 +1,21 @@
 {
   "schema": "pob2-corpus/1",
-  "about": "Phase 7 PoE2 0_5 archetype breadth corpus (CAP-02, CAP-12): 8 distinct PoE2 builds covering melee, spell crit, multi-ailments, tri-defence + 50% block + deflect, dual Weapon Set I/II, minion/spectre + Infernal Legion, 0.5 Runic Ward + Impale, and bow conversion.",
+  "about": "Phase 7 PoE2 1_0 archetype breadth corpus (CAP-02, CAP-12): 8 distinct PoE2 builds covering melee, spell crit, multi-ailments, tri-defence + 50% block + deflect, dual Weapon Set I/II, minion/spectre + Infernal Legion, Runic Ward + Impale, and bow conversion.",
   "entries": [
     {
       "id": "01_warrior_melee_2h",
       "input": {
         "path": "fixtures/archetypes/01_warrior_melee_2h.xml",
         "format": "pob_xml",
-        "sha256": "8e64133900cb8ce96cacc1b78dab9956485cc3c6f4d44c184106907487c19bfc"
+        "sha256": "c2b6c08e0665698cf7cb71be1d783b56a3de034f8835352253124d2e4c859490"
       },
       "format": "pob_xml",
-      "game_version": "0.5.5",
-      "tree_version": "0_5",
+      "game_version": "1.0.1",
+      "tree_version": "1_0",
       "gating_phase": 7,
       "provenance": {
-        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
-        "tree_version": "0_5",
+        "source": "curated Phase 7 PoE2 1_0 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines); passives re-allocated on the 1.0 tree",
+        "tree_version": "1_0",
         "added": "2026-11-28"
       },
       "archetype_tags": [
@@ -31,9 +31,9 @@
         "class": "Warrior",
         "ascendancy": "Titan",
         "level": 90,
-        "allocated_nodes": 16,
+        "allocated_nodes": 25,
         "socket_groups": 2,
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "main_skill": "Boneshatter"
       }
     },
@@ -42,15 +42,15 @@
       "input": {
         "path": "fixtures/archetypes/02_sorceress_spell_crit.xml",
         "format": "pob_xml",
-        "sha256": "69c68317f02f39c8f370cb528a23568286d7993c32e05ee891f7a553de896488"
+        "sha256": "5eba5fbb7086afc2ad64616403e6b914136aa0eae112bc5f5d822962c585cc7e"
       },
       "format": "pob_xml",
-      "game_version": "0.5.5",
-      "tree_version": "0_5",
+      "game_version": "1.0.1",
+      "tree_version": "1_0",
       "gating_phase": 7,
       "provenance": {
-        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
-        "tree_version": "0_5",
+        "source": "curated Phase 7 PoE2 1_0 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines); passives re-allocated on the 1.0 tree",
+        "tree_version": "1_0",
         "added": "2026-11-28"
       },
       "archetype_tags": [
@@ -67,9 +67,9 @@
         "class": "Sorceress",
         "ascendancy": "Stormweaver",
         "level": 90,
-        "allocated_nodes": 17,
+        "allocated_nodes": 19,
         "socket_groups": 2,
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "main_skill": "Arc"
       }
     },
@@ -78,15 +78,15 @@
       "input": {
         "path": "fixtures/archetypes/03_pathfinder_ailments.xml",
         "format": "pob_xml",
-        "sha256": "b4971a25d377d7406882e23d0d3b34f806716be348ce801d2d807180e4254c69"
+        "sha256": "c50479f2133c899a35b3748f414552cd865da95e4dcbb0cf1825371615d0f2cd"
       },
       "format": "pob_xml",
-      "game_version": "0.5.5",
-      "tree_version": "0_5",
+      "game_version": "1.0.1",
+      "tree_version": "1_0",
       "gating_phase": 7,
       "provenance": {
-        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
-        "tree_version": "0_5",
+        "source": "curated Phase 7 PoE2 1_0 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines); passives re-allocated on the 1.0 tree",
+        "tree_version": "1_0",
         "added": "2026-11-28"
       },
       "archetype_tags": [
@@ -104,9 +104,9 @@
         "class": "Ranger",
         "ascendancy": "Pathfinder",
         "level": 90,
-        "allocated_nodes": 18,
+        "allocated_nodes": 26,
         "socket_groups": 3,
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "main_skill": "Fireball"
       }
     },
@@ -115,15 +115,15 @@
       "input": {
         "path": "fixtures/archetypes/04_titan_tri_defence_block_deflect.xml",
         "format": "pob_xml",
-        "sha256": "ba4426af38add84d565146b48b0683a71f28ce41eb80d3f4ffb052cf5b41de5d"
+        "sha256": "a7f839aa61fc3a0a4058dbd385f1509f2e0af083badd1293ed3a78efefc79d22"
       },
       "format": "pob_xml",
-      "game_version": "0.5.5",
-      "tree_version": "0_5",
+      "game_version": "1.0.1",
+      "tree_version": "1_0",
       "gating_phase": 7,
       "provenance": {
-        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
-        "tree_version": "0_5",
+        "source": "curated Phase 7 PoE2 1_0 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines); passives re-allocated on the 1.0 tree",
+        "tree_version": "1_0",
         "added": "2026-11-28"
       },
       "archetype_tags": [
@@ -142,7 +142,7 @@
         "level": 90,
         "allocated_nodes": 9,
         "socket_groups": 2,
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "main_skill": "Boneshatter"
       }
     },
@@ -151,15 +151,15 @@
       "input": {
         "path": "fixtures/archetypes/05_stormweaver_weapon_sets.xml",
         "format": "pob_xml",
-        "sha256": "0409dda791d413833800b3117ab954e89e53933725cb37acbd88b7826977519d"
+        "sha256": "dabd8d0d9e3b9b4fc3475055fd800bbe8a51aecc9225f7d92c78482c74c4599d"
       },
       "format": "pob_xml",
-      "game_version": "0.5.5",
-      "tree_version": "0_5",
+      "game_version": "1.0.1",
+      "tree_version": "1_0",
       "gating_phase": 7,
       "provenance": {
-        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
-        "tree_version": "0_5",
+        "source": "curated Phase 7 PoE2 1_0 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines); passives re-allocated on the 1.0 tree",
+        "tree_version": "1_0",
         "added": "2026-11-28"
       },
       "archetype_tags": [
@@ -175,9 +175,9 @@
         "class": "Sorceress",
         "ascendancy": "Stormweaver",
         "level": 90,
-        "allocated_nodes": 39,
+        "allocated_nodes": 41,
         "socket_groups": 4,
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "main_skill": "Spark"
       }
     },
@@ -186,15 +186,15 @@
       "input": {
         "path": "fixtures/archetypes/06_lich_minion_spectre.xml",
         "format": "pob_xml",
-        "sha256": "18424b17c2a3894deb97c8189a42288b7f2e58a1c7a45eb834de6baee8c791c2"
+        "sha256": "bb25bf1f8b88b3cddaed07bcb545404fb42a3ef8b1352afec8e1d2c0dc32c8ba"
       },
       "format": "pob_xml",
-      "game_version": "0.5.5",
-      "tree_version": "0_5",
+      "game_version": "1.0.1",
+      "tree_version": "1_0",
       "gating_phase": 7,
       "provenance": {
-        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
-        "tree_version": "0_5",
+        "source": "curated Phase 7 PoE2 1_0 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines); passives re-allocated on the 1.0 tree",
+        "tree_version": "1_0",
         "added": "2026-11-28"
       },
       "archetype_tags": [
@@ -212,7 +212,7 @@
         "level": 92,
         "allocated_nodes": 0,
         "socket_groups": 4,
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "main_skill": "Spectre: Plague Bringer"
       }
     },
@@ -221,15 +221,15 @@
       "input": {
         "path": "fixtures/archetypes/07_titan_runic_ward_impale.xml",
         "format": "pob_xml",
-        "sha256": "6e325f78d1c332ddb950d3672ccc5041a6c73e96c7a36cebab9437e195181d4d"
+        "sha256": "3b9150bd84346ce2468b1ea690427fe7aea2f2845888b2f7a9237ad9f344722a"
       },
       "format": "pob_xml",
-      "game_version": "0.5.5",
-      "tree_version": "0_5",
+      "game_version": "1.0.1",
+      "tree_version": "1_0",
       "gating_phase": 7,
       "provenance": {
-        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
-        "tree_version": "0_5",
+        "source": "curated Phase 7 PoE2 1_0 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines); passives re-allocated on the 1.0 tree",
+        "tree_version": "1_0",
         "added": "2026-11-28"
       },
       "archetype_tags": [
@@ -240,14 +240,14 @@
         "melee",
         "physical"
       ],
-      "coverage_reason": "PoE2 0.5 Runic Ward + Impale Warrior/Titan with Warded Helm, socketed Ward/Iron Runes, Runic Ward mods, and Impale support/mods.",
+      "coverage_reason": "PoE2 Runic Ward + Impale Warrior/Titan with Warded Helm, socketed Ward/Iron Runes, Runic Ward mods, and Impale support/mods.",
       "expected": {
         "class": "Warrior",
         "ascendancy": "Titan",
         "level": 90,
-        "allocated_nodes": 16,
+        "allocated_nodes": 25,
         "socket_groups": 1,
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "main_skill": "Boneshatter"
       }
     },
@@ -256,15 +256,15 @@
       "input": {
         "path": "fixtures/archetypes/08_deadeye_bow_crit_conversion.xml",
         "format": "pob_xml",
-        "sha256": "c47816fe32dcd62fead0628cd415b6388704c39a2df0e64179e24ba204c0a95d"
+        "sha256": "1abe43caf808bd4fa3773f92784a4261e85f8516aeb783b4eacd29370814b55c"
       },
       "format": "pob_xml",
-      "game_version": "0.5.5",
-      "tree_version": "0_5",
+      "game_version": "1.0.1",
+      "tree_version": "1_0",
       "gating_phase": 7,
       "provenance": {
-        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
-        "tree_version": "0_5",
+        "source": "curated Phase 7 PoE2 1_0 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines); passives re-allocated on the 1.0 tree",
+        "tree_version": "1_0",
         "added": "2026-11-28"
       },
       "archetype_tags": [
@@ -282,9 +282,9 @@
         "class": "Ranger",
         "ascendancy": "Deadeye",
         "level": 90,
-        "allocated_nodes": 18,
+        "allocated_nodes": 26,
         "socket_groups": 2,
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "main_skill": "Lightning Arrow"
       }
     }

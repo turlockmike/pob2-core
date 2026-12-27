@@ -34,7 +34,7 @@ fn opts(snapshots: PathBuf, adversarial4: Option<PathBuf>, templates4: Option<Pa
         phase: 4,
         corpus: repo().join("fixtures/corpus.json"),
         snapshots,
-        pack: repo().join("packs/poe2-0_5.pack"),
+        pack: repo().join("packs/poe2-1_0.pack"),
         threads,
         adversarial: None,
         adversarial2: None,

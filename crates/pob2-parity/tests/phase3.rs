@@ -16,7 +16,7 @@ fn repo() -> PathBuf {
 }
 
 fn opts(snapshots: PathBuf, adversarial3: Option<PathBuf>) -> Options {
-    Options { phase: 3, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-0_5.pack"), threads: 4, adversarial: None, adversarial2: None, adversarial3, adversarial4: None, templates4: None, adversarial5: None, adversarial6: None }
+    Options { phase: 3, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-1_0.pack"), threads: 4, adversarial: None, adversarial2: None, adversarial3, adversarial4: None, templates4: None, adversarial5: None, adversarial6: None }
 }
 
 fn read(rel: &str) -> Value {
@@ -201,7 +201,7 @@ fn phase3_binary_exit_codes() {
     let out = std::env::temp_dir().join(format!("pob2-parity-p3-bin-{}.json", std::process::id()));
     let st = Command::new(exe)
         .current_dir(repo())
-        .args(["--phase", "3", "--corpus", "fixtures/corpus.json", "--snapshots", "fixtures/snapshots", "--pack", "packs/poe2-0_5.pack", "--threads", "2"])
+        .args(["--phase", "3", "--corpus", "fixtures/corpus.json", "--snapshots", "fixtures/snapshots", "--pack", "packs/poe2-1_0.pack", "--threads", "2"])
         .arg("--out")
         .arg(&out)
         .status()

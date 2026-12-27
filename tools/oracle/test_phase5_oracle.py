@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_phase5_oracle.py — verify the Phase 5 oracle snapshots (moonlaif Full DPS / EHP / breakdowns, p5_01..p5_06) load, are canonical 17-digit, pin the moonlaif Full DPS and EHP anchors and the red-team traps, and cover every Phase 5 oracle @spec anchor.
+"""test_phase5_oracle.py — verify the Phase 5 oracle snapshots (moonlaif Full DPS / EHP / breakdowns, p5_01..p5_07) load, are canonical 17-digit, pin the moonlaif Full DPS and EHP anchors and the red-team traps, and cover every Phase 5 oracle @spec anchor.
 
 USAGE
   python3 -m unittest tools/oracle/test_phase5_oracle.py      offline checks of the two stored snapshots
@@ -22,7 +22,8 @@ from pob2core import snapshot as S  # noqa: E402
 
 PATHS = (C.MOON_SNAP, C.ADV_SNAP)
 ADV_IDS = ["p5_01_fulldps_player_ailments", "p5_02_fulldps_minions_il_weaponsets", "p5_03_ehp_armour_evasion_block_deflect",
-           "p5_04_ehp_es_ci_mom_eb_spectre", "p5_05_ehp_edge_cases", "p5_06_breakdowns_multi_source"]
+           "p5_04_ehp_es_ci_mom_eb_spectre", "p5_05_ehp_edge_cases", "p5_06_breakdowns_multi_source",
+           "p5_07_ci_enemy_crit_ailment_degen"]
 LIVE_TESTS = ["test_breakdown_invariants", "test_ehp_invariants", "test_fulldps_best_of_invariants",
               "test_fulldps_direct_invariants"]
 TYPES = ("Physical", "Fire", "Cold", "Lightning", "Chaos")

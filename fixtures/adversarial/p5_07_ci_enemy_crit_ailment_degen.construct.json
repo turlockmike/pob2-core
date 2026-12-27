@@ -1,0 +1,75 @@
+{
+  "id": "p5_07_ci_enemy_crit_ailment_degen",
+  "log": [
+    {
+      "op": "base",
+      "steps": 7
+    },
+    {
+      "id": 56349,
+      "mode": 0,
+      "name": "Chaos Inoculation",
+      "op": "alloc"
+    },
+    {
+      "id": 2254,
+      "mode": 0,
+      "name": "Pure Energy",
+      "op": "alloc"
+    },
+    {
+      "id": 10552,
+      "mode": 0,
+      "name": "Stun Threshold from Energy Shield",
+      "op": "alloc"
+    },
+    {
+      "base": "Hexer's Robe",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Beaded Circlet",
+      "id": 2,
+      "op": "item",
+      "slot": "Helmet"
+    },
+    {
+      "base": "Crystal Focus",
+      "id": 3,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Laced Boots",
+      "id": 4,
+      "op": "item",
+      "slot": "Boots"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spark",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Elemental Penetration",
+          "quality": 0
+        }
+      ],
+      "label": "Spark",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Spark"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "67267402c1431c6f97714ffd1e8f900613f247ce0c849f7f01e6df652e29b8bf"
+}
