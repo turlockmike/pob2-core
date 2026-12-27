@@ -16,27 +16,23 @@ cd pob2-core
 cargo build --release -p pob2-cli
 ```
 
-### Obtaining `packs/poe2-0_5.pack` (Developer Options)
+### Obtaining `packs/poe2-1_0.pack`
 
-Data packs are optional for the pack-free CI subset, and required for parity and full calc integration tests (`$POB2_PACK` overrides the search path). Schema-2 `.pack` files embed compiled `parser-rules` and `config-rules`, so sidecar JSON files are optional.
+The pack-free CI subset runs without a data pack. Parity and the calculation tests need one (`$POB2_PACK` overrides the search path). It is self-contained: the parser and config rules are embedded.
 
-- **Option A — Download prebuilt pack (with SHA-256 verification):**
-  ```bash
-  python3 tools/get-pack.py
-  ```
-- **Option B — Build directly from a Steam / Standalone PoE2 install (~2 seconds, pure Rust):**
+- **Option A, build it from a Steam / Standalone PoE2 install (pure Rust, read-only):**
   ```bash
   cargo run --release -p pob2-ggpk -- build-pack
-  # Or pass an explicit game directory:
+  # Or pass the game directory:
   cargo run --release -p pob2-ggpk -- build-pack --poe2 "D:\SteamLibrary\steamapps\common\Path of Exile 2"
-  # 1.x client. Label the pack with the client's patch when it is newer than the schema: a pack
-  # labelled 1.0.0 is patched up to 1.0.1 while loading, so 1.0.1 data must say 1.0.1.
-  cargo run --release -p pob2-ggpk -- build-pack --schema crates/pob2-ggpk/schemas/poe2-1.0.0.schema.json --game-version 1.0.1 --out packs/poe2-1_0.pack
   ```
-- **Option C — Build from an open-source `PathOfBuilding-PoE2` Lua checkout (requires `luajit`):**
+  The build stops with an error when a client table or a committed asset is missing. It never fills a gap from another pack.
+- **Option B, download it (SHA-256 verified):**
   ```bash
-  cargo run --release -p pob2-pack -- build --fork path/to/PathOfBuilding-PoE2
+  python3 tools/get-pack.py   # exit code 3: not published for this revision
   ```
+
+A pack built from `PathOfBuilding-PoE2` (`pob2-pack build --fork ...`) is only the source for the committed semantic assets. See "Updating to a new game or PoB2 version".
 
 ### Building the Opt-In Desktop App (PoB Redux — UI Only)
 
@@ -51,7 +47,7 @@ bun run build
 cargo build --release -p pob-redux
 ```
 
-Then launch it from the repo root (requires `packs/poe2-0_5.pack`):
+Then launch it from the repo root (requires `packs/poe2-1_0.pack`):
 
 ```bash
 ./target/release/pob2 ui --redux
@@ -62,8 +58,8 @@ See [apps/pob-redux/README.md](apps/pob-redux/README.md) for platform prerequisi
 ### Documentation & Core Invariants
 
 - **[Architecture & File Map](docs/ARCHITECTURE.md)** — Crate dependency graph, Static Parity vs. PoE2-Native Realism/Combo modes, C1–C3 invariants, and the modular directory map.
-- **[Performance Report](docs/PERFORMANCE.md)** — Fresh release benchmarks for single evaluations, `BaseSnapshot`, full 3,270-node tree sweeps, and 50-item upgrade sweeps.
-- **[Accuracy, Parity & Coverage](docs/ACCURACY.md)** — Differential PoB2 oracle parity, pack-wide combat mod coverage, `divergences.json` ledger summary, and PoE2 `0.5.5h` vs `1.0.0` rulesets.
+- **[Performance Report](docs/PERFORMANCE.md)** — Release benchmarks (measured before the move to 1.0) for single evaluations, `BaseSnapshot`, full 3,270-node tree sweeps, and 50-item upgrade sweeps.
+- **[Accuracy, Parity & Coverage](docs/ACCURACY.md)** — What each check proves, parity with PoB2, coverage of the game text, and the registered divergences.
 - **[Divergences Ledger](docs/divergences.json)** — Machine-checked registry of every intentional `oracle_bug` fix and `beyond_pob` PoE2 mechanic.
 
 1. **C1 — Pure Cross-Platform Rust:** Zero Lua/LuaJIT/Python/C at runtime; identical core crates across Linux, Windows, macOS, and `wasm32-unknown-unknown`.
@@ -79,7 +75,7 @@ See [apps/pob-redux/README.md](apps/pob-redux/README.md) for platform prerequisi
 | `cargo lint` | `cargo clippy --workspace --all-targets -- -D warnings` |
 | `cargo check-wasm` | `cargo check` across all 7 `wasm32-unknown-unknown` core crates |
 | `cargo build-wasm` | `cargo build --release --target wasm32-unknown-unknown -p pob2-wasm` |
-| `cargo parity` | Run the full Phase 0–6 differential oracle parity gate (`packs/poe2-0_5.pack`) |
+| `cargo parity` | Run the full Phase 0–6 differential oracle parity gate (`packs/poe2-1_0.pack`) |
 | `cargo coverage` | Run the pack-wide modifier, hook, and flag coverage audit |
 | `cargo profile-calc` | Run the `--release` stage and sweep micro-profiler |
 
@@ -98,10 +94,10 @@ bash tools/ci/test-no-pack.sh
 # Latency budgets (opt-in, on a quiet machine; the same tests only print timings without POB2_PERF=1)
 POB2_PERF=1 cargo test --release -p pob2-calc -p pob2-tree -p pob2-model -p pob2-runtime -p pob2-encyclopedia -p pob2-cli -- --test-threads=1
 
-# Full Rust tests (requires packs/poe2-0_5.pack)
+# Full Rust tests (requires packs/poe2-1_0.pack)
 cargo test --release -p pob2-model -p pob2-mods -p pob2-calc -p pob2-sdk -p pob2-cli -p pob2-wasm -- --test-threads=1
 
-# Phase 5 parity & cross-platform determinism gate (requires packs/poe2-0_5.pack)
+# Phase 5 parity & cross-platform determinism gate (requires packs/poe2-1_0.pack)
 cargo test --release -p pob2-parity --test phase5 -- --test-threads=1
 
 # CLI self-test
@@ -111,7 +107,7 @@ cargo test --release -p pob2-parity --test phase5 -- --test-threads=1
 node --test sdk/ts/test/*.test.js
 node --test ui/test/*.test.js
 
-# Opt-in PoB Redux desktop UI verification (requires Bun + packs/poe2-0_5.pack)
+# Opt-in PoB Redux desktop UI verification (requires Bun + packs/poe2-1_0.pack)
 (cd apps/pob-redux && bun test tests/ui-contracts.test.ts && bun run check && bun run build && cargo clippy --workspace --all-targets -- -D warnings && cargo test --release -p pob-engine -- --nocapture --test-threads=1)
 ```
 
@@ -137,11 +133,11 @@ cargo build --release --target wasm32-unknown-unknown -p pob2-wasm
 
 All core math crates (`pob2-data`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-calc`, `pob2-encyclopedia`, `pob2-sdk`) must remain `wasm32`-clean: no `std::fs`, no `std::net`, and use `libm::*` instead of platform `f64::{powf, exp, ln, ceil, floor}` where cross-platform transcendental determinism applies.
 
-## 3. Adding or Verifying a PoE2 `0.5.5` Skill, Support, Unique, or Mechanic
+## 3. Adding or Verifying a PoE2 Skill, Support, Unique, or Mechanic
 
 Follow this 3-step zero-trust recipe for every new or updated mechanic:
 
-### Step 1: Verify the Live PoE2 `0.5.5` Game Data First (Never Blindly Trust PoB2)
+### Step 1: Verify the Live PoE2 Game Data First (Never Blindly Trust PoB2)
 
 Legacy PoB2 still carries stale PoE1 branches, missing `statMap` entries, and pre-rework formulas. Before writing code:
 
@@ -160,7 +156,7 @@ Legacy PoB2 still carries stale PoE1 branches, missing `statMap` entries, and pr
    - **Zero-trust PoE2 mechanics & unmapped gem stats:** `crates/pob2-calc/src/mechanics/{chains_and_area,supports,...}.rs`.
    - **Item / unique / rune mod-parser rules:** `crates/pob2-mods/src/poe2_ext_items.rs` (tree/keystone/general rules in `poe2_ext.rs`).
 2. Quote the exact PoE2 gem/item description and any modelling assumption in a doc comment right above the function or table entry.
-3. Add co-located unit tests in the module (fast, pack-free whenever possible) **plus** an end-to-end integration test in `crates/pob2-calc/tests/` exercising the real pack. If you add a unit test under `crates/*/src` that opens `packs/poe2-0_5.pack`, also add its path to `PACK_UNIT_TESTS` in `tools/ci/test-no-pack.sh` (`python tools/ci/check_pack_tests.py` names the ones that are missing). Never assert on wall-clock time in a test that runs by default: count work instead, or put the budget behind `POB2_PERF=1`.
+3. Add co-located unit tests in the module (fast, pack-free whenever possible) **plus** an end-to-end integration test in `crates/pob2-calc/tests/` exercising the real pack. If you add a unit test under `crates/*/src` that opens `packs/poe2-1_0.pack`, also add its path to `PACK_UNIT_TESTS` in `tools/ci/test-no-pack.sh` (`python tools/ci/check_pack_tests.py` names the ones that are missing). Never assert on wall-clock time in a test that runs by default: count work instead, or put the budget behind `POB2_PERF=1`.
 
 ### Step 3: Run Every Verification Gate
 
@@ -179,13 +175,15 @@ Before opening a PR or pushing, all of the following must pass with **0 warnings
 [docs/divergences.json](docs/divergences.json) is the binding ledger of every intentional difference between `pob2-core` and the legacy Lua PoB2 oracle:
 
 - **Never silently loosen a parity tolerance or ignore a diff.**
-- Whenever a change alters any metric that PoB2 also computes — either fixing a PoB2 bug (`"kind": "oracle_bug"`, e.g. PoE1 breaking Ward vs. PoE2 Runic Ward) or implementing a real PoE2 `0.5.5` mechanic PoB2 leaves blank/unmapped (`"kind": "beyond_pob"`, e.g. Shield Charge distance `MORE`, unmapped `0.5.5` support gems, Incinerate Fuel max-stage cap) — add an entry to `docs/divergences.json` with:
+- Whenever a change alters any metric that PoB2 also computes — either fixing a PoB2 bug (`"kind": "oracle_bug"`, e.g. PoE1 breaking Ward vs. PoE2 Runic Ward) or implementing a real PoE2 mechanic PoB2 leaves blank/unmapped (`"kind": "beyond_pob"`, e.g. Shield Charge distance `MORE`, unmapped support gems, Incinerate Fuel max-stage cap) — add an entry to `docs/divergences.json` with:
   - Stable dotted `id` (`oracle_bug.<name>` or `beyond_pob.<name>`),
   - Exact `scope` (`corpus`, `metrics`, `applies_when`),
-  - Clear `justification` citing the `0.5.5` rule,
+  - Clear `justification` citing the client data or gem text,
   - Concrete `evidence` (upstream Lua location, Rust file/symbol, Rust test name),
   - `allowed` policy, `parity_impact`, `introduced_in`, and `review_by`.
+- Where PoB2 is ahead of the engine, register a `"kind": "known_gap"` entry that says so. Do not call it `beyond_pob`.
 - Unregistered diffs fail the parity gate by design.
+- **The baseline is not evidence.** `fixtures/baselines/engine-1_0.json` was written by this engine: it detects change and does not prove correctness. Explain a moved number before you rewrite it (`POB2_WRITE_BASELINE=1 cargo test --release -p pob2-parity --test baseline`).
 
 ## 5. Feature Recipes ("How Do I Add X?")
 
@@ -213,56 +211,70 @@ Because `pob2-cli`, `pob2-wasm`, and `pob-redux` all share `pob2-runtime`, addin
 
 ### Recipe D: Add a PoE2 Encyclopedia Entry or PoE1-Trap Rule
 
-1. Edit `crates/pob2-encyclopedia/data/poe2_mechanics_1_0_0.json` (or `poe2_mechanics_0_5_5.json`) with verified `summary`, `poe2_formula`, `poe1_difference`, `engine_stats` (must match real stat names in `crates/pob2-calc/src/`), `sources`, and `traps`.
+1. Edit `crates/pob2-encyclopedia/data/poe2_mechanics_1_0_0.json` with verified `summary`, `poe2_formula`, `poe1_difference`, `engine_stats` (must match real stat names in `crates/pob2-calc/src/`), `sources`, and `traps`.
 2. Run `cargo test --release -p pob2-encyclopedia` — it automatically verifies JSON schema, trap regex matches/false-positive safety, and that every `engine_stats` name exists in `pob2-calc`.
 
-### Recipe E: Build or Refresh `.pack` for a New PoE2 Patch Directly from Steam / Standalone `.ggpk`
+### Recipe E: Updating to a new game or PoB2 version
 
-No PoB2 Lua installation is required. On a machine with PoE2 installed:
+A patch that keeps the table layout only needs step 1. A new PoB2 version needs all steps.
 
-```bash
-# 1. Build a self-contained schema-2 packs/poe2-0_5.pack directly from your PoE2 install
-#    (auto-detects Steam / Standalone PoE2, or pass --poe2 "<Path of Exile 2 dir>")
-cargo run --release -p pob2-ggpk -- build-pack
-
-# 2. Or build & verify against an explicit reference pack / custom JSON overlays
-cargo build --release -p pob2-ggpk
-./target/release/pob2-ggpk verify-pack \
-  --poe2 "C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2" \
-  --schema crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json \
-  --semantics crates/pob2-ggpk/schemas/skill-stat-map-0.5.5h.json \
-  --uniques-catalog crates/pob2-ggpk/schemas/uniques-0.5.5h.json \
-  --out packs/poe2-new.pack
-  # (repeat --overlay <custom.json> for patch-day hotfixes; see overlay schema below)
-
-# 3. Verify corpus calc parity against the previous pack
-./target/release/pob2-ggpk verify-corpus --pack packs/poe2-new.pack
-```
-
-If GGG changes a `.datc64` table layout in a major patch, run with `--audit-schema` to pinpoint the changed column offsets and drop an updated `crates/pob2-ggpk/schemas/poe2-<ver>.schema.json`.
+1. **Rebuild the pack** on a machine with the patched game: `cargo run --release -p pob2-ggpk -- build-pack`. When GGG changed a `.datc64` layout, run `pob2-ggpk --audit-schema` to find the moved columns and add `crates/pob2-ggpk/schemas/poe2-<version>.schema.json`. `--game-version` labels a pack whose client is newer than the schema but kept its layout.
+2. **Move the reference:** update the `vendor/PathOfBuilding-PoE2` submodule, then the pinned commit in `fixtures/corpus.json`. Check every entry of `tools/oracle/lua/pob2core/corrections.lua`: one that upstream has fixed stops with an error and must be removed.
+3. **Extract the parser and config rules** (LuaJIT with PoB2's `lua-utf8`; run the first command in `<PoB2>/src`):
+   ```bash
+   luajit <repo>/crates/pob2-mods/gen/extract_rules.lua <work>/parser-rules.json
+   python3 tools/pack-exporter/gen_config_rules.py <PoB2>/src/Modules/ConfigOptions.lua <commit> <work>/config-rules.json
+   ```
+4. **Refresh the committed semantic assets** (what PoB2 knows and the client does not state):
+   ```bash
+   cargo run --release -p pob2-pack -- build --fork <PoB2> --parser-rules <work>/parser-rules.json \
+     --config-rules <work>/config-rules.json --out <work>/ref.pack
+   cargo run --release -p pob2-ggpk -- export-rules     --pack <work>/ref.pack
+   cargo run --release -p pob2-ggpk -- export-semantics --pack <work>/ref.pack
+   cargo run --release -p pob2-ggpk -- export-uniques   --pack <work>/ref.pack
+   cargo run --release -p pob2-ggpk -- build-pack
+   ```
+   `semantics-extensions-<version>.json` holds this project's own additions, each with its evidence. It is edited by hand.
+5. **Capture the oracle again:** `python3 tools/oracle/capture_phase<N>_oracle.py` for N = 1 to 6 (`$POB2_LUAJIT` names the interpreter).
+6. **Run `cargo parity`.** Investigate every difference: fix the engine, prove an upstream mistake and add a correction, or register it.
 
 #### Custom JSON Overlay & Unique Catalog Schema
 
 `pob2-ggpk` (`verify-pack`, `smoke-calc`, `verify-corpus`) accepts two versioned JSON layers so new uniques, passives, and skills can be added without recompiling Rust:
 
 - **Unique Roll Catalog (`--uniques-catalog`, `"schema": "pob2-uniques/1"`):** Supplies explicit roll ranges (server-side in PoE2) via `"uniques": [{ "name", "base", "variants", "meta", "implicits", "lines" }]`.
-- **Repeatable Overlays (`--overlay a.json --overlay b.json`, `"schema": "pob2-overlay/1"`):** Requires non-empty `"provenance": { "name", ... }` plus any optional subset of `"uniques"`, `"passives"` (upserts by `hash`, supports `normal`/`notable`/`keystone`/`jewel_socket`/`attribute` + bidirectional `connections`), `"skills"`, `"supports"`, and `"skill_stat_map"`. Later overlays win on matching IDs/keys; see [packs/overlays/poe2-1.0.0-patch-notes.overlay.json](packs/overlays/poe2-1.0.0-patch-notes.overlay.json) for a full example.
+- **Repeatable Overlays (`--overlay a.json --overlay b.json`, `"schema": "pob2-overlay/1"`):** Requires non-empty `"provenance": { "name", ... }` plus any optional subset of `"uniques"`, `"passives"` (upserts by `hash`, supports `normal`/`notable`/`keystone`/`jewel_socket`/`attribute` + bidirectional `connections`), `"skills"`, `"supports"`, and `"skill_stat_map"`. Later overlays win on matching IDs/keys.
 
 ### Recipe F: Dump the Spectre List (Monster Data) from a `.pack`
 
 ```bash
-cargo run --release -p pob2-data --example dump_spectres -- packs/poe2-0_5.pack target/spectres.json
+cargo run --release -p pob2-data --example dump_spectres -- packs/poe2-1_0.pack target/spectres.json
 ```
 
 Writes one JSON array, one spectre per line: `id`, `name`, `category`, `tags`, `spirit`, `companionSpirit`, `life`/`damage` multipliers, `skills` (`[{id, name}]`; `name` is empty for monster-only skills), and `stats` (resists, armour/evasion/ES, attack time/range, crit, move speed, weapon types, `modList`, `spawnLocation`). Omit the output path to print to stdout.
 
 - Client fields come from `MonsterVarieties`, `MonsterTypes` and `MonsterResistances` (`build_monsters_section` in `crates/pob2-ggpk/src/build_pack/world.rs`). `spirit` = `floor((ExperienceMultiplier/100)^0.75 * 50)`.
-- `category`, `tags`, weapon types, extra skills and `modList` come from PoB2's spectre overlay, which also supplies the bindable-spectre allow-list: the 0.5.5h pack has 617 spectres, while the raw `NotSpectre` filter alone passes ~1,500 monsters.
+- Which monsters can be bound, and their `category`, `tags`, weapon types and extra skills, come from the committed semantics (`crates/pob2-ggpk/schemas/`).
 - Refresh the pack first (Recipe E) after a patch, or the dump is the old patch's data.
+
+### Recipe G: Releasing a pack
+
+CI downloads the pack that `tools/get-pack.py` pins by URL and SHA-256. While it is not published, the `pack-tests` job warns and skips the tests that need it; everything else still runs.
+
+1. Build the pack from a clean checkout: `cargo run --release -p pob2-ggpk -- build-pack`. The build is deterministic: the same client and revision give the same bytes.
+2. Put its SHA-256 (`sha256sum packs/poe2-1_0.pack`) into `DEFAULT_SHA256`, and the tag into `DEFAULT_URL`, in `tools/get-pack.py`. Commit.
+3. Publish it under the tag in that URL:
+   ```bash
+   gh release create pack-1.0.1 packs/poe2-1_0.pack --title "Data pack, client 1.0.1" --latest=false \
+     --notes "PoE2 1.0.1 data pack. Install with: python3 tools/get-pack.py"
+   ```
+4. Run CI again and check that `pack-tests` ran instead of warning.
+
+A changed pack needs a new tag. Never replace the file of a published release: older revisions pin its hash.
 
 ## 6. Hot-Path Performance Hygiene
 
-To preserve our hot-path speedups (`15.5 ms` full-tree `offence/defence` and `99.0 ms` `FullDPS` sweeps on 16 threads at 0-ULP bit-exactness — see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)):
+To keep the sweeps fast and 0-ULP bit-exact (benchmarks, measured before the move to 1.0: see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)):
 
 - **Zero `format!()` in hot calc loops:** Use the `const` lookup tables and stack-concat helper in `crates/pob2-calc/src/stat_keys.rs` for damage types, resistances, pools, and ailments.
 - **No `HashMap` order leaks:** `ModDB` (`db/mod.rs`, `db/flat_map.rs`) and `Output` (`perform/mod.rs`) use pure-ALU FxHash flat tables internally for `O(1)` lookup, but **every externally visible or `f64`-accumulating iteration must remain sorted or insertion-ordered**.

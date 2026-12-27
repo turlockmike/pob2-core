@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Rust tests that run without the gitignored Data Pack (packs/poe2-1_0.pack). Used by .github/workflows/ci.yml on every OS; run locally the same way:
+# Rust tests that run without the gitignored Data Pack (packs/poe2-1_0.pack). Used by
+# .github/workflows/ci.yml on every OS; run locally the same way:
 #   bash tools/ci/test-no-pack.sh
 #
 # Pack-dependent tests fail loudly when packs/ is missing (CAP-12 parity must never silently
@@ -8,8 +9,7 @@
 #     pob2-wasm unit tests below that open the pack;
 #   * the integration test targets that use no pack (pob2-mods moddb, pob2-sdk parity_report
 #     and phase3_compat, pob2-cli encyclopedia) and the pob2-encyclopedia doctest.
-# Verified 2026-12-26 by moving the packs aside: this set passes, and every other test target
-# fails on pack.not_found except poe2_1_0_regression, whose tests return early without the 1.0 pack.
+# To check the selection, move packs/ aside and run this script.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

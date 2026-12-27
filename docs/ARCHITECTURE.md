@@ -1,6 +1,6 @@
 # pob2-core Architecture
 
-`pob2-core` is a pure-Rust Path of Building 2 calculation engine, UI/client SDK, CLI, and WASM module built natively for Path of Exile 2 (`0.5.5`+). For benchmarks and parity/coverage verification, see [PERFORMANCE.md](PERFORMANCE.md) and [ACCURACY.md](ACCURACY.md).
+`pob2-core` is a pure-Rust Path of Building 2 calculation engine, UI/client SDK, CLI, and WASM module built natively for Path of Exile 2 (`1.0`+). For benchmarks and parity/coverage verification, see [PERFORMANCE.md](PERFORMANCE.md) and [ACCURACY.md](ACCURACY.md).
 
 ## 1. Workspace Crate Map
 
@@ -10,7 +10,7 @@ The Cargo workspace is strictly layered so core simulation crates stay **zero-IO
 flowchart TD
     subgraph Core["Core Zero-IO Crates (native + wasm32)"]
         data["pob2-data<br/>Binary Data Pack reader & schema"]
-        encyc["pob2-encyclopedia<br/>Offline PoE2 0.5.5 rules catalog"]
+        encyc["pob2-encyclopedia<br/>Offline PoE2 1.0 rules catalog"]
         model["pob2-model<br/>BuildDoc, GGG JSON, .build, PoB2 XML, clipboard"]
         mods["pob2-mods<br/>Mod algebra, ModDB, deterministic text parser"]
         tree["pob2-tree<br/>Passive graph, Weapon Sets, pathing, jewels"]
@@ -85,13 +85,13 @@ flowchart TD
 1. **Static PoB2 Parity Mode (Default)**
    - Reproduces PoB2's staged pipeline (`phase1` pools/defence → `phase2` offence/ailments → `buffs`/`reservation` → `minions`/`infernal_legion` → `fulldps` & `ehp`) with PoB2 output keys (`Life`, `TotalDPS`, `CombinedDPS`, `FullDPS`, `TotalEHP`, …) and exact PoB2 rounding points.
    - Serves as the ground layer for `pob2-parity` differential tests (Phases 0–6) and fast `BaseSnapshot` + `Overlay` what-if deltas / Node Power sweeps.
-   - Where PoE2 `0.5.5` facts deliberately go beyond PoB2 (e.g., Runic Ward not breaking on hit, unmapped `0.5.5` support gems, Shield Charge distance `MORE`, Incinerate Fuel max-stage cap), every change is isolated in `crates/pob2-calc/src/mechanics/` or `hooks/` and registered in [divergences.json](divergences.json).
+   - Where PoE2 facts deliberately go beyond PoB2 (e.g., Runic Ward not breaking on hit, unmapped support gems, Shield Charge distance `MORE`, Incinerate Fuel max-stage cap), every change is isolated in `crates/pob2-calc/src/mechanics/` or `hooks/` and registered in [divergences.json](divergences.json).
 
 2. **PoE2-Native Realism & Combo/APL Mode (Layered On Top)**
    - Never mutates Static PoB2 outputs; instead consumes an immutable `Phase2Evaluation` / `FullDps` snapshot in `< 0.5 ms` with zero RNG:
    - **Auto-Combo & Custom APL (`combo/`):** Infers Producer → Consumer skill graphs (exposure, curses, offerings, broken armour, clouds/detonators, Tempest Bell, Weapon Set swaps) and evaluates deterministic priority rotations with per-skill attribution (*direct DPS* vs. *enabled DPS*).
    - **Hit Geometry & Ailments (`geometry.rs`):** Explicit `TargetScenario` (`SingleBoss`, `BossPlusAdds`, `PackClear(N)`), `HitGeometry` (*Split*, *Chain*, *Fork*, *Multishot*, *Payload*, *Spell Cascade*, *Tempest Bell*), cumulative 8 s **Flammability**, **Light Stun** (`min 15%`, `ratioScale 58`, `+50%` melee/phys), poise escalation cycles, and Bleed `TimeToStripES`.
-   - **Cadence & Resource Economy (`resources.rs`):** Crossbow reload + `300 ms` ammo-switch, cooldown charges, channel release stages, `TimeToOOM`, `SustainableDPS`, and `0.5.5` Remnants (Mana/Life/Kalguur).
+   - **Cadence & Resource Economy (`resources.rs`):** Crossbow reload + `300 ms` ammo-switch, cooldown charges, channel release stages, `TimeToOOM`, `SustainableDPS`, and Remnants (Mana/Life/Kalguur).
    - **4-Profile Survival Matrix (`survival/`):** Replaces single-scalar PoB1 `TotalEHP` with `RedFlashSlam`, `PackSwarm` (ES recharge interruption vs. uninterruptible `5%/s` Runic Ward), `SustainedDoT`, and `PinnacleBossCycle`.
    - **Optimizers (`optimize.rs`, `realism.rs`):** Deterministic 5-link support solver (respecting Lineage 1-per-character & Spirit/Mana) and K-point tree respec swapper, paired with the 5-Dimension Scorecard and Red-Flag constraint gates.
 
@@ -119,8 +119,8 @@ pob2-core/
 ├── docs/
 │   ├── ARCHITECTURE.md                # This document
 │   ├── PERFORMANCE.md                 # Fresh release benchmarks & scaling profile
-│   ├── ACCURACY.md                    # Oracle parity, pack coverage & 1.0 rulesets
-│   └── divergences.json               # Registered oracle_bug & beyond_pob divergences
+│   ├── ACCURACY.md                    # What the checks prove, parity & coverage
+│   └── divergences.json               # Registered differences from PoB2
 ├── crates/
 │   ├── pob2-data/                     # Compiled .pack binary format & embedded rules
 │   ├── pob2-model/                    # BuildDoc (incl. SocketGroup.innate_slot), GGG/XML/.build/clipboard IO
@@ -180,13 +180,13 @@ pob2-core/
 │   │   │   │   └── tests.rs           # Local mods, scaling, rune inference & item edit tests
 │   │   │   ├── gem.rs, buffs.rs, reservation.rs, equipment.rs, tree.rs, stat_keys.rs
 │   │   │   ├── minions.rs, infernal_legion.rs, fulldps.rs
-│   │   │   ├── hooks/                 # Modular 0.5.5 skill preDamageFunc hooks
-│   │   │   │   ├── mod.rs             # NATIVE_HOOKS registry (16/16 hooks)
+│   │   │   ├── hooks/                 # Modular skill preDamageFunc hooks
+│   │   │   │   ├── mod.rs             # NATIVE_HOOKS registry (20/20 hooks)
 │   │   │   │   ├── channeling.rs      # Bonestorm, Detonating Arrow, Flameblast, Incinerate, Snipe, ...
 │   │   │   │   ├── explode.rs         # EnemyExplode, MinionInstability, DarkConsequences
 │   │   │   │   └── combat.rs          # Flicker Strike, Shield Charge, Temper Weapon
-│   │   │   ├── mechanics/             # Zero-trust 0.5.5 mechanics PoB2 leaves unmodelled
-│   │   │   │   ├── mod.rs             # Native PoE2 0.5.5 mechanics registry
+│   │   │   ├── mechanics/             # Zero-trust mechanics PoB2 leaves unmodelled
+│   │   │   │   ├── mod.rs             # Native PoE2 mechanics registry
 │   │   │   │   ├── chains_and_area.rs # ChainCountMax/ChainRemaining, AreaOfEffectRadius
 │   │   │   │   ├── conditions.rs      # PoE2 Condition:/Multiplier: aliases & config-derived scalers
 │   │   │   │   ├── poe2_stats.rs      # Layer-C math (recoup speed, bleed aggravation, slams, lucky crits)
@@ -194,9 +194,9 @@ pob2-core/
 │   │   │   │   ├── banners_glory.rs   # Banner Aura gaps & 12 Glory skill requirements
 │   │   │   │   ├── parry_offerings.rs # Parry debuff & Bone/Pain/Soul Offering wiring
 │   │   │   │   ├── meta_energy.rs     # Meta gem maximum Energy & cast-time scaling
-│   │   │   │   ├── active_skills.rs   # Flagship 0.5.5 active-skill native stat mappings
-│   │   │   │   ├── supports.rs        # Native stat map for unmapped 0.5.5 supports & skills
-│   │   │   │   └── supports_stateful.rs # State-gated & enemy-condition 0.5.5 support gems
+│   │   │   │   ├── active_skills.rs   # Flagship active-skill native stat mappings
+│   │   │   │   ├── supports.rs        # Native stat map for unmapped supports & skills
+│   │   │   │   └── supports_stateful.rs # State-gated & enemy-condition support gems
 │   │   │   ├── snapshot/, breakdown.rs
 │   │   │   ├── overlay/               # What-if overlays, 5-Dimension Scorecard & Red Flags
 │   │   │   │   ├── mod.rs
@@ -224,7 +224,7 @@ pob2-core/
 │   │   │   └── geometry.rs, resources.rs, realism.rs, optimize.rs
 │   │   ├── examples/phase12_profile.rs # Reproducible `--release` stage & sweep micro-profiler
 │   │   └── tests/                     # Phase 1..12 integration, coverage, & innate-slot tests
-│   ├── pob2-encyclopedia/             # Offline PoE2 0.5.5 encyclopedia library & CLI
+│   ├── pob2-encyclopedia/             # Offline PoE2 1.0 encyclopedia library & CLI
 │   ├── pob2-sdk/                      # Typed SDK requests/responses & JSON Schema generator
 │   ├── pob2-runtime/                  # Shared wasm32-safe RPC engine, calc, sessions, search, server & clock
 │   ├── pob2-cli/                      # `pob2` binary: CLI, transports (stdio/IPC/HTTP+WS), `pob2 ui`
@@ -260,7 +260,7 @@ pob2-core/
 │   ├── src/                           # Svelte 5 views (Tree, Skills, Items, Calcs, Config, Optimise, Realism, Combo)
 │   ├── src-tauri/                     # Tauri 2 desktop shell (`pob2 ui --redux`)
 │   └── tests/                         # Frontend rendering contract tests (`bun test`)
-├── fixtures/                          # Character fixtures (`moonlaif`, archetypes) & oracle snapshots
+├── fixtures/                          # Character fixtures (`moonlaif`, archetypes), oracle snapshots & engine baseline
 ├── packs/                             # Gitignored compiled `.pack` bundles (local build/dev)
 └── tools/
     ├── ci/test-no-pack.sh             # Cross-OS pack-free CI test runner

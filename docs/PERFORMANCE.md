@@ -1,12 +1,14 @@
 # Performance Report
 
-Freshly measured release-mode benchmarks for `pob2-core` (`pob2-calc` & `pob2-cli`), verified bit-exact (0-ULP IEEE-754 `f64::to_bits`) across single-threaded, multi-threaded, and WASM execution.
+Release-mode benchmarks for `pob2-core` (`pob2-calc` & `pob2-cli`), verified bit-exact (0-ULP IEEE-754 `f64::to_bits`) across single-threaded, multi-threaded, and WASM execution.
 
 - **Date:** `2026-12-09`
 - **Commit:** `1b5f8ea` + `AllDps` fast-sweep fix (`crates/pob2-calc/src/sweep/node_power.rs`)
 - **Hardware:** AMD Ryzen 7 9800X3D (8 cores / 16 logical threads), Windows 11 (`x86_64-pc-windows-msvc`)
 - **Toolchain:** `rustc 1.97.0` (`--release`)
-- **Data Pack:** `packs/poe2-0_5.pack` (`0_5` passive tree, `3,270` full-tree node candidates)
+- **Data Pack:** 0.5 pack, no longer supported (old passive tree, `3,270` full-tree node candidates)
+
+> **Measured before the move to 1.0**, on the old 0.5 data pack, and not repeated since. The 1.0 pack has a larger tree and more affixes, so current times differ. Run `cargo profile-calc` for current ones.
 
 ---
 

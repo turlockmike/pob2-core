@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org)
 
-A fast, standalone Path of Exile 2 (`0.5.5`+) build planner and calculation engine — **no Lua, no LuaJIT, no Python runtime, and no Path of Building installation required**.
+A fast, standalone Path of Exile 2 (`1.0`+) build planner and calculation engine — **no Lua, no LuaJIT, no Python runtime, and no Path of Building installation required**.
 
 ---
 
@@ -17,36 +17,29 @@ Just want to open the app and start planning builds without installing Rust or b
 2. Unzip it anywhere.
 3. Double-click **`pob-redux.exe`** for the full desktop UI — or run `pob2.exe ui` in a terminal for the lightweight browser UI.
 
-Everything is already inside the zip (`pob-redux.exe`, `pob2.exe`, and the PoE2 1.0 data in `packs/poe2-1_0.pack`).
+Everything is already inside the zip (`pob-redux.exe`, `pob2.exe`, and a data pack).
+
+> **`v0.9.7` is older than this source tree.** Its data pack predates client 1.0.1 and still lists crafting affixes from patch 0.5. Build from source for current data until a newer release is out.
 
 ---
 
-## Getting the Data Pack (`packs/poe2-0_5.pack`)
+## Getting the Data Pack (`packs/poe2-1_0.pack`)
 
 > **What is a Data Pack?**
-> PoE2 game data (passive tree, gems, skills, item bases, uniques, monsters, and parser rules) is stored in a single **~9.5 MB** file at `packs/poe2-0_5.pack`. It is not checked into git, so download it once if you aren't using the portable Windows zip:
+> PoE2 game data (passive tree, gems, skills, item bases, affixes, uniques, monsters and parser rules) in a single file, `packs/poe2-1_0.pack`. It is not checked into git.
 
-- **Windows (PowerShell):**
-  ```powershell
-  mkdir -Force packs; Invoke-WebRequest -Uri https://github.com/turlockmike/pob2-core/releases/download/pack-0.5.5h/poe2-0_5.pack -OutFile packs/poe2-0_5.pack
-  ```
-
-- **macOS / Linux:**
-  ```bash
-  mkdir -p packs && curl -fL https://github.com/turlockmike/pob2-core/releases/download/pack-0.5.5h/poe2-0_5.pack -o packs/poe2-0_5.pack
-  ```
-
-- **With SHA-256 verification (requires Python 3.8+, stdlib only):**
-  ```bash
-  python3 tools/get-pack.py
-  ```
-
-- **Or build straight from your own Steam / Standalone PoE2 install (~2s, requires Rust):**
+- **Build it from your own Steam / Standalone PoE2 install (requires Rust; reads the game files, changes nothing):**
   ```bash
   cargo run --release -p pob2-ggpk -- build-pack
   ```
 
-Or download `poe2-0_5.pack` in your browser from [Releases (`pack-0.5.5h`)](https://github.com/turlockmike/pob2-core/releases/tag/pack-0.5.5h) and save it to `packs/poe2-0_5.pack`.
+- **Or download it, with SHA-256 verification (requires Python 3.8+, stdlib only):**
+  ```bash
+  python3 tools/get-pack.py
+  ```
+  Exit code 3 means that no pack is published for this revision yet. Build it instead.
+
+Only PoE2 1.0 is supported. Packs, builds and requests that name 0.x are refused with an error.
 
 ---
 
@@ -65,7 +58,7 @@ Or download `poe2-0_5.pack` in your browser from [Releases (`pack-0.5.5h`)](http
 # Verify everything works end-to-end
 .\target\release\pob2.exe --selftest
 
-# Search offline PoE2 0.5.5 mechanics (works even without a pack)
+# Search offline PoE2 1.0 mechanics (works even without a pack)
 .\target\release\pob2.exe encyclopedia search flammability
 ```
 
@@ -82,7 +75,7 @@ Or download `poe2-0_5.pack` in your browser from [Releases (`pack-0.5.5h`)](http
 # Verify everything works end-to-end
 ./target/release/pob2 --selftest
 
-# Search offline PoE2 0.5.5 mechanics (works even without a pack)
+# Search offline PoE2 1.0 mechanics (works even without a pack)
 ./target/release/pob2 encyclopedia search flammability
 ```
 
@@ -123,8 +116,8 @@ Connect any LLM or coding assistant (Claude Code, Codex, Cursor, Gemini CLI, Cla
 
 ## Performance & Accuracy
 
-- **Full-tree passive sweeps:** `15.5 ms` (`offence/defence`) / `99.0 ms` (`FullDPS`) across 3,270 nodes on 16 threads; `3.3 ms` single-build evaluation; `4.5 µs` warm empty `whatif` ([Performance Report](docs/PERFORMANCE.md)).
-- **Oracle parity & coverage:** `pob2-parity --phase 6` is **GREEN** (`494,485` pass, `76` registered `oracle_bug.passive_spell_block_2609` divergences in [divergences.json](docs/divergences.json), `0` failures, `20/20` determinism checks passing), plus `100%` (`22,664 / 22,664`) combat modifier coverage across the `0.5.5h` pack and `16/16` native skill hooks ([Accuracy Report](docs/ACCURACY.md)).
+- **Full-tree passive sweeps:** milliseconds for 3,270 nodes on 16 threads, measured before the move to 1.0 ([Performance Report](docs/PERFORMANCE.md)).
+- **Oracle parity:** `494,751` values equal those of Path of Building 2 `0.28.1`, `85` differ for a reason registered in [divergences.json](docs/divergences.json), `0` differ without one. What that proves, what it does not, and which game text is not read yet: [Accuracy Report](docs/ACCURACY.md).
 - **Architecture:** Pure offline Rust (`C1`), 0-ULP IEEE-754 determinism across OS/threads/WASM (`C2`), and structured provenance/diagnostics (`C3`) ([Architecture](docs/ARCHITECTURE.md)).
 
 ---
@@ -138,8 +131,8 @@ Connect any LLM or coding assistant (Claude Code, Codex, Cursor, Gemini CLI, Cla
 | [sdk/ts/](sdk/ts/) | Typed TypeScript/JavaScript client SDK (HTTP, WebSocket, and WASM transports) |
 | [ui/](ui/) | Lightweight zero-dependency browser reference UI served by `pob2 ui` |
 | [docs/](docs/ARCHITECTURE.md) | Architecture map, fresh benchmarks ([PERFORMANCE.md](docs/PERFORMANCE.md)), parity/coverage report ([ACCURACY.md](docs/ACCURACY.md)), and [divergences.json](docs/divergences.json) |
-| [fixtures/](fixtures/) | Sample character builds and frozen PoB2 oracle parity snapshots |
-| [packs/](packs/) | Data pack directory (`poe2-0_5.pack` gitignored; includes patch-note JSON overlays) |
+| [fixtures/](fixtures/) | Sample character builds, PoB2 oracle snapshots and the engine baseline |
+| [packs/](packs/) | Data pack directory (`poe2-1_0.pack`, gitignored) |
 | [tools/](tools/) | Stdlib Python helpers (`get-pack.py`, `pob2-fetch.py`), CI runner, and offline oracle capture scripts |
 
 ---

@@ -1,115 +1,143 @@
 # Accuracy, Parity & Coverage Report
 
-`pob2-core` verifies calculation accuracy through three complementary layers: differential parity against frozen legacy PoB2 (`Lua`) oracle snapshots, pack-wide modifier/hook coverage audits over PoE2 game data, and an explicit ledger of intentional divergences where `pob2-core` fixes PoB2 bugs or models PoE2 mechanics that PoB2 ignores.
+How `pob2-core` checks its numbers, what those checks prove, and what they do not. Only Path of Exile 2 **1.0** (client 1.0.1) is supported.
 
-- **Date:** `2026-12-09`
-- **Commit:** `1b5f8ea` + `AllDps` fast-sweep fix (`crates/pob2-calc/src/sweep/node_power.rs`)
-- **Data Pack:** `packs/poe2-0_5.pack` (PoE2 `0.5.5h`, fork commit `0a0f8e4ff27f58789e18c3bcd045407fd721a81c`)
+- **Date:** `2026-12-27`
+- **Data Pack:** `packs/poe2-1_0.pack`, built by `pob2-ggpk build-pack` from client `1.0.1`
+- **Reference:** Path of Building 2 `0.28.1`, commit `60e8e7c4b761f12421c6b883e17cf6fa7a94ab65` (the `vendor/PathOfBuilding-PoE2` submodule)
 - **Platform:** `x86_64-pc-windows-msvc`
 
----
+## What each check proves
 
-## 1. Differential Parity vs. PoB2 Lua Oracle (`pob2-parity --phase 6`)
-
-Fresh Phase 0–6 parity run across the `moonlaif` corpus, adversarial suites (`adv*`, `p5_*`, `p6_*`), and minion/spectre template sweeps (`1,863` report entries, `32.49 s` runtime):
-
-| Metric Group | Result | Notes |
-|---|---:|---|
-| **Total metrics compared** | **494,561** | Phases 0–6 end-to-end (`info`, `player`, `offence`, `buffs`, `minions`, `fulldps`, `ehp`, `breakdown`, `whatif`, `nodepower`, `upgrade`, `rpc`) |
-| **Verdict** | **GREEN (`exit 0`)** | Zero unexpected failures and zero oracle errors |
-| **Passed** | **494,485 (99.985%)** | **0** failures in Phases 0, 2, 3, 4, and 6 (`moonlaif/rpc` & all `p6_*` sweeps: `0` fails) |
-| **Registered `oracle_bug` divergences** | **76** | `oracle_bug.passive_spell_block_2609` automatically matched via [divergences.json](divergences.json) |
-| **Unexpected failures / oracle errors** | **0 / 0** | Zero regressions across all phases |
-| **Determinism checks** | **20 / 20 passed** | Bit-exact (`SHA-256`) across serial reruns and 1-thread vs. 4-thread sweeps |
-
-### Why 76 metrics are marked `divergence` (`oracle_bug.passive_spell_block_2609`)
-
-The frozen oracle snapshots in `fixtures/` were captured at upstream PoB2 commit `0a0f8e4ff`. Later upstream PoB2 PR `#2609` (`97b8e1d34`, ported to `pob2-core`) fixed `CalcDefence.lua` so ordinary `BlockChance` / `BlockChanceMax` applies to blockable spell hits (`SpellBlockChance`). `pob2-parity` loads [divergences.json](divergences.json) and reclassifies those **76** matching diffs as `divergence` (`oracle_bug.passive_spell_block_2609`, explicit corpus IDs only — wildcard entries never suppress regressions):
-
-- `p5_03_ehp_armour_evasion_block_deflect`: `74` metrics (`SpellBlockChance`, `EffectiveAverageBlockChance`, `ConfiguredDamageChance`, `TotalEHP`, `EHPSurvivalTime`, `TotalNumberOfHits`, `NumberOfMitigatedDamagingHits` across 7 presets)
-- `adv01_warrior_armour_block`: `1` metric (`player.SpellBlockChance`: oracle `0` vs. Rust `39`)
-- `adv05_dual_weapon_sets`: `1` metric (`player.SpellBlockChance`: oracle `0` vs. Rust `26`)
-
-### Parity Tolerance Classes
-
-- **`exact`:** Strings, booleans, integer counts, ranked candidate IDs, error codes, and `SHA-256` determinism hashes must match identically.
-- **`float`:** Offensive DPS, hit/ailment outputs, and non-iterative stats require relative error `<= 1e-9` (exact equality on integer values).
-- **`iterative`:** Iterative EHP / hits-to-die estimates require relative error `<= 1e-6`.
-
----
-
-## 2. Pack-Wide Parser & Mechanic Coverage (`0.5.5h`)
-
-Measured by `crates/pob2-calc/tests/phase10_coverage_audit.rs` (`4/4` tests passed in `4.04 s`):
-
-| Domain | Scope Scanned | Base PoB2 Mode | PoE2-Native Extensions Mode | Combat Gaps Remaining |
-|---|---|---|---|---:|
-| **Passive Tree (`0_5`)** | 4,914 nodes | `6,443 / 7,028` (91.68%) | **`7,019 / 7,019` (100.00%)** | **`0`** (`-585`) |
-| **Unique Items (`443`)** | 443 uniques (`12` non-combat lines) | `3,794 / 4,195` (90.44%) | **`4,184 / 4,196` (99.71%, 100% combat)** | **`0`** (`-389`) |
-| **Runes / Soul Cores / Idols** | `32` non-combat crafting lines | `1,042 / 1,222` (85.27%) | **`1,188 / 1,220` (97.38%, 100% combat)** | **`0`** (`-148`) |
-| **Base Items & Affixes** | All implicits & affix pools (`120` non-combat lines) | `8,993 / 10,394` (86.52%) | **`10,273 / 10,392` (98.85%, 100% combat)** | **`0`** (`-1,281`) |
-| **ModCache Zero-Regression** | `ModCache.lua` lines | `7,798` parsed | **`7,798 / 7,798` identical** + `1,495` newly parsed | **0 regressions** |
-| **Skill `preDamageFunc` Hooks** | `1,437` effects (`400` active, `567` support) | `3 / 16` | **`16 / 16` (100.00%)** (`with_unimpl_hook = 0`) | **`0`** |
-| **`UNMODELLED_FLAGS` (`offence`)** | Legacy PoB offence flags | — | `3` remaining (**`0` PoE2-active**) | **`0` PoE2-active** |
-
-*(Line totals decrease slightly in PoE2-Native mode for Tree, Runes, and Bases+Affixes because multi-line modifiers now join cleanly into single modifiers.)*
-
----
-
-## 3. Intentional Divergences (`docs/divergences.json`)
-
-All **11** deliberate differences from legacy PoB2 are recorded in [divergences.json](divergences.json) (`2` PoB2 bug fixes, `9` PoE2-native mechanics that legacy PoB2 drops or leaves unmapped):
-
-| ID | Kind | Summary |
+| Check | What it can show | What it cannot show |
 |---|---|---|
-| `oracle_bug.runic_ward_multihit` | `oracle_bug` | PoE2 `0.5` Runic Ward sits below Life and never breaks on hit (PoB2 zeroes Ward on multi-hit passes via PoE1 rules). |
-| `oracle_bug.passive_spell_block_2609` | `oracle_bug` | Applies passive `BlockChance` / `BlockChanceMax` to blockable spell hits per upstream PoB2 PR `#2609`. |
-| `beyond_pob.distance_more_damage` | `beyond_pob` | Models Shield Charge & Rake `base_additional_damage_from_distance_+%_final` (`MORE` damage at full charge distance). |
-| `beyond_pob.native_support_stat_map` | `beyond_pob` | Maps 13 `0.5.5` support gems that PoB2 leaves unmapped (e.g., Mark for Death II, Uruk's Smelting, Cadence, Volt, Alignment, Cirel's Cultivation). |
-| `beyond_pob.incinerate_fuel_stage_cap` | `beyond_pob` | Caps Incinerate stages at the gem's `incinerate_maximum_stages` Fuel rework limit. |
-| `beyond_pob.poe2_condition_wiring` | `beyond_pob` | Wires PoE2 `Condition:`/`Multiplier:` aliases (`ArchonBuff`, `InvocationSpell`, `Parrying`, `EnemyParried`, `Volatility`, `UndeadMinion`, etc.). |
-| `beyond_pob.poe2_stat_math` | `beyond_pob` | Implements `RecoupSpeed`, `AggravateBleedChance`, `SlamAdditionalAftershockChance`, `LuckySpellCritDamageChance`, overflow caps, and Remnant scaling. |
-| `beyond_pob.sibling_skill_stats` | `beyond_pob` | Maps unmapped stats on Chaos Bolt, Wither, Hailstorm Rounds, Stampede, Whirling Slash, and Whirlwind Lance matching sibling skills. |
-| `beyond_pob.multi_instance_supports` | `beyond_pob` | Models multi-instance supports (Splinter Totem, Branching Fissures, Echoing Cry, Fluke, Ixchel's Torment, Spectral Volley, Malady, Tectonic Slams). |
-| `beyond_pob.infusion_and_skill_stats` | `beyond_pob` | Maps `0.5.5` active-skill & meta stats (Firestorm Infusion, War/Dread Banner, Glory, Meta Energy, Bone Offering, Volcano, Flame Breath, Arctic Howl, Blood Hunt). |
-| `beyond_pob.batch4_support_stats` | `beyond_pob` | Maps 18 additional `0.5.5` support gems (Gambleshot, Elemental Armament III, Frostfire, Varashta's Blessing, Steadfast, etc.) + `AilmentThreshold`. |
+| **Oracle parity** (`pob2-parity`) | The engine agrees with an independent program, upstream PoB2, on the same build. | That PoB2 is right. Where both read a rule the same wrong way, parity passes. |
+| **Mechanic tests** (`crates/pob2-calc/tests`) | One rule gives a value worked out by hand from the client's stats and text. | Anything about rules without a test. |
+| **Engine baseline** (`fixtures/baselines/engine-1_0.json`) | **That a number changed.** | **That any number is correct.** The engine wrote the baseline itself. |
+| **Coverage audit** (`phase10_coverage_audit.rs`) | Which lines of game text the parser reads. | That a parsed line has the right effect. |
+| **Live character checks** | The engine agrees with the game for that character. | Other builds. There are few of these. |
+
+**A baseline detects change. It does not prove correctness.** When the baseline test fails, find out why the number moved. Rewrite the baseline only when the new value is explained, and say why in the commit.
 
 ---
 
-## 4. PoE2 `0.5.5h` vs. `1.0.0` Rulesets
+## 1. Differential parity with Path of Building 2
 
-`pob2-core` supports both Early Access (`0.5` / `0.5.5h`) and Full Release (`1.0` / `1.0.0`, *Conquerors of Wraeclast*) calculation rulesets via `RulesVersion` (`crates/pob2-calc`):
+`tools/oracle` runs PoB2 headless (LuaJIT) on the builds in `fixtures/` and stores what it computes as snapshots. `pob2-parity` evaluates the same builds with the Rust engine and compares every value. The snapshots cover offence, ailments, defence and EHP, minions, Full DPS, tree and item sweeps, breakdowns and the RPC layer.
 
-- **Default:** Inferred from the loaded pack's `game_version` (`1.*` → `1.0`, otherwise `0.5`). On `packs/poe2-0_5.pack`, default remains `0.5` so all `0.5.5h` parity checks and `pob2 --selftest` stay bit-exact.
-- **CLI / Env / RPC:** Pass `--rules 1.0` (or `--rules 0.5`) to `summary`, `whatif`, `breakdown`, or `realism`; set `POB2_RULES=1.0`; or pass `"rulesVersion": "1.0"` on RPC params (isolated by `SnapKey`).
+| Phase | Pass | Registered divergence | Fail | Oracle errors |
+|---|---:|---:|---:|---:|
+| 0 import | 73 | 2 | 0 | 0 |
+| 1 attributes, pools | 2,366 | 4 | 0 | 0 |
+| 2 offence | 10,207 | 16 | 0 | 0 |
+| 3 buffs, reservation, config | 39,429 | 35 | 0 | 0 |
+| 4 minions, Full DPS | 253,853 | 48 | 0 | 0 |
+| 5 defence, EHP | 276,470 | 68 | 0 | 0 |
+| 6 sweeps, breakdowns, RPC | 494,751 | 85 | 0 | 0 |
 
-| Mechanic | `0.5.5h` (`V0_5`) | `1.0.0` (`V1_0`) |
-|---|---|---|
-| Withered (`WitheredStack`, max 10) | `+5%` `ChaosDamageTaken` (+ Fire w/ Blackflame) | `+5%` `DamageTakenOverTime` across all DoT |
-| Critical Weakness | `+0.5%` base `SelfCritChance` (max 20) | `+1%` flat `SelfTotalCritChance` post-inc (max 10) |
-| Exposure | `-20%` base elemental resist | `-30%` base elemental resist |
-| Damaging Ailments | Ignite `4 s`, Poison `2 s`, Bleed `15%` / `5 s` | Ignite `5 s`, Poison `4 s`, Bleed `30%` / `8 s` |
-| Charms / Impale | `CharmLimit` `3`, `ImpaleStacksMax` `5` | `CharmLimit` `6`, `ImpaleStacksMax` `20` |
-| Oracle Forced Outcome | `cc + 0.7 nc cc + 0.4 nc^2 cc + 0.1 nc^3 cc` | `cc + 0.5 nc cc` (`50%` less crit dmg per miss) |
-| Armour Break / Volatility | Armour `Override = 0`; Volatility active | `+25%` Hit Phys taken on `ArmourFullyBroken`; Volatility removed |
-| Item Quality / Jewel Radii | Uncapped quality; `1.0x` pack radii | `50%` quality cap; `0.7x` radii on `0.5` packs + dynamic `Baryanic Leylines` (`1.4x`) |
-| Shields / Defences / Minions | `Shield`, `Buckler`; manual `multiplierUndeadMinion` | Adds `Tower Shield`, `Targe`, `Crest Shield`; `IndomitableWill`, `EmbraceTheNight`, `CannotDealDamageOverTime`, Spectre Muster |
+A phase includes the ones before it, so the last row is the total. When these snapshots were first captured, the engine and the old pack failed 37,164 of the phase 6 comparisons.
 
-The embedded encyclopedia (`crates/pob2-encyclopedia/data/poe2_mechanics_1_0_0.json`) and pre-launch overlay ([poe2-1.0.0-patch-notes.overlay.json](../packs/overlays/poe2-1.0.0-patch-notes.overlay.json)) reflect the `1.0.0` ruleset.
+### Tolerance classes
+
+- **`exact`:** strings, booleans, integer counts, ranked candidate IDs, error codes and determinism hashes must be identical.
+- **`float`:** relative error `<= 1e-9`.
+- **`iterative`:** hits-to-die and EHP estimates, relative error `<= 1e-6`.
+
+### Corrections to the reference
+
+PoB2 0.28.1 has mistakes that can be proven from the client data or from its own code. `tools/oracle/lua/pob2core/corrections.lua` patches those in memory before a capture. The submodule is never edited. Each correction has an ID, a confidence, its evidence, and text that must match exactly once. Every snapshot header lists the corrections it was made with, so a snapshot is never silently "PoB2 plus something".
+
+### The PoB model
+
+Some differences are deliberate: the engine models more than PoB2 (for example the summoned Demon Magus, or real minion counts for swarms). Those would hide errors in the totals that contain them. The parity run therefore evaluates such builds with `SkillCatalog::use_pob_model`, which leaves the extra modelling out. Normal use never sets it.
+
+### Builds outside the repository
+
+The fixtures are synthetic or anonymous. During the move to 1.0, four real characters were compared too, in phases 4 and 5. They are private and not committed. That run found bugs which the fixtures missed: 1,030 differences at first and 488 at the end, against 21,527 matching values. The 488 trace to registered divergences, to groups PoB2 adds while loading ("Default Attack", "Thorns"), to its automatic weapon-set choice per socket group, and to how reservation is listed.
 
 ---
 
-## 5. Reproducing These Checks
+## 2. Parser and mechanic coverage
+
+Measured by `crates/pob2-calc/tests/phase10_coverage_audit.rs` on the 1.0.1 pack:
+
+| Domain | Lines read | Combat lines not read |
+|---|---|---:|
+| Passive tree | 7,722 / 7,962 | 240 |
+| Unique items | 5,095 / 5,308 | 195 |
+| Runes, soul cores, idols | 1,130 / 1,167 | 17 |
+| Base items and affixes | 11,511 / 12,221 | 591 |
+
+- The unread lines are new 1.0 mechanics that PoB2 does not model either. The exact list is `fixtures/baselines/unparsed-lines-1_0.tsv`, so a new unread line fails and so does a listed line that is now read.
+- **PoB2's own parser cache:** every line that PoB2 0.28.1 parses gives the same modifiers here, except for lines where PoB2 has only a stub.
+- **Skill hooks:** all 20 `preDamageFunc` hooks that skills use are implemented.
+
+An unread line on an item or passive is never dropped silently: `summary` reports it as a diagnostic.
+
+---
+
+## 3. Registered divergences
+
+[divergences.json](divergences.json) lists every accepted difference with its reason, evidence and scope. An unregistered difference fails the gate.
+
+- **`oracle_bug`:** PoB2 is wrong.
+- **`beyond_pob`:** the engine models something PoB2 leaves out, or reports it in another way.
+- **`known_gap`:** PoB2 is ahead and the engine is behind.
+
+| ID | Summary |
+|---|---|
+| `oracle_bug.runic_ward_multihit` | Runic Ward does not break on the first hit; PoB2 applies the PoE1 rule. |
+| `beyond_pob.distance_more_damage` | Shield Charge and Rake damage at full distance. |
+| `beyond_pob.native_support_stat_map` | Support gems whose stats PoB2 leaves unmapped. |
+| `beyond_pob.incinerate_fuel_stage_cap` | Incinerate stops at the gem's maximum stage. |
+| `beyond_pob.poe2_condition_wiring` | Conditions that lines ask for and PoB2 never sets. |
+| `beyond_pob.poe2_stat_math` | Stats that no PoB2 module reads. |
+| `beyond_pob.sibling_skill_stats` | Stats that PoB2 maps for one skill and not for its sibling. |
+| `beyond_pob.multi_instance_supports` | Supports that add instances, with both the bonus and the penalty. |
+| `beyond_pob.infusion_and_skill_stats` | Infusion, banner, Glory and other active-skill stats. |
+| `beyond_pob.batch4_support_stats` | Further unmapped support stats. |
+| `beyond_pob.enduring_legacy_reservation_and_granted_quality` | Enduring Legacy reserves Spirit per socketed Banner, checked against a live character. |
+| `beyond_pob.demon_magus_actor` | The Demon Magus is a minion that casts the socketed Spell. |
+| `beyond_pob.swarm_minion_count` | Swarm skills count their real number of minions. |
+| `beyond_pob.client_spectres` | Spectres that the client allows and PoB2's list lacks. |
+| `beyond_pob.strongbox_strangler_is_not_a_spectre` | A monster that the client does not allow as a Spectre. |
+| `beyond_pob.guard_on_block_estimate` | Guard from blocked damage, reported as an estimate. |
+| `beyond_pob.support_pool_follows_the_client` | Support lists contain every support of the client. |
+| `beyond_pob.concussive_runes_shockwave` | The skill that Concussive Runes grants. |
+| `beyond_pob.player_side_row_names` | Row label only. |
+| `beyond_pob.over_limit_charms_stay_equipped` | Charms over the limit stay equipped, inactive and reported. |
+| `beyond_pob.renamed_gem_is_reported` | A gem that 1.0 renamed is reported, not dropped. |
+| `beyond_pob.blasphemy_reports_zero_costs` | Costs of 0 instead of unset. |
+| `beyond_pob.item_life_rows_are_merged` | Two breakdown rows shown as one. |
+| `known_gap.dark_consequences_rate` | No rate model for skills that a support triggers: Doedre's Undoing is **underestimated** (1,483 against 11,864 DPS in the test build). |
+| `known_gap.bone_shrapnel_rate` | Same cause: Bone Shrapnel adds nothing. |
+
+---
+
+## 4. Known limits
+
+- Trigger rates of skills that supports trigger, and Energy generation of meta gems, follow an older model than PoB2 0.28.1.
+- PoB2's 0.28.1 rework of leech and its Decay system are not ported.
+- Numbers that the client does not contain are estimates. They live in one named place each and are reported with an `..._estimate` diagnostic, for example the Spirit cost of Spectres.
+
+---
+
+## 5. Reproducing these checks
 
 ```bash
-# Differential parity gate (Phases 0-6, requires packs/poe2-0_5.pack)
-cargo run --release --offline --locked -p pob2-parity -- \
+# Differential parity, phases 0-6
+cargo run --release --locked -p pob2-parity -- \
   --phase 6 --corpus fixtures/corpus.json --snapshots fixtures/snapshots \
-  --pack packs/poe2-0_5.pack
+  --pack packs/poe2-1_0.pack
 
-# Pack-wide coverage & hook/flag audit (requires packs/poe2-0_5.pack)
-cargo test --release --offline --locked -p pob2-calc --test phase10_coverage_audit -- --nocapture
+# Engine baseline: has any number changed?
+cargo test --release --locked -p pob2-parity --test baseline
 
-# End-to-end CLI self-test (13/13 checks)
+# Coverage audit
+cargo test --release --locked -p pob2-calc --test phase10_coverage_audit -- --nocapture
+
+# Self-test of the command line tool
 ./target/release/pob2 --selftest
 ```
+
+Capturing new snapshots needs LuaJIT and the submodule: see "Updating to a new game or PoB2 version" in [CONTRIBUTING.md](../CONTRIBUTING.md).
