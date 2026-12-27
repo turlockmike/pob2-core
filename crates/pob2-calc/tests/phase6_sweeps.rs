@@ -806,6 +806,7 @@ fn spectre_sub_skill_supports_are_offered_under_1_0_rules_only() {
         support_pool(&engine(), &s, 4, None).expect("support pool").names.into_iter().collect()
     };
     assert_eq!(pool(RulesVersion::V0_5), oracle, "0.5 rules replay the oracle's pool");
+    // What the 1.0 widening adds today, so gating it cannot switch it off; not verified in game.
     let v1 = pool(RulesVersion::V1_0);
     let extra: Vec<&str> = v1.difference(&oracle).map(String::as_str).collect();
     assert_eq!(extra, ["Atalui's Bloodletting", "Clash", "Efficiency I", "Efficiency II", "Lifetap", "Nova Projectiles II", "Practiced Combo", "Rising Tempest", "Wind Wave"]);
