@@ -92,14 +92,14 @@ pub(super) fn minion_skill_buffs<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts
 /// index of the main skill's (`env.minion = mainSkill.minion`). Unknown templates
 /// (`minion.unknown_minion` / `minion.unknown_spectre`) and every actor diagnostic
 /// (`minion.level_table_exhausted`, `minion.inheritance_unmodelled`) go to `diagnostics`.
-pub fn minion_setups(pack: &Pack, game: &GameData, cat: &SkillCatalog, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Option<usize>) {
-    let (setups, index) = minion_setups_indexed(pack, game, cat, None, env, set, diagnostics);
+pub fn minion_setups(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Option<usize>) {
+    let (setups, index) = minion_setups_indexed(pack, game, cat, doc, env, set, diagnostics);
     let main = set.main_skill.and_then(|m| index.iter().position(|&i| i == m));
     (setups, main)
 }
 
 /// [`minion_setups`] with the skill-list index of each setup's summoning skill.
-pub(super) fn minion_setups_indexed(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: Option<&BuildDoc>, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Vec<usize>) {
+pub(super) fn minion_setups_indexed(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Vec<usize>) {
     let mut setups = Vec::new();
     let mut index = Vec::new();
     for (i, s) in set.skills.iter().enumerate() {

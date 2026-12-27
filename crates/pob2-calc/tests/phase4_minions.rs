@@ -142,7 +142,7 @@ fn moonlaif_minions_match_the_oracle_exactly() {
 fn moonlaif_actors_templates_weapons_and_derived_actors() {
     let eq = case().equipment();
     with_pass1(&eq, |env, set| {
-        let (setups, main) = minion_setups(pack(), game(), catalog(), env, set, &mut Vec::new());
+        let (setups, main) = minion_setups(pack(), game(), catalog(), &case().doc, env, set, &mut Vec::new());
         assert_eq!(setups.len(), 6, "one actor per moonlaif minion group");
         assert_eq!(setups.iter().map(|s| s.group as u32).collect::<Vec<_>>(), GROUPS.map(|g| g.0));
         assert!(main.is_none() || setups[main.unwrap()].group == set.main().map_or(0, |s| s.group));
@@ -209,7 +209,7 @@ fn level_rule_clamps_and_reports_an_exhausted_table() {
         assert_eq!(s.actor.level, 1.0);
         assert_eq!(s.actor.diagnostics.iter().map(|d| d.code.as_str()).collect::<Vec<_>>(), ["minion.level_table_exhausted"]);
         let mut diags = Vec::new();
-        let _ = minion_setups(pack(), game(), catalog(), env, set, &mut diags);
+        let _ = minion_setups(pack(), game(), catalog(), &case().doc, env, set, &mut diags);
         assert_eq!(diags.iter().filter(|d| d.code == "minion.level_table_exhausted").count(), 1);
         // Minion skill level: the highest row whose levelRequirement ≤ minion level.
         for setup in [setup_of(env, set, 4), setup_of(env, set, 10)] {
@@ -253,7 +253,7 @@ fn unknown_templates_yield_errors_and_no_actor() {
             let err = build_minion_setup(pack(), game(), catalog(), env, &set.skills[i]).expect("a summoning skill").expect_err("unknown template");
             assert_eq!((err.code.as_str(), err.severity), (code, Severity::Error), "group {group}");
             let mut diags = Vec::new();
-            let (setups, _) = minion_setups(pack(), game(), catalog(), env, set, &mut diags);
+            let (setups, _) = minion_setups(pack(), game(), catalog(), &case().doc, env, set, &mut diags);
             assert_eq!(setups.len(), 5, "group {group} yields no actor");
             assert!(setups.iter().all(|s| s.group != group as usize));
             assert_eq!(diags.iter().filter(|d| d.code == code).count(), 1);

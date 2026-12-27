@@ -182,7 +182,7 @@ fn profile_build(
         ..Default::default()
     };
     let mut mdiag = Vec::new();
-    let (msetups, main_minion) = minion_setups(pack, game, cat, &env0, &set0, &mut mdiag);
+    let (msetups, main_minion) = minion_setups(pack, game, cat, &doc, &env0, &set0, &mut mdiag);
     let mut effects = collect_effects(&env0, cat, &set0, &buffs, &[]);
     (effects.exposure, effects.frost_bomb_exposure_cap) = exposure_facts(&env0, &set0);
     let reservations = reservation_entries(cat, &set0);
@@ -347,7 +347,7 @@ fn profile_build(
 
     let (st_minions_setup, _) = measure(ITERS, || {
         let mut d = Vec::new();
-        minion_setups(pack, game, cat, &env0, &set0, &mut d)
+        minion_setups(pack, game, cat, &doc, &env0, &set0, &mut d)
     });
     let mut minion_off_us = Vec::with_capacity(ITERS);
     if env_off.minion.is_some() {

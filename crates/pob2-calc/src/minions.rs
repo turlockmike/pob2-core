@@ -231,7 +231,7 @@ pub fn minion_skill_level(effect: &GrantedEffect, minion_level: f64) -> u32 {
 }
 
 /// `round(x, places)` (PoB `round`: half away from zero at the given precision).
-fn round_to(x: f64, places: i32) -> f64 {
+pub(crate) fn round_to(x: f64, places: i32) -> f64 {
     let p = libm::pow(10.0, places as f64);
     libm::floor(x * p + 0.5) / p
 }
@@ -2006,7 +2006,7 @@ pub(crate) fn minion_offence_main_sweep(env: &mut Env<'_>, config: &ConfigContex
     let setup_idx = env.minion.as_ref()?.setup;
     if env.minion_setups.get(setup_idx).is_some_and(|s| s.squire.is_some()) {
         let setup = env.minion_setups[setup_idx].clone();
-        let out = crate::squire::evaluate_squire(env, &setup, config);
+        let out = crate::squire::evaluate_squire(env, &setup);
         let _ = env.minion.take();
         return Some(out);
     }
@@ -2073,7 +2073,7 @@ pub(crate) fn minion_offence_fulldps_sweep(
     let setup_idx = env.minion.as_ref()?.setup;
     if env.minion_setups.get(setup_idx).is_some_and(|s| s.squire.is_some()) {
         let setup = env.minion_setups[setup_idx].clone();
-        let out = crate::squire::evaluate_squire(env, &setup, config);
+        let out = crate::squire::evaluate_squire(env, &setup);
         let _ = env.minion.take();
         return Some((out, None));
     }
@@ -2116,7 +2116,7 @@ pub(crate) fn minion_offence_fulldps_sweep_cached(
 ) -> Option<(Output, Option<Output>)> {
     let setup_idx = env.minion.as_ref()?.setup;
     if let Some(sq) = setup.filter(|s| s.squire.is_some()).cloned().or_else(|| env.minion_setups.get(setup_idx).filter(|s| s.squire.is_some()).cloned()) {
-        let out = crate::squire::evaluate_squire(env, &sq, config);
+        let out = crate::squire::evaluate_squire(env, &sq);
         let _ = env.minion.take();
         return Some((out, None));
     }
@@ -2161,7 +2161,7 @@ pub(crate) fn minion_offence_main_sweep_cached(
 ) -> Option<Output> {
     let setup_idx = env.minion.as_ref()?.setup;
     if let Some(sq) = setup.filter(|s| s.squire.is_some()).cloned().or_else(|| env.minion_setups.get(setup_idx).filter(|s| s.squire.is_some()).cloned()) {
-        let out = crate::squire::evaluate_squire(env, &sq, config);
+        let out = crate::squire::evaluate_squire(env, &sq);
         let _ = env.minion.take();
         return Some(out);
     }
@@ -2192,7 +2192,7 @@ pub fn minion_offence(env: &mut Env<'_>, config: &ConfigContext, cat: &SkillCata
     let setup_idx = env.minion.as_ref()?.setup;
     if env.minion_setups.get(setup_idx).is_some_and(|s| s.squire.is_some()) {
         let setup = env.minion_setups[setup_idx].clone();
-        let output = crate::squire::evaluate_squire(env, &setup, config);
+        let output = crate::squire::evaluate_squire(env, &setup);
         let main_skill_id = setup
             .actor
             .skill_list
