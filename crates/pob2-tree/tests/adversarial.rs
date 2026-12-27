@@ -170,8 +170,7 @@ fn baryanic_leylines_upgrades_non_unique_time_lost_jewel_radius_pob2_1804() {
     use std::sync::Arc;
     use pob2_tree::{Allocation, TreeContext, TreeItems, TreeOptions};
 
-    let rules_bytes = std::fs::read(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packs/parser-rules.json")).expect("parser rules");
-    let ext_parser = pob2_mods::ModParser::from_rules_json(&rules_bytes).expect("rules").with_poe2_extensions(true);
+    let ext_parser = pob2_mods::ModParser::from_rules_bytes(&rules_bytes()).expect("rules").with_poe2_extensions(true);
     let ext_ctx = Arc::new(TreeContext::new(pack(), "0_5", &ext_parser).expect("tree context"));
     let g = &ext_ctx.graph;
 

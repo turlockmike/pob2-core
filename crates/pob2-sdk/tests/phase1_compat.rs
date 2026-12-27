@@ -160,8 +160,8 @@ fn m1_mock_results_validate_and_round_trip() {
 
 #[test]
 fn real_tree_views_convert_to_schema_valid_results() {
-    let rules = std::fs::read(repo_root().join("packs/parser-rules.json")).expect("packs/parser-rules.json");
-    let parser = pob2_mods::ModParser::from_rules_json(&rules).expect("parser rules");
+    let rules = pack().embedded_parser_rules().expect("embedded parser rules").expect("schema 2 pack");
+    let parser = pob2_mods::ModParser::from_rules_bytes(rules).expect("parser rules");
     let ctx = Arc::new(pob2_tree::TreeContext::new(pack(), "0_5", &parser).expect("tree 0_5"));
     let tree = pob2_tree::EffectiveTree::from_doc(&ctx, pack(), &parser, moonlaif());
     let layout = TreeLayoutResult::from_view(pob2_tree::tree_layout(pack(), "0_5").unwrap(), Some(pack().pack_hash()));

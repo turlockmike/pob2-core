@@ -210,11 +210,14 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
+    /// Pack, parser rules, config rules and the moonlaif build. The rule files are optional beside a
+    /// schema 2 pack: without them the bytes come from the pack itself.
     fn load_assets() -> (Vec<u8>, Vec<u8>, Vec<u8>, String) {
         let root = repo_root();
         let pack = std::fs::read(root.join("packs/poe2-0_5.pack")).expect("pack bytes");
-        let parser = std::fs::read(root.join("packs/parser-rules.json")).expect("parser-rules.json");
-        let config = std::fs::read(root.join("packs/config-rules.json")).expect("config-rules.json");
+        let embedded = pob2_data::Pack::from_bytes(pack.clone()).expect("pack opens");
+        let parser = std::fs::read(root.join("packs/parser-rules.json")).unwrap_or_else(|_| embedded.embedded_parser_rules().unwrap().expect("parser rules").to_vec());
+        let config = std::fs::read(root.join("packs/config-rules.json")).unwrap_or_else(|_| embedded.embedded_config_rules().unwrap().expect("config rules").to_vec());
         let moonlaif = std::fs::read_to_string(root.join("fixtures/moonlaif.char.json")).expect("moonlaif fixture");
         (pack, parser, config, moonlaif)
     }
@@ -528,8 +531,8 @@ Wooden Club", Some("skill.innate_unbound")),
     #[test]
     fn wasm_engine_single_file_pack_uses_embedded_rules() {
         let (pack, parser, config, moonlaif) = load_assets();
-        let p_bin = pob2_mods::rules::RuleSet::from_json(&parser).unwrap().to_postcard().unwrap();
-        let c_bin = pob2_calc::config::ConfigRules::from_json(&config).unwrap().to_postcard().unwrap();
+        let p_bin = pob2_mods::rules::RuleSet::from_bytes(&parser).unwrap().to_postcard().unwrap();
+        let c_bin = pob2_calc::config::ConfigRules::from_bytes(&config).unwrap().to_postcard().unwrap();
         let single = pob2_data::format::with_optional_sections(&pack, &[("parser_rules", &p_bin), ("config_rules", &c_bin)]).expect("embed rules").0;
         let schema1 = pob2_data::format::with_optional_sections(&pack, &[]).expect("strip optional sections").0;
         // Zero-length rule slices: the engine reads the binary postcard rules from the pack itself.

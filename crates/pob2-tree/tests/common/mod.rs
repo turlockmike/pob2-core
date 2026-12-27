@@ -24,14 +24,19 @@ pub fn pack() -> &'static Pack {
     })
 }
 
-/// Parser from `packs/parser-rules.json`.
+/// Parser rule bytes embedded in the pack (fallback for a schema 1 pack: `packs/parser-rules.json`).
+pub fn rules_bytes() -> Vec<u8> {
+    if let Some(b) = pack().embedded_parser_rules().expect("embedded parser rules") {
+        return b.to_vec();
+    }
+    let path = repo().join("packs/parser-rules.json");
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Parser from [`rules_bytes`].
 pub fn parser() -> &'static ModParser {
     static P: OnceLock<ModParser> = OnceLock::new();
-    P.get_or_init(|| {
-        let path = repo().join("packs/parser-rules.json");
-        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        ModParser::from_rules_json(&bytes).expect("rules load")
-    })
+    P.get_or_init(|| ModParser::from_rules_bytes(&rules_bytes()).expect("rules load"))
 }
 
 /// Shared tree context for `0_5` (graph + parsed node catalog).
