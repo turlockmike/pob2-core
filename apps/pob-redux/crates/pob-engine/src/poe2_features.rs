@@ -112,32 +112,7 @@ fn normalize_rank_stat(raw: &str) -> &'static str {
 
 /// Parse `(min-max)` ranges inside an affix line and interpolate at `t` in `0.0..=1.0`.
 pub(crate) fn interpolate_affix_line(line: &str, t: f64) -> String {
-    let bytes = line.as_bytes();
-    let mut out = String::with_capacity(line.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'(' {
-            if let Some(rel_end) = line[i + 1..].find(')') {
-                let inner = &line[i + 1..i + 1 + rel_end];
-                if let Some((lo_s, hi_s)) = inner.split_once('-') {
-                    if let (Ok(lo), Ok(hi)) = (lo_s.trim().parse::<f64>(), hi_s.trim().parse::<f64>()) {
-                        let v = lo + (hi - lo) * t.clamp(0.0, 1.0);
-                        if (lo.fract() == 0.0) && (hi.fract() == 0.0) {
-                            out.push_str(&format!("{:.0}", v.round()));
-                        } else {
-                            out.push_str(&format!("{v:.1}"));
-                        }
-                        i += rel_end + 2;
-                        continue;
-                    }
-                }
-            }
-        }
-        let ch = line[i..].chars().next().unwrap_or(' ');
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    out
+    pob2_calc::item::resolve_rolls(line, t)
 }
 
 /// Extract numeric roll bounds from a mod line (first `(lo-hi)` or standalone number).
@@ -824,20 +799,6 @@ impl Engine {
         tags
     }
 
-    fn affix_matches_tags(&self, affix: &pob2_data::model::Affix, tags: &BTreeSet<String>) -> bool {
-        if affix.weight_keys.is_empty() {
-            return true;
-        }
-        for (i, &k) in affix.weight_keys.iter().enumerate() {
-            let key = self.pack.str(k).to_ascii_lowercase();
-            let w = affix.weight_vals.get(i).copied().unwrap_or(0.0);
-            if tags.contains(&key) {
-                return w > 0.0;
-            }
-        }
-        false
-    }
-
     fn resolve_target_item(&self, params: &Value) -> Option<(u32, Item)> {
         if let Some(id) = params.get("itemId").and_then(Value::as_u64).filter(|&v| v > 0) {
             let id = id as u32;
@@ -945,7 +906,7 @@ impl Engine {
             if !matches!(pool, "Item" | "Jewel" | "Flask" | "Charm") {
                 continue;
             }
-            if !self.affix_matches_tags(a, &tags) {
+            if !self.pack.affix_rolls_on(a, &tags) {
                 continue;
             }
             let kind = self.pack.opt_str(a.kind).unwrap_or("");
@@ -1082,7 +1043,7 @@ impl Engine {
             .items()
             .affixes
             .iter()
-            .filter(|a| self.pack.str(a.pool).eq_ignore_ascii_case("Corruption") && self.affix_matches_tags(a, &tags))
+            .filter(|a| self.pack.str(a.pool).eq_ignore_ascii_case("Corruption") && self.pack.affix_rolls_on(a, &tags))
             .take(80)
             .map(|a| {
                 let label = a
@@ -1403,7 +1364,11 @@ impl Engine {
             if source.eq_ignore_ascii_case("desecrated") && !pool.eq_ignore_ascii_case("Desecrated") {
                 continue;
             }
-            if !tags.is_empty() && !self.affix_matches_tags(a, &tags) {
+            // These pools roll only on one special item, which their spawn tags do not say.
+            if matches!(pool, "AssassinCoin" | "Bloodmarked") && !source.eq_ignore_ascii_case(pool) {
+                continue;
+            }
+            if !tags.is_empty() && !self.pack.affix_rolls_on(a, &tags) {
                 continue;
             }
             let label = a.lines.iter().map(|&s| self.pack.str(s)).collect::<Vec<_>>().join("; ");
@@ -3637,7 +3602,7 @@ impl Engine {
             if !matches!(pool, "Item" | "Jewel" | "Flask" | "Charm") {
                 continue;
             }
-            if !self.affix_matches_tags(a, &tags) {
+            if !self.pack.affix_rolls_on(a, &tags) {
                 continue;
             }
             let kind = self.pack.opt_str(a.kind).unwrap_or("Prefix");

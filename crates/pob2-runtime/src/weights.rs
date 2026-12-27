@@ -2797,7 +2797,7 @@ impl Engine {
         }))
     }
 
-    /// Score candidate PoE2 1.0 affix mods by exact DPS% / EHP% gain when added to `slot`.
+    /// Score every modifier the slot's base can roll by its exact DPS% / EHP% gain when added.
     pub fn trade_slot_affixes(
         &self,
         params: &TradeSlotAffixesParams,
@@ -2881,7 +2881,7 @@ impl Engine {
                 (None, format!("Empty {slot}"), fallback_base.to_string(), "RARE".to_string(), false, Vec::new(), raw)
             };
 
-        let pool = trade_affix_pool(slot);
+        let pool = trade_affix_pool(&self.pack, &base_name, b.doc.character.level);
         let w_opts = WhatifOptions {
             stats: vec![dps_stat.to_owned(), "TotalEHP".to_owned()],
             fulldps: use_fulldps,
@@ -2931,7 +2931,7 @@ impl Engine {
                 "survival" => ehp_pct,
                 _ => dmg_pct + ehp_pct,
             };
-            scored.push((score, line.to_string(), dmg_pct, ehp_pct));
+            scored.push((score, line, dmg_pct, ehp_pct));
         }
 
         scored.sort_by(|a, b| {
@@ -3128,57 +3128,36 @@ fn fallback_base_for_slot(slot: &str) -> &'static str {
     }
 }
 
-fn trade_affix_pool(slot: &str) -> Vec<&'static str> {
-    let sl_low = slot.to_ascii_lowercase();
-    let mut pool: Vec<&'static str> = vec![
-        "+80 to maximum Life",
-        "+120 to maximum Mana",
-        "20% increased maximum Mana",
-        "+35 to Spirit",
-        "15% increased Mana Regeneration Rate",
-        "+35% to Fire Resistance",
-        "+35% to Cold Resistance",
-        "+35% to Lightning Resistance",
-        "+20% to Chaos Resistance",
-        "+25 to Strength",
-        "+25 to Dexterity",
-        "+25 to Intelligence",
-        "+15 to all Attributes",
-        "Minions have 25% increased maximum Life",
-        "Minions deal 25% increased Damage",
-        "Minions have 8% increased Attack and Cast Speed",
-        "Minions have +20% to all Elemental Resistances",
-        "25% increased Spell Damage",
-        "25% increased Elemental Damage with Attacks",
-        "25% increased Physical Damage",
-        "10% increased Attack Speed",
-        "10% increased Cast Speed",
-        "25% increased Critical Hit Chance",
-        "+25% to Critical Damage Bonus",
-    ];
-    if sl_low.contains("boots") {
-        pool.push("30% increased Movement Speed");
+/// Every modifier a rare `base_name` can roll that a level `char_level` character could wear, one
+/// line set per stat: its best such tier at a middle roll. All of it comes from the pack.
+fn trade_affix_pool(pack: &pob2_data::Pack, base_name: &str, char_level: u32) -> Vec<String> {
+    let Some(base) = pack.base(base_name) else { return Vec::new() };
+    let tags: std::collections::BTreeSet<String> =
+        base.tags.iter().map(|&t| pack.str(t).to_ascii_lowercase()).collect();
+    let pool = if pack.str(base.item_type) == "Jewel" { "Jewel" } else { "Item" };
+    let mut best: BTreeMap<(String, String), (f64, String)> = BTreeMap::new();
+    for a in &pack.items().affixes {
+        let level = a.level.unwrap_or(1.0);
+        // An item needs a character level of 80% of its highest modifier level.
+        if pack.str(a.pool) != pool
+            || !matches!(pack.opt_str(a.kind), Some("Prefix" | "Suffix"))
+            || (level * 0.8).floor() > f64::from(char_level)
+            || !pack.affix_rolls_on(a, &tags)
+        {
+            continue;
+        }
+        let text = a.lines.iter().map(|&l| pack.str(l)).collect::<Vec<_>>().join("\n");
+        let shape: String = text.chars().filter(|c| !c.is_ascii_digit() && !"()-.".contains(*c)).collect();
+        let group = pack.opt_str(a.group).unwrap_or_default().to_string();
+        let entry = best.entry((group, shape)).or_insert((f64::MIN, String::new()));
+        if level > entry.0 {
+            *entry = (level, pob2_calc::item::resolve_rolls(&text, 0.5));
+        }
     }
-    if sl_low.contains("amulet") || sl_low.contains("weapon") || sl_low.contains("jewel") {
-        pool.push("+2 to Level of all Minion Skills");
-        pool.push("+2 to Level of all Spell Skills");
-        pool.push("+2 to Level of all Attack Skills");
-    }
-    if sl_low.contains("amulet") || sl_low.contains("ring") || sl_low.contains("jewel") {
-        pool.push("Offering Skills have 20% increased Buff effect");
-    }
-    if sl_low.contains("helmet")
-        || sl_low.contains("body")
-        || sl_low.contains("gloves")
-        || sl_low.contains("boots")
-        || sl_low.contains("weapon 2")
-    {
-        pool.push("+60 to maximum Energy Shield");
-        pool.push("40% increased Energy Shield");
-        pool.push("40% increased Armour");
-        pool.push("40% increased Evasion Rating");
-    }
-    pool
+    let mut lines: Vec<String> = best.into_values().map(|(_, text)| text).collect();
+    lines.sort();
+    lines.dedup();
+    lines
 }
 
 #[cfg(test)]
