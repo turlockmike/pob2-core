@@ -232,8 +232,10 @@ impl XCtx {
                             }
                             "VariantOverride" => {
                                 let node_id = o.attr("nodeId").or_else(|| o.attr("node")).and_then(|s| s.trim().parse::<u32>().ok());
+                                // PoB2 writes `effectId`; the others are older spellings of ours.
                                 let target = o
-                                    .attr("variantId")
+                                    .attr("effectId")
+                                    .or_else(|| o.attr("variantId"))
                                     .or_else(|| o.attr("optionId"))
                                     .or_else(|| o.attr("variant"))
                                     .or_else(|| o.attr("name"))
@@ -253,7 +255,7 @@ impl XCtx {
                                     _ => self.diags.push(diag::info(
                                         "import.unknown_attribute",
                                         "VariantOverride",
-                                        "VariantOverride without valid nodeId and variantId/name ignored",
+                                        "VariantOverride without valid nodeId and effectId/name ignored",
                                         "Tree/Spec/Overrides",
                                     )),
                                 }
@@ -886,7 +888,7 @@ fn export_spec(w: &mut W, doc: &BuildDoc) {
         true,
     );
     for (node_id, val) in &p.node_overrides {
-        let attr_key = if val.parse::<u32>().is_ok() { "variantId" } else { "name" };
+        let attr_key = if val.parse::<u32>().is_ok() { "effectId" } else { "name" };
         w.open(
             4,
             "VariantOverride",
@@ -922,7 +924,7 @@ mod tests {
         assert_eq!(doc.passives.node_overrides.get(&12345).map(String::as_str), Some("99901"));
         assert_eq!(doc.passives.node_overrides.get(&67890).map(String::as_str), Some("Campaign Reward B"));
         let exported = export(&doc);
-        assert!(exported.contains(r#"<VariantOverride nodeId="12345" variantId="99901"/>"#), "{exported}");
+        assert!(exported.contains(r#"<VariantOverride nodeId="12345" effectId="99901"/>"#), "{exported}");
         assert!(exported.contains(r#"<VariantOverride nodeId="67890" name="Campaign Reward B"/>"#), "{exported}");
         let doc2 = import(&exported, SourceFormat::Xml).expect("round-trip re-import");
         assert_eq!(doc2.passives.node_overrides, doc.passives.node_overrides);

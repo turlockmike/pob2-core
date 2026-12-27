@@ -11,6 +11,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use pob2_data::model::node_flags;
 use pob2_mods::{ListPayload, Mod, ModDB, ModKind, ModValue, QueryConfig, Tag, TagKind};
 
 use crate::effective::EffectiveTree;
@@ -401,18 +402,18 @@ fn build_node(env: &TreeEnv<'_>, st: &mut ListState<'_>, idx: u32, inc_small: f6
             let mut has_ws = false;
             for tag in m.tags.iter().filter(|t| is_ws_tag(t)) {
                 if ws_number(tag) == Some(env.weapon_set) {
-                    *slot = m.number().unwrap_or(0.0);
+                    *slot += m.number().unwrap_or(0.0);
                 }
                 has_ws = true;
             }
             if !has_ws {
-                *slot = m.number().unwrap_or(0.0);
+                *slot += m.number().unwrap_or(0.0);
             }
         }
     }
 
-    let plain_node = !gn.is_attribute && gn.asc == 0;
-    if inc_small + local_small > 0.0 && gn.ntype == NodeType::Normal && plain_node {
+    let plain_node = !gn.is_attribute && gn.asc == 0 && !gn.has(node_flags::QUEST_REWARD);
+    if inc_small + local_small != 0.0 && gn.ntype == NodeType::Normal && plain_node {
         list = scale_list(&list, 1.0 + (inc_small + local_small) / 100.0);
     }
     if local_notable > 0.0 && gn.ntype == NodeType::Notable && plain_node {

@@ -233,7 +233,8 @@ function Encoder:encode(v, out)
 				return
 			end
 		end
-		if count > 0 and not (n > 0 and n == count) then
+		-- `#v` is any border, so a table with a [0] and a hole can also have n == count.
+		if count > 0 then
 			local keys, kmap = {}, {}
 			for k in pairs(v) do
 				local ks = key_string(k)
@@ -407,9 +408,13 @@ local function write_file(path, text)
 	fh:close()
 end
 
+-- `io.popen` and `os.execute` go through cmd.exe on Windows.
+local WINDOWS = package.config:sub(1, 1) == "\\"
+local DEVNULL = WINDOWS and " 2>NUL" or " 2>/dev/null"
+
 -- @spec CAP-01#5.1
 local function git_commit(fork_dir)
-	local p = io.popen('git -C "' .. fork_dir .. '" rev-parse HEAD 2>/dev/null')
+	local p = io.popen('git -C "' .. fork_dir .. '" rev-parse HEAD' .. DEVNULL)
 	if p then
 		local out = p:read("*l")
 		p:close()
@@ -533,17 +538,26 @@ local function export(fork_dir, out_dir)
 		"Data/CharacterMeleeSkills.lua" }, owner_depth = 2 })
 
 	-- item bases ------------------------------------------------------------
-	local itemTypes = { "axe", "bow", "claw", "crossbow", "dagger", "fishing", "flail", "focus", "mace", "spear",
-		"staff", "sceptre", "sword", "talisman", "wand", "body", "gloves", "helmet", "boots", "shield", "quiver",
-		"amulet", "ring", "belt", "jewel", "flask", "incursionlimb" }
+	-- The base and unique files PoB2 loads: read its own `itemTypes` list, so a renamed or split file
+	-- (shield.lua became buckler/targe/crestshield/towershield) is never dropped unnoticed.
+	local dataSrc = assert(io.open(src .. "/Modules/Data.lua", "r")):read("*a")
+	local itemTypes = {}
+	for t in assert(dataSrc:match("local itemTypes = (%b{})"), "Modules/Data.lua: itemTypes not found"):gmatch('"([%w_]+)"') do
+		itemTypes[#itemTypes + 1] = t
+	end
 	local loadedType = {}
 	for _, t in ipairs(itemTypes) do loadedType[t] = true end
 	-- @spec CAP-01#5.1
 	local function list_dir(rel)
 		local names = {}
-		local p = io.popen('ls -1 "' .. src .. '/' .. rel .. '" 2>/dev/null')
+		local dir = src .. '/' .. rel
+		local cmd = WINDOWS and ('dir /b "' .. dir:gsub("/", "\\") .. '"') or ('ls -1 "' .. dir .. '"')
+		local p = io.popen(cmd .. DEVNULL)
 		if p then
-			for line in p:lines() do if line:match("%.lua$") then names[#names + 1] = line:gsub("%.lua$", "") end end
+			for line in p:lines() do
+				line = line:gsub("%s+$", "")
+				if line:match("%.lua$") then names[#names + 1] = (line:gsub("%.lua$", "")) end
+			end
 			p:close()
 		end
 		t_sort(names)
@@ -551,8 +565,18 @@ local function export(fork_dir, out_dir)
 	end
 	local bases_by_file, base_sources = {}, {}
 	for _, t in ipairs(list_dir("Data/Bases")) do
-		local tbl = {}
-		env.LoadModule("Data/Bases/" .. t)(tbl)
+		local by_id, tbl = {}, {}
+		env.LoadModule("Data/Bases/" .. t)(by_id)
+		-- Upstream keys bases by metadata id since 1.0; the pack looks them up by name. Keep the
+		-- one Data.lua's getItemBase returns: visible first, then lowest level, then id.
+		local function level(base) return base.req and base.req.level or 1 end
+		for _, id in ipairs(sorted_keys(by_id)) do
+			local base = by_id[id]
+			local name = base.name or id
+			local kept = tbl[name]
+			if not kept or (kept.hidden and not base.hidden)
+				or (not kept.hidden == not base.hidden and level(base) < level(kept)) then tbl[name] = base end
+		end
 		bases_by_file[t] = { loaded_by_pob = loadedType[t] == true, bases = tbl }
 		base_sources[#base_sources + 1] = "Data/Bases/" .. t .. ".lua"
 	end
@@ -627,7 +651,7 @@ local function export(fork_dir, out_dir)
 		g.grantedEffect = skills[gem.grantedEffectId] or {}
 		gemView[id] = g
 	end
-	rawset(env, "data", { itemMods = { Exclusive = pools.Exclusive }, keystones = extracted.keystones,
+	rawset(env, "data", { itemMods = pools, keystones = extracted.keystones,
 		gems = gemView, uniques = {} })
 	env.LoadModule("Data/Uniques/Special/Generated")
 	env.LoadModule("Data/Uniques/Special/New")
@@ -650,7 +674,10 @@ local function export(fork_dir, out_dir)
 	write_domain("modcache", { lines = lines }, { sources = { "Data/ModCache.lua" }, owner_depth = 2 })
 
 	-- quest rewards + config schema -------------------------------------------------------
-	local questRewards = env.LoadModule("Data/QuestRewards")
+	-- Quest rewards are passive tree nodes since 1.0; older trees had them as config options.
+	local has_quests = io.open(src .. "/Data/QuestRewards.lua", "rb")
+	if has_quests then has_quests:close() end
+	local questRewards = has_quests and env.LoadModule("Data/QuestRewards") or {}
 	local cfgData = {}
 	for k, v in pairs(misc) do cfgData[k] = v end
 	for k, v in pairs(extracted) do cfgData[k] = v end
@@ -667,12 +694,21 @@ local function export(fork_dir, out_dir)
 		if generated then opt["$generated"] = true end
 	end
 	write_domain("config", { options = configOptions, quest_rewards = questRewards },
-		{ sources = { "Modules/ConfigOptions.lua", "Data/QuestRewards.lua" }, owner_depth = 2 })
+		{ sources = has_quests and { "Modules/ConfigOptions.lua", "Data/QuestRewards.lua" }
+			or { "Modules/ConfigOptions.lua" }, owner_depth = 2 })
 
 	-- PoE1-shaped leftovers: exported to Raw IR, excluded from the pack (CAP-01 §7).
-	write_domain("poe1_leftovers", { cluster_jewels = env.LoadModule("Data/ClusterJewels"),
-		pantheons = env.LoadModule("Data/Pantheons") },
-		{ sources = { "Data/ClusterJewels.lua", "Data/Pantheons.lua" }, owner_depth = 2 })
+	local leftovers, leftover_sources = {}, {}
+	for key, name in pairs({ cluster_jewels = "Data/ClusterJewels", pantheons = "Data/Pantheons" }) do
+		local fh = io.open(src .. "/" .. name .. ".lua", "rb")
+		if fh then
+			fh:close()
+			leftovers[key] = env.LoadModule(name)
+			leftover_sources[#leftover_sources + 1] = name .. ".lua"
+		end
+	end
+	t_sort(leftover_sources)
+	write_domain("poe1_leftovers", leftovers, { sources = leftover_sources, owner_depth = 2 })
 
 	-- Source-level key scans: Lua table constructors silently keep the last of two equal
 	-- keys, so duplicate definitions are only visible in the source text (data.duplicate_key).
@@ -801,7 +837,7 @@ while i <= #args do
 end
 if not fork or not out then usage(); os.exit(2) end
 fork = fork:gsub("/+$", "")
-os.execute('mkdir -p "' .. out .. '"')
+os.execute(WINDOWS and ('if not exist "' .. out:gsub("/", "\\") .. '" mkdir "' .. out:gsub("/", "\\") .. '"') or ('mkdir -p "' .. out .. '"'))
 local ok, err = xpcall(function() export(fork, out) end, debug.traceback)
 if not ok then
 	io.stderr:write("export failed: ", tostring(err), "\n")

@@ -141,6 +141,20 @@ pub fn resolve(doc: &mut BuildDoc, pack: &Pack) {
                 ));
             }
         }
+        // Node choices are kept by option id, the only form PoB2 reads back.
+        for (&hash, choice) in doc.passives.node_overrides.iter_mut() {
+            let Some(node) = t.node(hash) else { continue };
+            let id = choice.trim().parse::<u32>().ok();
+            match node.options.iter().find(|o| Some(o.id) == id || pack.str(o.name).eq_ignore_ascii_case(choice.trim())) {
+                Some(o) => *choice = o.id.to_string(),
+                None => d.push(diag::warning(
+                    "import.unknown_node_choice",
+                    choice.as_str(),
+                    format!("{choice:?} is not a choice of passive node {hash} ({})", pack.str(node.name)),
+                    format!("passives.node_overrides.{hash}"),
+                )),
+            }
+        }
         for (&hash, &item) in &doc.passives.jewel_sockets {
             // Jewel sockets proper, plus notables that hold one (`containJewelSocket`: Lich's
             // Crystalline Phylactery), as PoB treats both as sockets.
