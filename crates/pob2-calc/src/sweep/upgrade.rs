@@ -199,9 +199,14 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
     // Precompute resolved minion/spectre/beast sub-skill effects and unioned skill types per active
     // skill so supports valid for a Spectre's or Beast's `skill_list` sub-skills (e.g. Attack /
     // Projectile / Spell / Area / Strike) are never wrongly excluded by the generic summoning gem.
+    // 1.0 rules only: the 0.5 pool is PoB2's `canGrantedEffectSupportActiveSkill` against the
+    // summoning skill alone, so a 0.5 replay must keep that enumeration.
     let active_minion_info: Vec<(Option<BTreeSet<u32>>, Vec<&crate::gem::GrantedEffect>)> = actives
         .iter()
         .map(|a| {
+            if !is_v1 {
+                return (None, Vec::new());
+            }
             let tmpl_id = a
                 .minion
                 .as_deref()
