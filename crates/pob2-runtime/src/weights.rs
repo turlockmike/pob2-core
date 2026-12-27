@@ -499,6 +499,30 @@ struct ProbeRun {
     totals: Vec<(&'static str, &'static str, f64)>,
 }
 
+/// Exchange rates for gains the calculator has no DPS or EHP for, in score points (1 point = 1% DPS
+/// or EHP before the mode's weights).
+///
+/// None of them is in the game data. They are hand-set judgements with low confidence, and every
+/// score that uses one is an estimate; the response names them in `estimates`.
+mod estimate {
+    /// DPS% per point of Spirit, by how much Spirit is still free: `(free at most, minions, no
+    /// minions)`. Rule behind it: Spirit does nothing until it is reserved, so a point is worth
+    /// most when little is free and little when much is. As a check, 300 Spirit of minions that
+    /// deal all the damage earn 100% / 300 = 0.33% per point.
+    pub const SPIRIT_DPS_PCT: [(f64, f64, f64); 3] = [(40.0, 0.35, 0.12), (100.0, 0.20, 0.0), (f64::INFINITY, 0.08, 0.0)];
+    /// Score per 1% more maximum Mana (longer casting before running dry).
+    pub const MANA_PER_PCT: f64 = 0.14;
+    /// Mana below which 1% stops getting cheaper, so that a small pool does not inflate the score.
+    pub const MANA_FLOOR: f64 = 400.0;
+    /// Share of the EHP weight that 1% more Squire Life gets: the Squire's death costs its damage,
+    /// not the character.
+    pub const SQUIRE_LIFE_PER_PCT: f64 = 0.65;
+    pub const SQUIRE_LIFE_FLOOR: f64 = 1000.0;
+    /// What the response calls them. Slot probes also have [`super::with_score_floors`].
+    pub const IN_SLOTS: [&str; 4] = ["spirit", "mana_sustain", "squire_life", "score_floors"];
+    pub const IN_UNIQUES: [&str; 2] = ["spirit", "mana_sustain"];
+}
+
 struct WeightsCtx<'a> {
     pack: &'a pob2_data::Pack,
     pack_hash: String,
@@ -790,6 +814,7 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToke
         "min_weight": trade.min_weight,
         "sum_to_beat": sum_to_beat,
         "linearity_check": linearity_check,
+        "estimates": estimate::IN_SLOTS,
         "weights": weights,
         "probes": run.probes,
         "trade_query": trade.query,
@@ -1149,15 +1174,15 @@ struct StatDeltas {
 }
 
 impl StatDeltas {
-    fn negated(self) -> Self {
+    fn minus(self, from: Self) -> Self {
         StatDeltas {
-            dps: -self.dps,
-            ehp: -self.ehp,
-            life: -self.life,
-            es: -self.es,
-            mana: -self.mana,
-            spirit: -self.spirit,
-            minion_life: -self.minion_life,
+            dps: self.dps - from.dps,
+            ehp: self.ehp - from.ehp,
+            life: self.life - from.life,
+            es: self.es - from.es,
+            mana: self.mana - from.mana,
+            spirit: self.spirit - from.spirit,
+            minion_life: self.minion_life - from.minion_life,
         }
     }
 }
@@ -1290,21 +1315,38 @@ impl WeightsCtx<'_> {
         self.snap.base_eval.output("TotalEHP").unwrap_or(1.0).max(1.0)
     }
 
-    /// Spirit marginal value per +1 Spirit: scales down smoothly when build already has lots
-    /// of unreserved Spirit headroom (e.g. +232 unreserved Spirit doesn't starve for Spirit).
+    /// Estimated DPS% per point of Spirit ([`estimate::SPIRIT_DPS_PCT`]); 0 when nothing reserves it.
     fn spirit_dps_pct_per_pt(&self) -> f64 {
-        if self.traits.uses_minions && self.base.spirit_res > 0.0 {
-            if self.base.spirit_unres <= 40.0 {
-                0.35
-            } else if self.base.spirit_unres <= 100.0 {
-                0.20
-            } else {
-                0.08
-            }
-        } else if self.base.spirit_res > 0.0 && self.base.spirit_unres <= 40.0 {
-            0.12
+        if self.base.spirit_res <= 0.0 {
+            return 0.0;
+        }
+        let tier = estimate::SPIRIT_DPS_PCT.iter().find(|t| self.base.spirit_unres <= t.0);
+        tier.map_or(0.0, |&(_, minions, other)| if self.traits.uses_minions { minions } else { other })
+    }
+
+    /// Mode-weighted value of `delta` on a build with `base_dps` and `base_ehp`. The only place
+    /// that turns stats into a score, so probe weights, `sum_to_beat`, `other_bases` and `--unique`
+    /// can be compared. A loss counts as much as the same gain.
+    fn score(&self, base_dps: f64, base_ehp: f64, delta: &StatDeltas) -> SlotScore {
+        let dps_pct = if base_dps > 0.0 { (delta.dps / base_dps) * 100.0 } else { 0.0 };
+        let ehp_pct = (delta.ehp / base_ehp) * 100.0;
+        let effective_dps_pct = dps_pct + delta.spirit * self.spirit_dps_pct_per_pt();
+        let mana_sustain = if delta.mana.abs() > 0.5 && self.base.mana > 0.0 {
+            (delta.mana / self.base.mana.max(estimate::MANA_FLOOR)) * 100.0 * estimate::MANA_PER_PCT
         } else {
             0.0
+        };
+        // Only Squire slots ask for the minion's Life.
+        let squire_life = if delta.minion_life.abs() > 0.5 && self.base.minion_life > 0.0 {
+            (delta.minion_life / self.base.minion_life.max(estimate::SQUIRE_LIFE_FLOOR)) * 100.0 * estimate::SQUIRE_LIFE_PER_PCT * self.w_ehp
+        } else {
+            0.0
+        };
+        SlotScore {
+            dps_pct,
+            ehp_pct,
+            effective_dps_pct,
+            total: (effective_dps_pct * self.w_dps) + (ehp_pct * self.w_ehp) + mana_sustain + squire_life,
         }
     }
 }
@@ -1326,67 +1368,22 @@ impl SlotTarget<'_> {
 
     /// Deltas of `res` over the zero-mod baseline.
     fn deltas(&self, ctx: &WeightsCtx<'_>, res: &pob2_calc::WhatifResult) -> StatDeltas {
-        let d = StatDeltas::read(ctx, res);
-        let zp = self.zero.after_swap;
-        StatDeltas {
-            dps: d.dps - zp.dps,
-            ehp: d.ehp - zp.ehp,
-            life: d.life - zp.life,
-            es: d.es - zp.es,
-            mana: d.mana - zp.mana,
-            spirit: d.spirit - zp.spirit,
-            minion_life: d.minion_life - zp.minion_life,
-        }
-    }
-
-    fn dps_pct(&self, delta: &StatDeltas) -> f64 {
-        let base_dps = self.zero.base_dps;
-        if base_dps > 0.0 { (delta.dps / base_dps) * 100.0 } else { 0.0 }
-    }
-
-    fn ehp_pct(&self, delta: &StatDeltas) -> f64 {
-        (delta.ehp / self.zero.base_ehp) * 100.0
+        StatDeltas::read(ctx, res).minus(self.zero.after_swap)
     }
 
     fn score(&self, ctx: &WeightsCtx<'_>, delta: &StatDeltas) -> SlotScore {
-        let dps_pct = self.dps_pct(delta);
-        let ehp_pct = self.ehp_pct(delta);
-        let effective_dps_pct = dps_pct + delta.spirit.max(0.0) * ctx.spirit_dps_pct_per_pt();
-        let mana_sustain_bonus = if delta.mana > 0.5 && ctx.base.mana > 0.0 {
-            (delta.mana / ctx.base.mana.max(400.0)) * 100.0 * 0.14
-        } else {
-            0.0
-        };
-        let squire_surv_bonus = if self.meta.is_squire && delta.minion_life > 0.5 && ctx.base.minion_life > 0.0 {
-            (delta.minion_life / ctx.base.minion_life.max(1000.0)) * 100.0 * 0.65 * ctx.w_ehp
-        } else {
-            0.0
-        };
-        SlotScore {
-            dps_pct,
-            ehp_pct,
-            effective_dps_pct,
-            player: (effective_dps_pct * ctx.w_dps) + (ehp_pct * ctx.w_ehp) + mana_sustain_bonus,
-            squire_surv_bonus,
-        }
+        ctx.score(self.zero.base_dps, self.zero.base_ehp, delta)
     }
 }
 
-/// Mode-weighted value of a set of [`StatDeltas`].
+/// Mode-weighted value of a set of [`StatDeltas`] ([`WeightsCtx::score`]).
 struct SlotScore {
     dps_pct: f64,
     ehp_pct: f64,
-    /// `dps_pct` plus the DPS the gained Spirit is worth.
+    /// `dps_pct` plus the DPS the Spirit is worth.
     effective_dps_pct: f64,
-    /// Weighted DPS, EHP and mana sustain.
-    player: f64,
-    squire_surv_bonus: f64,
-}
-
-impl SlotScore {
-    fn total(&self) -> f64 {
-        self.player + self.squire_surv_bonus
-    }
+    /// Weighted DPS and EHP plus the [`estimate`]s.
+    total: f64,
 }
 
 /// Evaluate every candidate probe on the slot. A probe the overlay rejects is skipped.
@@ -1408,7 +1405,7 @@ fn run_probes(
         };
         let delta = target.deltas(ctx, &res);
         let score = target.score(ctx, &delta);
-        let score_total = with_score_floors(ctx, &target.meta, d, score.total());
+        let score_total = with_score_floors(ctx, &target.meta, d, score.total);
 
         let per_unit = (score_total / d.unit).max(0.0);
         if score_total > 0.05 && (score.dps_pct.abs() > 0.02 || score.ehp_pct.abs() > 0.02) {
@@ -1442,7 +1439,8 @@ fn run_probes(
 }
 
 /// Raise `score_total` to the minimum value of stats the calculator scores low or not at all:
-/// movement speed, area of effect and resistances below or near the cap.
+/// movement speed, area of effect and resistances below or near the cap. Like [`estimate`], the
+/// floors are hand-set judgements with low confidence, not game data.
 fn with_score_floors(ctx: &WeightsCtx<'_>, meta: &SlotMeta, d: &ProbeDef, mut score_total: f64) -> f64 {
     if d.stat_key == "ms" {
         score_total = score_total.max(if meta.archetype == SlotArchetype::Jewel {
@@ -2076,8 +2074,9 @@ fn trade_search_url(league: &str, query: &Value) -> String {
 }
 
 /// `sum_to_beat`: weighted-sum score equivalent of the currently equipped item over a
-/// zero-mod blank base in this slot (0.0 for empty slots or Jewel archetype).
-/// Squire Life is not part of it, unlike [`SlotScore::total`].
+/// zero-mod blank base in this slot (0.0 for empty slots or Jewel archetype). It has no
+/// [`with_score_floors`]: those are per probe, so a listing with resistances the build does not
+/// need yet can pass the bar a little early.
 fn sum_to_beat(ctx: &WeightsCtx<'_>, target: &SlotTarget<'_>, scale: f64) -> f64 {
     let Some(item) = target.equipped.filter(|_| target.meta.archetype != SlotArchetype::Jewel) else {
         return 0.0;
@@ -2088,9 +2087,9 @@ fn sum_to_beat(ctx: &WeightsCtx<'_>, target: &SlotTarget<'_>, scale: f64) -> f64
     let Ok(r) = overlay::whatif(&ctx.eng, ctx.snap, &[edit], &target.w_opts) else {
         return 0.0;
     };
-    // Removing equipped item's mods gives negative delta; negate to get item's value.
-    let item_value = target.deltas(ctx, &r).negated();
-    round_clean(target.score(ctx, &item_value).player.max(0.0) * scale)
+    // Removing the item's mods loses what they give.
+    let item_value = StatDeltas::default().minus(target.deltas(ctx, &r));
+    round_clean(target.score(ctx, &item_value).total.max(0.0) * scale)
 }
 
 /// `linearity_check`: test top positive single-mod probes in synthetic pairs to measure
@@ -2111,7 +2110,7 @@ fn linearity_check(
             let Ok(r) = overlay::whatif(&ctx.eng, ctx.snap, &target.edits_with(&[la, lb]), &target.w_opts) else {
                 continue;
             };
-            let actual = target.score(ctx, &target.deltas(ctx, &r)).total();
+            let actual = target.score(ctx, &target.deltas(ctx, &r)).total;
             let predicted = sa + sb;
             let denom = actual.abs().max(predicted.abs()).max(1e-6);
             let gap_pct = (((actual - predicted).abs() / denom) * 100.0 * 100.0).round() / 100.0;
@@ -2170,19 +2169,16 @@ fn other_bases(
         let Ok(r) = overlay::whatif(&ctx.eng, ctx.snap, &[edit], &target.w_opts) else {
             continue;
         };
-        let delta = target.deltas(ctx, &r);
-        let dps_p = target.dps_pct(&delta);
-        let ehp_p = target.ehp_pct(&delta);
-        let sc_delta = dps_p * ctx.w_dps + ehp_p * ctx.w_ehp;
-        let add_to_sum = (sc_delta * scale * 10.0).round() / 10.0;
+        let score = target.score(ctx, &target.deltas(ctx, &r));
+        let add_to_sum = (score.total * scale * 10.0).round() / 10.0;
         let w_info = alt.weapon.as_ref();
         rows.push((
             add_to_sum,
             json!({
                 "base": alt.name,
                 "add_to_sum": add_to_sum,
-                "dps_pct": (dps_p * 100.0).round() / 100.0,
-                "ehp_pct": (ehp_p * 100.0).round() / 100.0,
+                "dps_pct": (score.dps_pct * 100.0).round() / 100.0,
+                "ehp_pct": (score.ehp_pct * 100.0).round() / 100.0,
                 "crit_chance": w_info.map(|w| w.crit_chance_base),
                 "attack_rate": w_info.map(|w| w.attack_rate_base),
             }),
@@ -2396,14 +2392,6 @@ struct UniqueProbe<'a> {
     base_ehp: f64,
 }
 
-/// Mode-weighted score of a Unique's line with its DPS% and EHP%. Spirit counts a flat 0.25 per
-/// point on minion builds, unlike [`SlotScore`].
-struct UniqueScore {
-    score: f64,
-    dps_pct: f64,
-    ehp_pct: f64,
-}
-
 impl UniqueProbe<'_> {
     /// The item with every rolled line at mid roll and `override_line` at `override_idx`.
     /// Other variants' lines are left out.
@@ -2423,26 +2411,34 @@ impl UniqueProbe<'_> {
         s
     }
 
-    /// Score the build with `line` in place of the item's line `idx` (jewels: with `line` added
-    /// as a global mod). `None` when the overlay rejects it.
-    fn eval(&self, idx: usize, line: &str) -> Option<UniqueScore> {
+    /// Change of the build's stats with `line` in place of the item's line `idx` (jewels: with
+    /// `line` added as a global mod). `None` when the overlay rejects it.
+    fn eval(&self, idx: usize, line: &str) -> Option<StatDeltas> {
         let edit = if self.is_jewel {
             OverlayEdit::AddCustomMod { line: line.to_owned() }
         } else {
-            OverlayEdit::ReplaceItem {
-                slot: self.slot_name.to_owned(),
-                raw: self.item_text(idx, line),
-            }
+            self.wear(self.item_text(idx, line))
         };
-        let ctx = self.ctx;
-        let res = overlay::whatif(&ctx.eng, ctx.snap, &[edit], &self.w_opts).ok()?;
-        let d_dps = res.delta.get(ctx.dps_stat).copied().flatten().unwrap_or(0.0);
-        let d_ehp = res.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0);
-        let d_sp = res.delta.get("Spirit").copied().flatten().unwrap_or(0.0);
-        let dps_pct = if self.base_dps > 0.0 { (d_dps / self.base_dps) * 100.0 } else { 0.0 };
-        let ehp_pct = (d_ehp / self.base_ehp) * 100.0;
-        let sp_bonus = if ctx.traits.uses_minions && d_sp > 0.0 { d_sp * 0.25 } else { 0.0 };
-        Some(UniqueScore { score: (dps_pct + sp_bonus) * ctx.w_dps + ehp_pct * ctx.w_ehp, dps_pct, ehp_pct })
+        self.whatif(edit)
+    }
+
+    /// The same without any variant line: what a variant line is measured against. A jewel's line
+    /// is added to the build as it is.
+    fn without_variant(&self) -> Option<StatDeltas> {
+        if self.is_jewel { Some(StatDeltas::default()) } else { self.whatif(self.wear(self.item_text(usize::MAX, ""))) }
+    }
+
+    fn wear(&self, raw: String) -> OverlayEdit {
+        OverlayEdit::ReplaceItem { slot: self.slot_name.to_owned(), raw }
+    }
+
+    fn whatif(&self, edit: OverlayEdit) -> Option<StatDeltas> {
+        let res = overlay::whatif(&self.ctx.eng, self.ctx.snap, &[edit], &self.w_opts).ok()?;
+        Some(StatDeltas::read(self.ctx, &res))
+    }
+
+    fn score(&self, delta: &StatDeltas) -> SlotScore {
+        self.ctx.score(self.base_dps, self.base_ehp, delta)
     }
 
     /// Perturb each range-variable line between roll=0 (min) and roll=1 (max).
@@ -2454,19 +2450,19 @@ impl UniqueProbe<'_> {
             let (Some(at_min), Some(at_max)) = (self.eval(*idx, &line_min), self.eval(*idx, &line_max)) else {
                 continue;
             };
-            let spread = at_max.score - at_min.score;
-            let per_unit = if *span > 0.0 { spread / *span } else { spread };
+            let spread = self.score(&at_max.minus(at_min));
+            let per_unit = if *span > 0.0 { spread.total / *span } else { spread.total };
             rows.push((
-                spread.abs(),
+                spread.total.abs(),
                 json!({
                     "kind": "roll_range",
                     "line": clean,
                     "roll_0": line_min,
                     "roll_1": line_max,
                     "span": span,
-                    "dps_spread_pct": ((at_max.dps_pct - at_min.dps_pct) * 100.0).round() / 100.0,
-                    "ehp_spread_pct": ((at_max.ehp_pct - at_min.ehp_pct) * 100.0).round() / 100.0,
-                    "score_spread": (spread * 100.0).round() / 100.0,
+                    "dps_spread_pct": (spread.dps_pct * 100.0).round() / 100.0,
+                    "ehp_spread_pct": (spread.ehp_pct * 100.0).round() / 100.0,
+                    "score_spread": (spread.total * 100.0).round() / 100.0,
                     "per_unit_weight": round_clean(per_unit.abs() * 10.0),
                 }),
             ));
@@ -2475,24 +2471,29 @@ impl UniqueProbe<'_> {
     }
 
     /// Evaluate variant-choice lines (Unique Jewels like Heart of the Well, Against the Darkness,
-    /// Megalomaniac, Pale Sovereign's Demand).
+    /// Megalomaniac, Pale Sovereign's Demand) by what each adds to the item without any of them.
     fn push_variant_rows(&self, rows: &mut Vec<(f64, Value)>, token: &CancelToken) -> Result<(), ErrorObject> {
+        if self.lines.variants.is_empty() {
+            return Ok(());
+        }
+        let Some(without) = self.without_variant() else { return Ok(()) };
         for (idx, clean) in &self.lines.variants {
             token.check("weights")?;
             let (line_max, _, _) = resolve_range_at(clean, 1.0);
             let Some(at_max) = self.eval(*idx, &line_max) else {
                 continue;
             };
+            let gain = self.score(&at_max.minus(without));
             rows.push((
-                at_max.score.abs(),
+                gain.total.abs(),
                 json!({
                     "kind": "variant",
                     "line": clean,
                     "roll_1": line_max,
-                    "dps_spread_pct": (at_max.dps_pct * 100.0).round() / 100.0,
-                    "ehp_spread_pct": (at_max.ehp_pct * 100.0).round() / 100.0,
-                    "score_spread": (at_max.score * 100.0).round() / 100.0,
-                    "weight": round_clean(at_max.score.max(0.0) * 10.0),
+                    "dps_spread_pct": (gain.dps_pct * 100.0).round() / 100.0,
+                    "ehp_spread_pct": (gain.ehp_pct * 100.0).round() / 100.0,
+                    "score_spread": (gain.total * 100.0).round() / 100.0,
+                    "weight": round_clean(gain.total.max(0.0) * 10.0),
                 }),
             ));
         }
@@ -2524,6 +2525,7 @@ fn compute_unique_weights(
                 "TotalEHP".to_owned(),
                 "Life".to_owned(),
                 "EnergyShield".to_owned(),
+                "Mana".to_owned(),
                 "Spirit".to_owned(),
             ],
             fulldps: ctx.use_fulldps,
@@ -2567,6 +2569,7 @@ fn compute_unique_weights(
         "league": ctx.league,
         "mode": ctx.mode,
         "dps_metric": ctx.dps_stat,
+        "estimates": estimate::IN_UNIQUES,
         "variable_lines": variable_out,
         "fixed_lines": lines.fixed,
         "trade_query": trade_query,
