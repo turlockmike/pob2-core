@@ -10,7 +10,6 @@
 //! | `conditionSkillEmpowered` | `Condition:SkillEmpowered` | Flame Breath (Power Charge Empower) |
 //! | `volcanoStages` | `Multiplier:VolcanoStageAfterFirst` = stages − 1 | Volcano |
 //! | `multiplierSpellTotemPowerChargesConsumed` | `Multiplier:SpellTotemPowerChargeConsumed` | Spell Totem |
-//! | `multiplierStoredPoisonPercent` | `Multiplier:StoredPoisonPercent` (0..100 % of max) | Toxic Growth / Toxic Domain |
 //!
 //! Registered as `beyond_pob.infusion_and_skill_stats` in `docs/divergences.json`.
 
@@ -28,10 +27,8 @@ pub const CFG_EMPOWERED: &str = "conditionSkillEmpowered";
 pub const CFG_VOLCANO_STAGES: &str = "volcanoStages";
 /// Config var: "# of Power Charges consumed by Spell Totem".
 pub const CFG_TOTEM_POWER: &str = "multiplierSpellTotemPowerChargesConsumed";
-/// Config var: "Stored Poison (% of maximum)".
-pub const CFG_STORED_POISON: &str = "multiplierStoredPoisonPercent";
 /// The config vars this module reads.
-pub const CONFIG_VARS: &[&str] = &[CFG_HEAT, CFG_EMPOWERED, CFG_VOLCANO_STAGES, CFG_TOTEM_POWER, CFG_STORED_POISON];
+pub const CONFIG_VARS: &[&str] = &[CFG_HEAT, CFG_EMPOWERED, CFG_VOLCANO_STAGES, CFG_TOTEM_POWER];
 
 /// Spell Totem consumes 3 charges at 0.5.5 (`active_skill_requires_X_power_or_endurance_charges`).
 pub const SPELL_TOTEM_CHARGES: f64 = 3.0;
@@ -90,33 +87,8 @@ fn holyflame_link_buff(m: Mod) -> Mod {
     )
 }
 
-/// PoB2 `SkillType.Attack` (Data/Global.lua; pinned by a phase11 test against the catalog).
-pub const SKILL_TYPE_ATTACK: f64 = 1.0;
-/// PoB2 `SkillType.SkillGrantedBySupport` (Data/Global.lua; pinned by a phase11 test).
-pub const SKILL_TYPE_GRANTED_BY_SUPPORT: f64 = 115.0;
-
-/// `SkillType` tag matching any of `types` (keeps a stat off minion skills that share it).
-fn player_skill_types(types: &[f64]) -> Tag {
-    let mut list = pob2_mods::LitTable::new();
-    list.seq = types.iter().map(|&t| pob2_mods::Lit::Num(t)).collect();
-    Tag::new(TagKind::SkillType).with("skillTypeList", list)
-}
-
 /// Active-skill stats.
 pub const STATS: &[NativeStat] = &[
-    // High Velocity Rounds / Battershout 0.5.5: "N% more damage against Unique enemies".
-    // The minion skill CorpseBeetleExplode also carries this stat (40); PoB2 leaves it unmapped
-    // there, so the mod is gated to the two player skills' types (HVR: Attack; Battershout's
-    // explosion: SkillGrantedBySupport) to keep the minion template sweep exact.
-    NativeStat {
-        stat: "active_skill_damage_+%_final_vs_unique_enemies",
-        gems: &["High Velocity Rounds", "Battershout"],
-        map: |v| {
-            vec![Mod::num("Damage", ModKind::More, v)
-                .tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Unique"))
-                .tag(player_skill_types(&[SKILL_TYPE_ATTACK, SKILL_TYPE_GRANTED_BY_SUPPORT]))]
-        },
-    },
     // High Velocity Rounds / Frostbolt 0.5.5: "N% more Projectile Damage after Piercing an Enemy".
     // PoB2's pattern for "after piercing" stats (SkillStatMap: StatThreshold PiercedCount >= 1,
     // from the "# of times Skill has Pierced" config).
@@ -135,10 +107,10 @@ pub const STATS: &[NativeStat] = &[
         gems: &["Cluster Grenade"],
         map: |v| vec![Mod::num("DamageGainAsFire", ModKind::Base, v).tag(Tag::condition("ConsumedCrossbowHeat"))],
     },
-    // Rolling Magma 0.5.5: "N% more Damage with Hits for each time this Skill has Chained" (per
+    // Rolling Magma: "N% more Damage with Hits for each time this Skill has Chained" (per
     // chain from the "# of times Skill has Chained" config, PoB2's `PerStat Chain` pattern).
     NativeStat {
-        stat: "active_skill_damage_+%_final_per_time_chained",
+        stat: "skill_damage_+%_final_per_chain_from_skill_specific_stat",
         gems: &["Rolling Magma"],
         map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(Tag::new(TagKind::PerStat).with("stat", "Chain"))],
     },
@@ -175,13 +147,6 @@ pub const STATS: &[NativeStat] = &[
     // Warcry Power up to the cap, while the enemy is Frozen (the buff's trigger). Allies only.
     NativeStat { stat: "wolf_warcry_buff_cold_damage_min_per_5_power_up_to_cap", gems: &["Arctic Howl"], map: |v| arctic_howl("ColdMin", v) },
     NativeStat { stat: "wolf_warcry_buff_cold_damage_max_per_5_power_up_to_cap", gems: &["Arctic Howl"], map: |v| arctic_howl("ColdMax", v) },
-    // Toxic Growth / Toxic Domain 0.5.5: Pustule bursts deal up to 300% more damage from stored
-    // Poison (linear in the stored fraction).
-    NativeStat {
-        stat: "toxic_pustule_max_burst_damage_+%_final_from_stored_poison",
-        gems: &["Toxic Growth", "Toxic Domain"],
-        map: |v| vec![Mod::num("Damage", ModKind::More, v / 100.0).tag(multiplier("StoredPoisonPercent", 100.0))],
-    },
     // Blood Hunt 0.5.5: "Enemies lose Life equal to 25% of Consumed Blood Loss". Blood Loss is not
     // simulated; the ratio is published as `BloodHuntExplosionPctBloodLoss`.
     NativeStat { stat: "blood_hunt_explosion_%_blood_loss_to_deal_as_life_loss", gems: &["Blood Hunt"], map: |v| vec![skill_data(BLOOD_HUNT_KEY, v)] },
@@ -236,7 +201,6 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
     for (name, v) in [
         (VOLCANO_STAGES, config.number(CFG_VOLCANO_STAGES).map_or(0.0, |s| s - 1.0)),
         ("SpellTotemPowerChargeConsumed", config.number(CFG_TOTEM_POWER).unwrap_or(0.0)),
-        ("StoredPoisonPercent", config.number(CFG_STORED_POISON).unwrap_or(0.0).min(100.0)),
     ] {
         if v > 0.0 {
             out.push(Mod::num(&format!("Multiplier:{name}"), ModKind::Base, v));

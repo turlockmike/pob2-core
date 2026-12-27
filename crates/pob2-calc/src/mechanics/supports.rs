@@ -1,6 +1,6 @@
-//! Native stat map (CAP-06 §6.5): PoE2 0.5.5 gem stats PoB2 has no `statMap` entry for, so
+//! Native stat map (CAP-06 §6.5): PoE2 gem stats PoB2 has no `statMap` entry for, so
 //! [`crate::gem::translate_stats`] would otherwise drop them into `skill.unmapped_stat` and the
-//! gem would do nothing. Every entry quotes the 0.5.5 gem text it implements and states the
+//! gem would do nothing. Every entry quotes the gem text it implements and states the
 //! assumption it makes where the game effect depends on runtime state the calculator does not
 //! simulate (stacks, charge, direction).
 //!
@@ -13,9 +13,9 @@
 
 use pob2_mods::{KeywordFlags, ListPayload, Lit, LitTable, Mod, ModFlags, ModKind, ModValue, Tag, TagKind};
 
-/// Cadence's maximum Measured Speed stacks at 0.5.5 (`support_measured_speed_max_stacks`).
+/// Cadence's maximum Measured Speed stacks at (`support_measured_speed_max_stacks`).
 pub const CADENCE_MAX_STACKS: f64 = 6.0;
-/// Volt's maximum Static Charge at 0.5.5 (`support_static_charge_maximum_charge`).
+/// Volt's maximum Static Charge at (`support_static_charge_maximum_charge`).
 pub const VOLT_MAX_CHARGE: f64 = 30.0;
 /// Malady flag: base Bleed chance applies to Poison instead.
 pub const MALADY_BLEED_TO_POISON: &str = "BaseBleedChanceIsPoisonChance";
@@ -25,16 +25,16 @@ pub const MALADY_POISON_TO_BLEED: &str = "BasePoisonChanceIsBleedChance";
 pub const AFTERSHOCK_COUNT: &str = "AdditionalAftershockCount";
 /// Tectonic Slams: MORE modifier on Aftershock hits only.
 pub const AFTERSHOCK_DAMAGE: &str = "AftershockDamage";
-/// Profanity II's corpse cap at 0.5.5 ("up to 10 Corpses").
+/// Profanity II's corpse cap at ("up to 10 Corpses").
 pub const PROFANITY_MAX_CORPSES: f64 = 10.0;
 /// Prefix of the intermediate BASE values [`combine_native`] folds into the final mods.
 pub const PART_PREFIX: &str = "NativePart:";
 
-/// One native entry: the stat id, the 0.5.5 gem(s) carrying it, and its mapping.
+/// One native entry: the stat id, the gem(s) carrying it, and its mapping.
 pub struct NativeStat {
     /// The gem stat id.
     pub stat: &'static str,
-    /// The 0.5.5 gems (display names) carrying the stat.
+    /// The gems (display names) carrying the stat.
     pub gems: &'static [&'static str],
     /// The stat value → mods mapping.
     pub map: fn(f64) -> Vec<Mod>,
@@ -51,7 +51,7 @@ pub(crate) fn acknowledged(_: f64) -> Vec<Mod> {
 }
 
 /// An intermediate value for [`combine_native`].
-fn part(name: &str, v: f64) -> Vec<Mod> {
+pub(super) fn part(name: &str, v: f64) -> Vec<Mod> {
     vec![Mod::num(&format!("{PART_PREFIX}{name}"), ModKind::Base, v)]
 }
 
@@ -76,80 +76,73 @@ pub fn wrap_list(name: &str, inner: Mod) -> Mod {
 
 /// The native stat table, in gem order.
 pub const NATIVE_STATS: &[NativeStat] = &[
-    // Shield Charge / Rake 0.5.5: "Deals up to 100% more damage based on distance travelled."
+    // Shield Charge / Rake: "Deals up to 100% more damage based on distance travelled."
     // Assumes the full charge distance.
     NativeStat { stat: "base_additional_damage_from_distance_+%_final", gems: &["Shield Charge", "Rake"], map: damage_more },
-    // Mark for Death II 0.5.5: "Enemies affected by Supported Marks will have their Armour Broken
-    // by Physical Damage they take." Same mapping as Mark for Death I (sibling bug: II was blank).
-    NativeStat {
-        stat: "marked_target_%_physical_damage_taken_as_armour_break",
-        gems: &["Mark for Death II"],
-        map: |_| vec![Mod::flag("Condition:CanArmourBreak").tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Buff").with("effectName", "ArmourBreak"))],
-    },
-    // Uruk's Smelting 0.5.5: "Supported Skills Break 70% more Armour."
+    // Uruk's Smelting: "Supported Skills Break 70% more Armour."
     NativeStat {
         stat: "support_increased_armour_break_armour_break_amount_+%_final",
         gems: &["Uruk's Smelting"],
         map: |v| vec![Mod::num("ArmourBreakPerHit", ModKind::More, v)],
     },
-    // Ratha's Assault 0.5.5: "Supported Skills load 3 additional bolts."
+    // Ratha's Assault: "Supported Skills load 3 additional bolts."
     NativeStat {
         stat: "support_double_barrel_number_of_crossbow_bolts_+",
         gems: &["Ratha's Assault"],
         map: |v| vec![Mod::num("CrossbowBoltCount", ModKind::Base, v)],
     },
-    // Combo Finisher I/II 0.5.5: "Supported Skills deal 25%/40% more damage, but require Combo
+    // Combo Finisher I/II: "Supported Skills deal 25%/40% more damage, but require Combo
     // stacks to use." Modelled on the finishing hit (the only hit the skill makes).
     NativeStat { stat: "support_combo_finisher_damage_+%_final", gems: &["Combo Finisher I", "Combo Finisher II"], map: damage_more },
-    // Profanity I 0.5.5: "Supported Skills deal 30% more Chaos damage if a Corpse was Consumed
+    // Profanity I: "Supported Skills deal 30% more Chaos damage if a Corpse was Consumed
     // on use." Gated on the "Consumed a corpse Recently" configuration.
     NativeStat {
         stat: "support_chaos_damage_+%_final_if_corpse_consumed_on_use",
-        gems: &["Profanity I"],
+        gems: &["Profanity"],
         map: |v| vec![Mod::num("ChaosDamage", ModKind::More, v).tag(Tag::new(TagKind::Condition).with("var", "ConsumedCorpseRecently"))],
     },
-    // Profanity II 0.5.5: "Supported Skills deal 5% more Chaos damage per Corpse Consumed on use,
+    // Profanity II: "Supported Skills deal 5% more Chaos damage per Corpse Consumed on use,
     // up to 10 Corpses." Scales with the "# of corpses consumed Recently" configuration.
     NativeStat {
         stat: "support_chaos_damage_+%_final_per_corpse_consumed_on_use",
-        gems: &["Profanity II"],
+        gems: &["Pervasive Profanity"],
         map: |v| vec![Mod::num("ChaosDamage", ModKind::More, v).tag(Tag::new(TagKind::Multiplier).with("var", "CorpseConsumedRecently").with("limit", PROFANITY_MAX_CORPSES))],
     },
-    // Cadence 0.5.5: "Supported Attacks gain 8% more Attack speed per stack of Measured Speed,
+    // Cadence: "Supported Attacks gain 8% more Attack speed per stack of Measured Speed,
     // up to 6." Assumes maximum stacks during sustained use.
     NativeStat {
         stat: "support_measured_speed_attack_speed_+%_final_per_stack",
         gems: &["Cadence"],
         map: |v| vec![Mod::num("Speed", ModKind::More, v * CADENCE_MAX_STACKS).with_flags(ModFlags::ATTACK)],
     },
-    // Volt 0.5.5: "Supported Skills gain 10% of damage as Lightning per 10 Static Charge,
+    // Volt: "Supported Skills gain 10% of damage as Lightning per 10 Static Charge,
     // up to 30 Static Charge." Assumes full charge.
     NativeStat {
         stat: "support_static_charge_%_damage_gained_as_lightning_per_10_charge",
         gems: &["Volt"],
         map: |v| vec![Mod::num("DamageGainAsLightning", ModKind::Base, v * VOLT_MAX_CHARGE / 10.0)],
     },
-    // Alignment I/II 0.5.5: "Supported Projectiles deal 30%/40% more damage when fired in the
+    // Alignment I/II: "Supported Projectiles deal 30%/40% more damage when fired in the
     // indicated direction." Assumes aligned shots.
     NativeStat {
         stat: "support_called_shots_projectile_damage_+%_final_when_matching_direction",
         gems: &["Alignment I", "Alignment II"],
         map: |v| vec![Mod::num("Damage", ModKind::More, v).with_flags(ModFlags::PROJECTILE)],
     },
-    // Alignment III 0.5.5: "Supported Skills fire 4 additional Projectiles when fired in the
+    // Alignment III: "Supported Skills fire 4 additional Projectiles when fired in the
     // indicated direction." Assumes aligned shots.
     NativeStat {
         stat: "support_called_shots_additional_projectiles_when_matching_indicated_direction",
         gems: &["Alignment III"],
         map: |v| vec![Mod::num("ProjectileCount", ModKind::Base, v)],
     },
-    // Tectonic Slams 0.5.5: "Supported Slams have 15% less Attack speed".
+    // Tectonic Slams: "Supported Slams have 15% less Attack speed".
     NativeStat {
         stat: "support_dual_cascade_aftershocks_attack_speed_+%_final",
         gems: &["Tectonic Slams"],
         map: |v| vec![Mod::num("Speed", ModKind::More, v).with_flags(ModFlags::ATTACK)],
     },
-    // Tectonic Slams 0.5.5: "create simultaneous Aftershocks behind the Slam, but lowering
+    // Tectonic Slams: "create simultaneous Aftershocks behind the Slam, but lowering
     // Aftershock damage" — folded into `poe2_stats::slam_aftershocks`.
     NativeStat { stat: "number_of_dual_cascade_aftershocks", gems: &["Tectonic Slams"], map: |v| vec![Mod::num(AFTERSHOCK_COUNT, ModKind::Base, v)] },
     NativeStat {
@@ -158,55 +151,53 @@ pub const NATIVE_STATS: &[NativeStat] = &[
         map: |v| vec![Mod::num(AFTERSHOCK_DAMAGE, ModKind::More, v)],
     },
     NativeStat { stat: "aftershock_area_of_effect_+%_final_from_support_dual_cascade_aftershocks", gems: &["Tectonic Slams"], map: acknowledged },
-    // Fist of Kalguur 0.5.5: "Runic-boosted Attacks gain 20% of damage as extra Physical damage."
+    // Fist of Kalguur: "Runic-boosted Attacks gain 20% of damage as extra Physical damage."
     NativeStat {
         stat: "runic_boosted_attack_damage_%_gained_as_physical",
-        gems: &["Fist of Kalguur"],
+        gems: &["Fist Of Kalguur"],
         map: |v| vec![Mod::num("DamageGainAsPhysical", ModKind::Base, v).with_flags(ModFlags::ATTACK)],
     },
-    // Cirel's Cultivation 0.5.5: "Supported Skills deal 10% more damage per Totem in range, up
+    // Cirel's Cultivation: "Supported Skills deal 10% more damage per Totem in range, up
     // to 5." Scales with the "# of Summoned Totems" configuration.
     NativeStat {
         stat: "damage_+%_final_per_totem_in_radius_from_support_greatwood",
         gems: &["Cirel's Cultivation"],
         map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(Tag::new(TagKind::PerStat).with("stat", "TotemsSummoned").with("limit", 5.0))],
     },
-    // Chaos Bolt / Wither 0.5.5: both Wither enemies; the Withered duration stat was their only
+    // Chaos Bolt / Wither: both Wither enemies; the Withered duration stat was their only
     // Wither stat and was unmapped (sibling bug). Enables PoB2's `CanWither`.
     NativeStat { stat: "active_skill_withered_base_duration_ms", gems: &["Chaos Bolt", "Wither"], map: |_| vec![Mod::flag("Condition:CanWither")] },
-    // Hailstorm Rounds 0.5.5: bolts rain one hit per 0.2 s per target; PoB2 maps the Rain of
+    // Hailstorm Rounds: bolts rain one hit per 0.2 s per target; PoB2 maps the Rain of
     // Arrows sibling stat `rain_hit_delay_ms` to `skill("maxHitRatePerEnemy")`, div 1000.
     NativeStat { stat: "rain_hit_delay_ms", gems: &["Hailstorm Rounds"], map: |v| vec![skill_data("maxHitRatePerEnemy", v / 1000.0)] },
     NativeStat { stat: "siege_cascade_fall_time_ms", gems: &["Hailstorm Rounds"], map: acknowledged },
-    // Stampede 0.5.5: Jagged Ground lasts 6 s; Earthquake's sibling stat maps to
+    // Stampede: Jagged Ground lasts 6 s; Earthquake's sibling stat maps to
     // `skill("duration")`, div 1000.
     NativeStat { stat: "skill_jagged_ground_base_duration_ms", gems: &["Stampede"], map: |v| vec![skill_data("duration", v / 1000.0)] },
-    // Whirling Slash 0.5.5: the collapse nova gains +0.3 m radius per Whirlwind stage after the
+    // Whirling Slash: the collapse nova gains +0.3 m radius per Whirlwind stage after the
     // first (up to 2), like PoB2's `sandstorm_swipe_storm_radius_+_per_stage`.
     NativeStat {
         stat: "sandstorm_swipe_nova_radius_+_per_stage",
         gems: &["Whirling Slash"],
         map: |v| vec![Mod::num("AreaOfEffect", ModKind::Base, v).tag(Tag::new(TagKind::Multiplier).with("var", "WhirlwindStageAfterFirst").with("limit", 2.0))],
     },
-    // Whirlwind Lance 0.5.5: the collapse nova has +0.3 m radius.
+    // Whirlwind Lance: the collapse nova has +0.3 m radius.
     NativeStat { stat: "sandstorm_swipe_nova_radius_+", gems: &["Whirlwind Lance"], map: |v| vec![Mod::num("AreaOfEffect", ModKind::Base, v)] },
-    // Splinter Totem I/II 0.5.5: "causing that Totem to splinter into smaller versions of itself
+    // Splinter Totem I/II: "causing that Totem to splinter into smaller versions of itself
     // after it uses an Attack or Spell, with each Totem becoming less effective ... up to a
     // maximum." Folded by `combine_native`.
     NativeStat { stat: "support_splinter_totem_X_times", gems: &["Splinter Totem I", "Splinter Totem II"], map: |v| part("SplinterTimes", v) },
     NativeStat { stat: "support_splinter_totem_damage_+%_final_each_splinter", gems: &["Splinter Totem I", "Splinter Totem II"], map: |v| part("SplinterDamage", v) },
-    NativeStat { stat: "support_splinter_totem_skill_speed_+%_final_each_splinter", gems: &["Splinter Totem I", "Splinter Totem II"], map: |v| part("SplinterSpeed", v) },
-    NativeStat { stat: "support_splinter_totem_maximum_life_+%_final_each_splinter", gems: &["Splinter Totem I", "Splinter Totem II"], map: acknowledged },
     NativeStat { stat: "support_splinter_totem_area_of_effect_+%_final_each_splinter", gems: &["Splinter Totem I", "Splinter Totem II"], map: acknowledged },
     NativeStat { stat: "support_splinter_totem_splinter_after_X_actions", gems: &["Splinter Totem I", "Splinter Totem II"], map: acknowledged },
     // "preventing having more than one active Totem": the splinters are the only extra totems.
     NativeStat { stat: "number_of_totems_allowed_is_1", gems: &["Splinter Totem I", "Splinter Totem II"], map: |_| vec![Mod::num("ActiveTotemLimit", ModKind::Override, 1.0)] },
-    // Branching Fissures I/II 0.5.5: "create additional secondary Fissures which branch off from
+    // Branching Fissures I/II: "create additional secondary Fissures which branch off from
     // the primary fissure, with lowered area of effect and Damage" (penalty on branches only).
     NativeStat { stat: "number_of_branching_fissures", gems: &["Branching Fissures I", "Branching Fissures II"], map: |v| part("BranchCount", v) },
     NativeStat { stat: "branching_fissure_damage_+%_final", gems: &["Branching Fissures I", "Branching Fissures II"], map: |v| part("BranchDamage", v) },
     NativeStat { stat: "branching_fissure_area_of_effect_+%_final", gems: &["Branching Fissures I", "Branching Fissures II"], map: acknowledged },
-    // Echoing Cry 0.5.5: "Supported Skills Echo twice ... but are less effective" — the original
+    // Echoing Cry: "Supported Skills Echo twice ... but are less effective" — the original
     // cast and both echoes take the damage penalty: (1 + X) × (1 + d).
     NativeStat { stat: "base_warcry_echo_X_times", gems: &["Echoing Cry"], map: |v| vec![Mod::num("DPS", ModKind::More, v * 100.0)] },
     NativeStat { stat: "support_echoing_cry_damage_+%_final", gems: &["Echoing Cry"], map: damage_more },
@@ -214,7 +205,7 @@ pub const NATIVE_STATS: &[NativeStat] = &[
     NativeStat { stat: "support_echoing_cry_warcry_monster_power_+%_final", gems: &["Echoing Cry"], map: acknowledged },
     NativeStat { stat: "warcry_echo_area_of_effect_+%_final_per_repeat", gems: &["Echoing Cry"], map: acknowledged },
     NativeStat { stat: "warcry_echo_delay_ms_from_support", gems: &["Echoing Cry"], map: acknowledged },
-    // Fluke / Ixchel's Torment 0.5.5: "Damage[, Area of Effect, and Projectile Speed] randomly
+    // Fluke / Ixchel's Torment: "Damage[, Area of Effect, and Projectile Speed] randomly
     // raised or lowered when Triggered" — modelled at the 50/50 expectation.
     NativeStat { stat: "support_randomise_higher_damage_+%_final", gems: &["Fluke", "Ixchel's Torment"], map: |v| part("RandomDamage", v) },
     NativeStat { stat: "support_randomise_lower_damage_+%_final", gems: &["Fluke", "Ixchel's Torment"], map: |v| part("RandomDamage", v) },
@@ -224,7 +215,7 @@ pub const NATIVE_STATS: &[NativeStat] = &[
     NativeStat { stat: "support_randomise_lower_projectile_speed_+%_final", gems: &["Ixchel's Torment"], map: |v| part("RandomProjectileSpeed", v) },
     NativeStat { stat: "support_randomise_higher_recover_%_cost_on_use", gems: &["Fluke", "Ixchel's Torment"], map: acknowledged },
     NativeStat { stat: "support_randomise_lower_recover_%_cost_on_use", gems: &["Fluke", "Ixchel's Torment"], map: acknowledged },
-    // Spectral Volley 0.5.5: "deal lower damage initially, but generate Spectral Projectiles,
+    // Spectral Volley: "deal lower damage initially, but generate Spectral Projectiles,
     // which deal more damage when they fire" — each projectile hits once at (1+i) and once more
     // as a Spectral Projectile at (1+f).
     NativeStat { stat: "support_spectral_arrows_damage_+%_final_with_non_spectral_projectiles", gems: &["Spectral Volley"], map: |v| part("SpectralInitial", v) },
@@ -233,26 +224,13 @@ pub const NATIVE_STATS: &[NativeStat] = &[
     NativeStat { stat: "support_spectral_arrows_delay_between_projectiles_ms", gems: &["Spectral Volley"], map: acknowledged },
     NativeStat { stat: "support_spectral_arrows_maximum_spectral_arrows", gems: &["Spectral Volley"], map: acknowledged },
     NativeStat { stat: "skill_has_spectral_arrows", gems: &["Spectral Volley"], map: acknowledged },
-    // Malady 0.5.5: "causing base chance to inflict Bleeding with Supported Skills to instead
+    // Malady: "causing base chance to inflict Bleeding with Supported Skills to instead
     // apply to base chance to Poison, and causing base chance to Poison to instead apply to
     // Bleeding" — swapped in `ailments.rs`.
     NativeStat { stat: "base_bleed_chance_is_poison_chance_instead", gems: &["Malady"], map: |_| vec![Mod::flag(MALADY_BLEED_TO_POISON)] },
     NativeStat { stat: "base_poison_chance_is_bleed_chance_instead", gems: &["Malady"], map: |_| vec![Mod::flag(MALADY_POISON_TO_BLEED)] },
 
     // ---- PoE2 1.0 redesigned / newly added support gem stats ----
-    // Brutality I / II 1.0: "Supported Skills Gain 25% / 30% of Damage as Extra Physical Damage.
-    // Supported Skills deal 50% less Elemental Damage." (Redesigned from 0.5.5's pure-phys lock,
-    // which moved to Pure Brutality / SupportBrutalityPlayerThree.)
-    NativeStat {
-        stat: "non_skill_base_all_damage_%_to_gain_as_physical",
-        gems: &["Brutality I", "Brutality II"],
-        map: |v| vec![Mod::num("DamageGainAsPhysical", ModKind::Base, v)],
-    },
-    NativeStat {
-        stat: "support_steel_infusion_elemental_damage_+%_final",
-        gems: &["Brutality I", "Brutality II"],
-        map: |v| vec![Mod::num("ElementalDamage", ModKind::More, v)],
-    },
     // Culling Strike I / II 1.0: stat renamed from `support_culling_strike_vs_rare_or_unique_enemy`
     // to `culling_strike_vs_rare_or_unique_enemy`. Same `CanCull` vs Rare/Unique enemy mapping.
     NativeStat {
@@ -268,7 +246,7 @@ pub const NATIVE_STATS: &[NativeStat] = &[
         gems: &["Swift Affliction I", "Swift Affliction II"],
         map: |v| vec![Mod::num("AilmentMagnitude", ModKind::More, v).with_keywords(KeywordFlags::BLEED | KeywordFlags::POISON | KeywordFlags::IGNITE)],
     },
-    // Corrosion 0.5.5 / 1.0: "Poison inflicted by Supported Skills Breaks Enemy Armour".
+    // Corrosion / 1.0: "Poison inflicted by Supported Skills Breaks Enemy Armour".
     NativeStat {
         stat: "armour_break_for_%_of_poison_damage_over_poison_duration",
         gems: &["Corrosion"],
@@ -303,18 +281,8 @@ pub const NATIVE_STATS: &[NativeStat] = &[
     NativeStat { stat: "support_meginord_damage_+%_final", gems: &["Meginord's Pride"], map: damage_more },
     // Overchannel 1.0: "Supported Skills deal 15% more Damage."
     NativeStat { stat: "support_overflowing_channel_damage_+%_final", gems: &["Overchannel"], map: damage_more },
-    // Multitrap 1.0.1: "Supported Skills deal 20% less Damage." (was 30% in 1.0.0)
-    // The 1.0.1 client renamed the stat; 1.0.0 packs still carry the old name.
-    NativeStat { stat: "support_clustertrap_damage_+%_final", gems: &["Multitrap"], map: damage_more },
+    // Multitrap 1.0.1: "Supported Skills deal 20% less Damage."
     NativeStat { stat: "support_multithrow_damage_+%_final", gems: &["Multitrap"], map: damage_more },
-    // Tremors 1.0: "Supported Skills deal 35% less Damage."
-    NativeStat { stat: "support_unstable_earth_damage_+%_final", gems: &["Tremors"], map: damage_more },
-    // Fusillade 1.0: "Supported Skills have 20% less Skill Speed."
-    NativeStat {
-        stat: "support_fusillade_skill_speed_+%_final",
-        gems: &["Fusillade"],
-        map: |v| vec![Mod::num("Speed", ModKind::More, v)],
-    },
     // Hyrri's Draw 1.0 (sibling of Multishot's local statMap): "20% less Skill Speed" and
     // "20% less Projectile Speed".
     NativeStat {
@@ -333,35 +301,17 @@ pub const NATIVE_STATS: &[NativeStat] = &[
         gems: &["Prolonged Duration III"],
         map: |v| vec![Mod::num("Duration", ModKind::More, v)],
     },
-    // Premeditation 1.0: "Skills Empowered by Supported Skills deal 15% more Damage."
-    NativeStat {
-        stat: "support_empowered_damage_+%_final",
-        gems: &["Premeditation"],
-        map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(Tag::condition("SkillEmpowered"))],
-    },
     // Resilient Shades I / II 1.0: "Supported Minions have 50% more Maximum Life."
     NativeStat {
         stat: "support_shade_maximum_life_+%_final",
         gems: &["Resilient Shades I", "Resilient Shades II"],
         map: |v| vec![minion_modifier(Mod::num("Life", ModKind::More, v))],
     },
-    // Greatwood II 1.0: "Totems from Supported Skills have 30% more Maximum Life."
-    NativeStat {
-        stat: "support_greatwood_maximum_life_+%_final",
-        gems: &["Greatwood II"],
-        map: |v| vec![Mod::num("TotemLife", ModKind::More, v)],
-    },
     // Innervate 1.0: "Supported Skills have 50% less Chance to Shock."
     NativeStat {
         stat: "support_innervate_chance_to_shock_+%_final",
         gems: &["Innervate"],
         map: |v| vec![Mod::num("EnemyShockChance", ModKind::More, v)],
-    },
-    // Rime 1.0: "Supported Skills have 30% less Chill Magnitude."
-    NativeStat {
-        stat: "support_winterblast_chill_effect_+%_final",
-        gems: &["Rime"],
-        map: |v| vec![Mod::num("EnemyChillMagnitude", ModKind::More, v)],
     },
     // Excision / Crystalline Shards 1.0: Impale extraction modifiers acknowledged.
     NativeStat { stat: "extract_up_to_X_additional_impale_stacks_on_hit", gems: &["Excision"], map: acknowledged },
@@ -411,23 +361,6 @@ pub const NATIVE_STATS: &[NativeStat] = &[
         gems: &["Sin's Lament"],
         map: |_| vec![Mod::num("ForkCountMax", ModKind::Base, 1.0).tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Frozen"))],
     },
-    // Toxic Residue (`SupportToxicResiduePlayer`): gas clouds apply residue giving 15% more Poison Magnitude.
-    NativeStat {
-        stat: "support_toxic_residue_poison_effect_+%_final",
-        gems: &["Toxic Residue"],
-        map: |v| vec![Mod::num("AilmentMagnitude", ModKind::More, v).with_keywords(KeywordFlags::POISON)],
-    },
-    NativeStat { stat: "support_poison_gas_clouds_applies_residue_to_projectile", gems: &["Toxic Residue"], map: acknowledged },
-    // Scattered Fragments (`SupportScatteredFragmentsPlayer`): 30% more Projectile Speed + scatter distribution.
-    NativeStat {
-        stat: "support_scattered_fragments_projectile_speed_+%_final",
-        gems: &["Scattered Fragments"],
-        map: |v| vec![Mod::num("ProjectileSpeed", ModKind::More, v)],
-    },
-    NativeStat { stat: "support_scattered_fragments_projectile_speed_+%_variation_final", gems: &["Scattered Fragments"], map: acknowledged },
-    NativeStat { stat: "skill_fragment_min_firing_distance_override", gems: &["Scattered Fragments"], map: acknowledged },
-    NativeStat { stat: "skill_fragment_max_firing_distance_override", gems: &["Scattered Fragments"], map: acknowledged },
-    NativeStat { stat: "skill_fragments_use_normal_distribution", gems: &["Scattered Fragments"], map: acknowledged },
 ];
 
 /// The native mapping of `stat` at `value`, when PoB2 has none.
@@ -439,14 +372,16 @@ pub fn native_stat_mods(stat: &str, value: f64) -> Option<Vec<Mod>> {
 /// effect depends on several stats scale by both the extra instances and the per-instance
 /// modifier (never a bare penalty):
 ///
-/// - Splinter Totem: splinter generation `k = 1..X` deals `((1+d)(1+s))^k` of the original
-///   totem (one splinter per generation, assumed) ⇒ `DPS` MORE `Σ ((1+d)(1+s))^k`;
+/// - Splinter Totem: splinter generation `k = 1..X` deals `(1+d)^k` of the original
+///   totem (one splinter per generation, assumed) ⇒ `DPS` MORE `Σ (1+d)^k`;
 /// - Branching Fissures: `n` branches at `(1+d)` each ⇒ `DPS` MORE `n (1+d)`;
 /// - Fluke / Ixchel's: the 50/50 mean of raised and lowered `Damage` / `AreaOfEffect` /
 ///   `ProjectileSpeed` MORE;
 /// - Spectral Volley: each projectile hits at `(1+i)` and again as a Spectral Projectile at
 ///   `(1+f)`; per-hit `Damage` MORE is the stronger hit (it carries the highest-only ailments)
-///   and `DPS` MORE scales the hit rate so hit DPS is `(1+i) + (1+f)`.
+///   and `DPS` MORE scales the hit rate so hit DPS is `(1+i) + (1+f)`;
+/// - Encroaching Ground: `r` more radius per second up to a maximum ⇒ one `AreaOfEffect` MORE step
+///   per whole second, whose product is `(1 + r n)^2`.
 pub fn combine_native(mods: &mut Vec<Mod>) {
     if !mods.iter().any(|m| m.name.starts_with(PART_PREFIX)) {
         return;
@@ -464,7 +399,7 @@ pub fn combine_native(mods: &mut Vec<Mod>) {
     let get = |k: &str| parts.get(k).map(|e| e.0);
     let mean = |k: &str| parts.get(k).map(|e| e.0 / e.1.max(1) as f64);
     if let Some(x) = get("SplinterTimes") {
-        let per = ((1.0 + get("SplinterDamage").unwrap_or(0.0) / 100.0) * (1.0 + get("SplinterSpeed").unwrap_or(0.0) / 100.0)).max(0.0);
+        let per = (1.0 + get("SplinterDamage").unwrap_or(0.0) / 100.0).max(0.0);
         let extra: f64 = (1..=x.max(0.0) as i32).map(|k| per.powi(k)).sum();
         mods.push(Mod::num("DPS", ModKind::More, extra * 100.0));
     }
@@ -475,6 +410,14 @@ pub fn combine_native(mods: &mut Vec<Mod>) {
     for (k, name) in [("RandomDamage", "Damage"), ("RandomArea", "AreaOfEffect"), ("RandomProjectileSpeed", "ProjectileSpeed")] {
         if let Some(v) = mean(k) {
             mods.push(Mod::num(name, ModKind::More, v));
+        }
+    }
+    if let (Some(rate), Some(max)) = (get("SurfaceRadiusPerSecond"), get("SurfaceRadiusMax")) {
+        let area = |seconds: f64| (1.0 + (rate * seconds).min(max) / 100.0).powi(2);
+        for n in 1..=(max / rate.max(1.0)).ceil() as i32 {
+            let step = area(f64::from(n)) / area(f64::from(n - 1)) - 1.0;
+            let tag = Tag::new(TagKind::MultiplierThreshold).with("var", "GroundSurfaceAgeSeconds").with("threshold", f64::from(n));
+            mods.push(Mod::num("AreaOfEffect", ModKind::More, step * 100.0).tag(tag));
         }
     }
     if let Some(i) = get("SpectralInitial") {
@@ -515,12 +458,15 @@ mod tests {
 
     #[test]
     fn multi_instance_supports_scale_by_instances_and_per_hit_modifier() {
-        let splinter = translate(&[("support_splinter_totem_X_times", 2.0), ("support_splinter_totem_damage_+%_final_each_splinter", -20.0), ("support_splinter_totem_skill_speed_+%_final_each_splinter", -10.0)]);
-        assert!((total(&splinter, "DPS") - (1.0 + 0.72 + 0.72 * 0.72)).abs() < 1e-9);
+        let splinter = translate(&[("support_splinter_totem_X_times", 2.0), ("support_splinter_totem_damage_+%_final_each_splinter", -20.0)]);
+        assert!((total(&splinter, "DPS") - (1.0 + 0.8 + 0.8 * 0.8)).abs() < 1e-9);
         let branch = translate(&[("number_of_branching_fissures", 2.0), ("branching_fissure_damage_+%_final", -40.0)]);
         assert!((total(&branch, "DPS") - 2.2).abs() < 1e-9);
         let echo = translate(&[("base_warcry_echo_X_times", 2.0), ("support_echoing_cry_damage_+%_final", -40.0)]);
         assert!((total(&echo, "DPS") * total(&echo, "Damage") - 1.8).abs() < 1e-9);
+        let ground = translate(&[("support_ground_effect_radius_+%_final_per_second", 10.0), ("support_ground_effect_radius_+%_final_per_second_max", 50.0)]);
+        assert_eq!(ground.len(), 5, "one step per second up to the maximum");
+        assert!((total(&ground, "AreaOfEffect") - 1.5 * 1.5).abs() < 1e-9, "50% more radius is 125% more area");
         let fluke = translate(&[("support_randomise_higher_damage_+%_final", 60.0), ("support_randomise_lower_damage_+%_final", -40.0)]);
         assert!((total(&fluke, "Damage") - 1.1).abs() < 1e-9);
         let volley = translate(&[("support_spectral_arrows_damage_+%_final_with_non_spectral_projectiles", -60.0), ("support_spectral_arrows_damage_+%_final_with_spectral_projectiles", 20.0)]);

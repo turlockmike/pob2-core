@@ -8,6 +8,19 @@ use pob2_data::Pack;
 use pob2_mods::ModParser;
 use std::path::Path;
 
+/// The pack's game data with its embedded config rules (without them config options do nothing).
+fn game_data(pack: &Pack) -> GameData {
+    let rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    GameData::from_pack(pack).expect("game data").with_config_rules_bytes(rules).expect("config rules")
+}
+
+/// An enemy without Armour, Evasion or Resistances, so a test reads the skill's own damage.
+fn undefended_enemy() -> pob2_calc::config::ConfigOverrides {
+    ["enemyArmour", "enemyEvasion", "enemyPhysicalReduction", "enemyFireResist", "enemyColdResist", "enemyLightningResist", "enemyChaosResist"]
+        .into_iter()
+        .fold(pob2_calc::config::ConfigOverrides::default(), |o, key| o.set(key, pob2_model::ConfigValue::Number(0.0)))
+}
+
 fn open_1_0_pack() -> Pack {
     Pack::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-1_0.pack")).expect("open packs/poe2-1_0.pack")
 }
@@ -37,7 +50,7 @@ fn bones_of_ullr_reduces_undead_spectre_spirit_reservation_in_1_0() {
     let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
-    let game = GameData::from_pack(&pack).expect("game data");
+    let game = game_data(&pack);
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
 
@@ -116,7 +129,7 @@ fn pack_1_0_support_pool_excludes_removed_legacy_gems() {
     let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
-    let game = GameData::from_pack(&pack).expect("game data");
+    let game = game_data(&pack);
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
 
@@ -184,7 +197,7 @@ fn all_slot_robust_rune_and_warstaff_dps_work_in_1_0() {
     let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
-    let game = GameData::from_pack(&pack).expect("game data");
+    let game = game_data(&pack);
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
     let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -247,7 +260,7 @@ fn empty_base_flags_attack_skills_and_raging_spirits_auto_count_work_in_1_0() {
     let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
-    let game = GameData::from_pack(&pack).expect("game data");
+    let game = game_data(&pack);
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
 
@@ -298,7 +311,7 @@ Implicits: 0
     let doc = pob2_model::import(melee_xml, Some(&pack), &Default::default()).expect("import melee");
     let opts1 = Phase2Options {
         build: BuildOptions {
-            
+            overrides: undefended_enemy(),
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -307,13 +320,16 @@ Implicits: 0
     let snap1 = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts1, FullDpsSelection::None);
     let evis_dps = snap1.base_eval.offence.output.get("TotalDPS").unwrap_or(0.0);
     let evis_crit = snap1.base_eval.offence.output.get("CritChance").unwrap_or(0.0);
-    assert!(evis_dps > 2000.0, "expected real weapon DPS for Eviscerate (empty base_flags fix), got {evis_dps}");
+    // By hand: (81+40 .. 190+80) Physical x2.5 x1.2 quality, at 265% weapon damage and 7.5% crit for
+    // 100% extra, once per second at 140% attack speed; no Frenzy Charge means no extra strike.
+    let by_hand = (121.0 + 270.0) / 2.0 * 2.5 * 1.2 * 2.65 * 1.075 * 1.4;
+    assert!((evis_dps / by_hand - 1.0).abs() < 0.005, "Eviscerate at the greatsword's damage (within rounding of {by_hand}), got {evis_dps}");
     assert!(evis_crit > 0.0, "expected non-zero CritChance for Eviscerate, got {evis_crit}");
 
     let opts2 = Phase2Options {
         build: BuildOptions {
             weapon_set: Some(2),
-            
+            overrides: undefended_enemy(),
             ..Default::default()
         },
         main_socket_group: Some(2),
@@ -322,7 +338,10 @@ Implicits: 0
     let snap2 = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts2, FullDpsSelection::None);
     let wb_dps = snap2.base_eval.offence.output.get("TotalDPS").unwrap_or(0.0);
     let wb_crit = snap2.base_eval.offence.output.get("CritChance").unwrap_or(0.0);
-    assert!(wb_dps > 200.0, "expected real weapon DPS for Whirling Blades (empty base_flags fix), got {wb_dps}");
+    // By hand: (20+20 .. 42+40) Physical x2.5 x1.2 quality + (6 .. 14) Cold, at 87% weapon damage and
+    // 17.5% crit for 100% extra; 1 / (1 / 1.8 + 0.6) attacks per second.
+    let by_hand = (61.0 * 2.5 * 1.2 + 10.0) * 0.87 * 1.175 / (1.0 / 1.8 + 0.6);
+    assert!((wb_dps / by_hand - 1.0).abs() < 0.005, "Whirling Blades at the dagger's damage (within rounding of {by_hand}), got {wb_dps}");
     assert!(wb_crit > 5.0, "expected weapon CritChance (>5%) for Whirling Blades, got {wb_crit}");
 
     // 2. Raging Spirits auto-count (>=10 when XML leaves count=1) and Demon Magus socketed spells
@@ -448,7 +467,7 @@ fn distinct_1_0_runes_sharing_stat_order_do_not_collide() {
     let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
-    let game = GameData::from_pack(&pack).expect("game data");
+    let game = game_data(&pack);
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
 
@@ -509,7 +528,7 @@ fn poe2_1_0_range_prefixes_resolve_on_items() {
     let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
-    let game = GameData::from_pack(&pack).expect("game data");
+    let game = game_data(&pack);
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
 
@@ -713,7 +732,7 @@ fn poe2_1_0_hallowed_monarch_and_cadigans_epiphany_parse_cleanly() {
     let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
-    let game = GameData::from_pack(&pack).expect("game data");
+    let game = game_data(&pack);
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
 
@@ -769,7 +788,7 @@ fn poe2_1_0_idol_of_the_sycophant_applies_to_companions() {
     let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
-    let game = GameData::from_pack(&pack).expect("game data");
+    let game = game_data(&pack);
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
 
@@ -885,7 +904,7 @@ fn poe2_1_0_heroic_tragedy_vorana_circular_teachings_replaces_keystone() {
     let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
-    let game = GameData::from_pack(&pack).expect("game data");
+    let game = game_data(&pack);
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
 
@@ -1300,7 +1319,7 @@ fn poe2_1_0_idol_of_silk_grants_companion_30_rage() {
     let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
-    let game = GameData::from_pack(&pack).expect("game data");
+    let game = game_data(&pack);
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
 
@@ -1355,7 +1374,7 @@ Implicits: 0
         }
         let opts = Phase2Options {
             build: BuildOptions {
-                
+                overrides: undefended_enemy().set("multiplierMinionRage", pob2_model::ConfigValue::Number(30.0)),
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -1369,7 +1388,7 @@ Implicits: 0
     let cm0 = c0.base_eval.minion.as_ref().expect("base companion");
     let cm1 = c1.base_eval.minion.as_ref().expect("idol companion");
     assert_eq!(cm0.get("Rage").unwrap_or(0.0), 0.0, "Companion without Idol of Silk should have 0 Rage");
-    assert_eq!(cm1.get("Rage").unwrap_or(0.0), 30.0, "Idol of Silk must grant Companion 30 Rage under V1_0");
+    assert_eq!(cm1.get("Rage").unwrap_or(0.0), 30.0, "Idol of Silk lets the Companion hold the configured 30 Rage");
     let dps0 = cm0.get("TotalDPS").unwrap_or(0.0);
     let dps1 = cm1.get("TotalDPS").unwrap_or(0.0);
     assert!(
@@ -1558,7 +1577,7 @@ fn poe2_1_0_holyflame_link_scales_with_level_and_player_max_life() {
     let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
-    let game = GameData::from_pack(&pack).expect("game data");
+    let game = game_data(&pack);
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
 
@@ -1610,7 +1629,7 @@ Implicits: 0
         let doc = pob2_model::import(&make_xml(with_link, with_fm, extra_life, ci), Some(&pack), &Default::default()).expect("import");
         let opts = Phase2Options {
             build: BuildOptions {
-                
+                overrides: undefended_enemy(),
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -2892,10 +2911,10 @@ fn poe2_1_0_1_reconciled_bases_bat_idol_verisium_weapons_lineage_supports_and_ra
 
     // 1. Enriched Amulets & Runeforged Armour fixes.
     let crimson = game.base("Enriched Crimson Amulet").expect("Enriched Crimson Amulet base");
-    assert_eq!((crimson.item_type.as_str(), crimson.req_level), ("Amulet", Some(65.0)));
+    assert_eq!((crimson.item_type.as_str(), crimson.req_level), ("Amulet", Some(52.0)));
     assert!(crimson.implicit.as_deref().unwrap_or("").contains("Regenerate (1.5-3)%"));
     let bloodstone = game.base("Enriched Bloodstone Amulet").expect("Enriched Bloodstone Amulet base");
-    assert_eq!((bloodstone.item_type.as_str(), bloodstone.req_level), ("Amulet", Some(65.0)));
+    assert_eq!((bloodstone.item_type.as_str(), bloodstone.req_level), ("Amulet", Some(52.0)));
     assert!(bloodstone.implicit.as_deref().unwrap_or("").contains("(5-7)% increased maximum Life"));
 
     let vest = game.base("Runeforged Exquisite Vest").expect("Runeforged Exquisite Vest base");

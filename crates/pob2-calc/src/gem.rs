@@ -487,9 +487,8 @@ pub fn decode_stat_map_entry(v: &J, effect_id: &str) -> StatMapEntry {
 
 /// Populate PoE2 1.0 / 1.0.1 skill stat-map entries that upstream SkillStatMap omitted (pack
 /// entries win whenever already present).
-fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>) {
-    let ignite_kw = pob2_mods::KeywordFlags::IGNITE.0;
-    let entries: [(&str, J); 14] = [
+fn install_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>) {
+    let entries: [(&str, J); 8] = [
         (
             "ravenous_swarm_maximum_swarm_count",
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ActiveRavenousSwarmLimit", "tags": [], "type": "BASE"}]),
@@ -510,15 +509,6 @@ fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>)
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ActiveInfernalHoundLimit", "tags": [], "type": "BASE"}]),
         ),
         (
-            "enduring_legacy_aura_effect_+%_final",
-            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "AuraEffect", "tags": [], "type": "MORE"}]),
-        ),
-        (
-            "enduring_legacy_banner_area_of_effect_+%_final",
-            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "AreaOfEffect", "tags": [], "type": "MORE"}]),
-        ),
-        // PoE2 1.0.1 Trap / Buried Blade / Aftershock / Living Bomb stat fallbacks:
-        (
             "base_number_of_additional_traps_to_attempt_to_throw",
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "TrapThrowCount", "tags": [], "type": "BASE"}]),
         ),
@@ -527,26 +517,10 @@ fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>)
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "TrapThrowCount", "tags": [], "type": "BASE"}]),
         ),
         (
-            "support_multitrap_additional_cooldown_uses",
-            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "AdditionalCooldownUses", "tags": [], "type": "BASE"}]),
-        ),
-        (
             "active_skill_aftershock_damage_+%_final",
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "AftershockDamage", "tags": [], "type": "MORE"}]),
         ),
-        (
-            "active_skill_ignite_effect_+%_final",
-            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": ignite_kw, "name": "AilmentMagnitude", "tags": [], "type": "MORE"}]),
-        ),
-        (
-            "base_maximum_number_of_blade_pillars_allowed",
-            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "BuriedBladeLimit", "tags": [], "type": "BASE"}]),
-        ),
         // PoE2 1.0 Chronal Sceptre `Transience` aura (`TransiencePlayer`):
-        (
-            "base_skill_aura_buff_skill_speed_+%_to_apply",
-            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "Speed", "tags": [{"type": "GlobalEffect", "effectType": "Aura"}], "type": "INC"}]),
-        ),
         (
             "base_skill_aura_buff_cooldown_recovery_speed_+%_to_apply",
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "CooldownRecovery", "tags": [{"type": "GlobalEffect", "effectType": "Aura"}], "type": "INC"}]),
@@ -779,7 +753,7 @@ impl SkillCatalog {
             cat.effects.insert(id, ge);
         }
         cat.global_stat_map = details.stat_map.to_json(syms).as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), decode_stat_map_entry(x, "SkillStatMap"))).collect()).unwrap_or_default();
-        install_poe2_1_0_stat_map_fallbacks(&mut cat.global_stat_map);
+        install_stat_map_fallbacks(&mut cat.global_stat_map);
         install_poe2_1_0_1_spectres(&mut cat);
         install_poe2_1_0_1_heart_of_ice(&mut cat);
         for g in &pack.skills().gems {
@@ -1412,17 +1386,14 @@ mod tests {
     }
 
     #[test]
-    fn poe2_1_0_stat_map_fallbacks_translate_swarm_and_hound_stats() {
+    fn stat_map_fallbacks_translate_swarm_and_hound_stats() {
         let mut cat = SkillCatalog::default();
-        install_poe2_1_0_stat_map_fallbacks(&mut cat.global_stat_map);
+        install_stat_map_fallbacks(&mut cat.global_stat_map);
         let set = StatSet::default();
         let mut stats = StatTable::default();
         stats.add("ravenous_swarm_maximum_swarm_count", 6.0);
         stats.add("infernal_familiar_minion_burns_for_%_max_life", 20.0);
         stats.add("number_of_infernal_familiars_allowed", 1.0);
-        stats.add("enduring_legacy_aura_effect_+%_final", -56.0);
-        stats.add("enduring_legacy_banner_area_of_effect_+%_final", -47.0);
-        stats.add("base_skill_aura_buff_skill_speed_+%_to_apply", 8.0);
         stats.add("base_skill_aura_buff_cooldown_recovery_speed_+%_to_apply", 17.0);
         let db = ModDB::new();
         let sets = [set.clone()];
@@ -1431,11 +1402,8 @@ mod tests {
         assert!(r.unmapped.is_empty());
         assert!(r.mods.iter().any(|m| m.name == "ActiveRavenousSwarmLimit" && m.number() == Some(6.0)));
         assert!(r.mods.iter().any(|m| m.name == "ActiveInfernalHoundLimit" && m.number() == Some(1.0)));
-        assert!(r.mods.iter().any(|m| m.name == "AuraEffect" && m.kind == ModKind::More && m.number() == Some(-56.0)));
-        assert!(r.mods.iter().any(|m| m.name == "AreaOfEffect" && m.kind == ModKind::More && m.number() == Some(-47.0)));
         assert!(r.mods.iter().any(|m| m.name == "ExtraMinionSkill"));
         assert!(r.mods.iter().any(|m| m.name == "MinionModifier"));
-        assert!(r.mods.iter().any(|m| m.name == "Speed" && m.kind == ModKind::Inc && m.number() == Some(8.0) && m.tags.iter().any(|t| t.kind == Some(TagKind::GlobalEffect) && t.str("effectType") == Some("Aura"))));
         assert!(r.mods.iter().any(|m| m.name == "CooldownRecovery" && m.kind == ModKind::Inc && m.number() == Some(17.0) && m.tags.iter().any(|t| t.kind == Some(TagKind::GlobalEffect) && t.str("effectType") == Some("Aura"))));
     }
 }

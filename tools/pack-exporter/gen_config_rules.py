@@ -20,7 +20,7 @@ import re
 import sys
 
 OPTION_RE = re.compile(r'\{ var = "([^"]+)",[^\n]*?\btype = "(\w+)"')
-APPLY_RE = re.compile(r'\bapply = function\(val, modList, enemyModList(?:, build)?\)', re.I)
+APPLY_RE = re.compile(r'\bapply = function\(val,\s*modList\s*(?:,\s*enemyModList\s*)?(?:,\s*build\s*)?\)', re.I)
 SKILL_TYPE_TABLE_RE = re.compile(r'^SkillType = \{(.*?)^\}', re.S | re.M)
 SKILL_TYPE_ENTRY_RE = re.compile(r'^\s*(\w+) = (\d+),', re.M)
 TOKEN_RE = re.compile(r'\s*(?:--[^\n]*|("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')|(\d+(?:\.\d+)?)|([A-Za-z_]\w*)|(\.\.|==|~=|<=|>=|[-+*/<>=(){}\[\],.:#%]))')
@@ -61,6 +61,10 @@ class Val:
 
 class Text(list):
     """A string built around the option's value: literal parts and `Val`s."""
+
+
+class Choice(list):
+    """A local that starts at 0 and is set to a constant in some branches: `(conditions, value)`."""
 
 
 class Created(dict):
@@ -142,12 +146,15 @@ class Closure:
                 self.expect(':')
                 if self.next()[1] != 'NewMod':
                     raise Unsupported('mod list method')
-                mod = self.mod(self.args())
-                mod['target'] = 'enemy' if tok[1] == 'enemyModList' else 'player'
-                conds = when + mod.pop('when', [])
-                if conds:
-                    mod['when'] = conds
-                self.mods.append(mod)
+                args = self.args()
+                choice = args[2] if len(args) > 2 and isinstance(args[2], Choice) else [([], None)]
+                for picked, constant in choice:
+                    mod = self.mod(args if constant is None else args[:2] + [constant] + args[3:])
+                    mod['target'] = 'enemy' if tok[1] == 'enemyModList' else 'player'
+                    conds = when + picked + mod.pop('when', [])
+                    if conds:
+                        mod['when'] = conds
+                    self.mods.append(mod)
             else:
                 local = self.eat('local')
                 name = self.next()
@@ -156,7 +163,10 @@ class Closure:
                 self.expect('=')
                 value = self.expr()
                 if when and not local:
-                    raise Unsupported('conditional assignment')
+                    before = self.vars.get(name[1])
+                    if not isinstance(value, float) or not (before == 0.0 or isinstance(before, Choice)):
+                        raise Unsupported('conditional assignment')
+                    value = Choice((before if isinstance(before, Choice) else []) + [(list(when), value)])
                 self.vars[name[1]] = value
 
     def branches(self, when):
@@ -489,6 +499,8 @@ def selftest():
         + option("compared", "count", 'modList:NewMod("HaveTotem", "FLAG", 1 <= val, "Config")')
         + option("mode", "list", 'if val == "A" or val == "ALL" then modList:NewMod("IsA", "FLAG", true, "Config") elseif val ~= "NONE" then modList:NewMod("Is"..val.."Mode", "FLAG", true, "Config") end')
         + option("compat", "count", 'if type(val) == "boolean" then val = val and 1 or 0 end local v = m_max(0, val) if v > 0 then modList:NewMod("S", "BASE", v, "Config") end')
+        + option("assigned", "list", 'local n = 0 if val == 1 then n = 3 elseif val == 2 then n = 1 end modList:NewMod("N", "BASE", n, "Config")')
+        + '\t{ var = "twoArgs", type = "count", label = "x", apply = function(val, modList)\nmodList:NewMod("T", "BASE", val, "Config")\n\tend },\n'
         + option("payload", "count", 'modList:NewMod("SkillData", "LIST", { key = "dpsMultiplier", value = val }, "Config", { type = "SkillType", skillType = SkillType.AppliesCurse }, { type = "Condition", varList = { "Combat", "Y" } })')
         + option("wrapped", "check", 'modList:NewMod("MinionModifier", "LIST", { mod = modLib.createMod("Condition:FullLife", "FLAG", true, "Config") }, "Config")')
         + option("keystone", "check", 'modList:NewMod("Keystone", "LIST", "Iron Reflexes", "Config")')
@@ -504,6 +516,9 @@ def selftest():
     assert first["shifted"]["value"] == {"kind": "val", "mul": 1.0, "add": -1.0, "max": 4.0}, first["shifted"]
     guarded = rules["guarded"]["mods"]
     assert [m["when"] for m in guarded] == [[{"op": "<", "num": 4.0}], [{"op": ">=", "num": 4.0}]] and guarded[1]["value"]["mul"] == -6.0
+    assigned = [(m["value"]["num"], m["when"][-1]) for m in rules["assigned"]["mods"]]
+    assert assigned == [(3.0, {"op": "==", "num": 1.0}), (1.0, {"op": "==", "num": 2.0})], assigned
+    assert first["twoArgs"]["name"] == "T"
     assert first["compared"]["when"] == [{"op": ">=", "num": 1.0}] and first["compared"]["value"] == {"kind": "true"}
     mode = rules["mode"]["mods"]
     assert mode[0]["when"] == [{"op": "in", "values": ["A", "ALL"]}]

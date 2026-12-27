@@ -180,20 +180,6 @@ fn parse_grants_and_triggers(s: &str) -> Option<Vec<Mod>> {
         }
     }
     // Meta / Invocation / Trigger Energy
-    if let Some(r) = s.strip_prefix("meta skills gain ") {
-        let (n, r) = take_pct(r)?;
-        let r = r.strip_prefix(' ')?;
-        if let Some((sign, r)) = take_inc_red(r) {
-            if r == " energy if you've dealt a critical hit recently" {
-                return Some(vec![with_cond(Mod::num("MetaEnergyGain", ModKind::Inc, sign * n), "CritRecently")]);
-            }
-        }
-        if let Some((sign, r)) = take_more_less(r) {
-            if r == " energy" {
-                return Some(vec![Mod::num("MetaEnergyGain", ModKind::More, sign * n)]);
-            }
-        }
-    }
     if s == "invocation skills cannot gain energy while triggering spells" {
         return Some(vec![Mod::flag("InvocationCannotGainEnergyWhileTriggering")]);
     }
@@ -1506,32 +1492,6 @@ fn parse_offence_slams_spells_weapons(s: &str) -> Option<Vec<Mod>> {
             return Some(vec![Mod::num("BannerGloryRefundOnExpirePercent", ModKind::Base, n)]);
         }
     }
-    if let Some(r) = s.strip_prefix("banners also grant ") {
-        let (n, r) = take_pct(r)?;
-        if r == " to all elemental resistances for affected targets"
-            || r == " to all elemental resistances affected targets"
-            || r == " to all elemental resistances to affected targets"
-        {
-            return Some(vec![Mod::num("BannerExtraElementalResist", ModKind::Base, n)]);
-        }
-        if r == " of life regenerated per second to affected targets"
-            || r == " of life regenerated per second for affected targets"
-            || r == " of maximum life regenerated per second to affected targets"
-            || r == " of maximum life regenerated per second for affected targets"
-            || r == " life regeneration per second to affected targets"
-            || r == " life regeneration per second for affected targets"
-            || r == " of life regenerated per second"
-        {
-            return Some(vec![Mod::num("BannerLifeRegenPercent", ModKind::Base, n)]);
-        }
-    }
-    if let Some(r) = s.strip_prefix("banner skills have ") {
-        let (n, r) = take_pct(r)?;
-        let (sign, r) = take_inc_red(r.trim_start())?;
-        if r == " aura magnitude" || r == " aura magnitudes" {
-            return Some(vec![Mod::num("BannerAuraMagnitude", ModKind::Inc, sign * n)]);
-        }
-    }
     if let Some((n, r)) = take_num(s) {
         if r == " to maximum number of placed banners" {
             return Some(vec![Mod::num("MaxBanners", ModKind::Base, n)]);
@@ -2512,11 +2472,7 @@ mod tests {
         assert_eq!(try_parse("15% increased damage if you've consumed a frenzy charge in the past 8 seconds").unwrap()[0].name, "Damage");
         assert_eq!(try_parse("2% of damage is taken from mana before life if you've used a mana flask in the past 8 seconds").unwrap()[0].name, "DamageTakenFromManaBeforeLife");
 
-        // PoE2 1.0 Knight mechanics: Inspiring Leader (4661), Righteous Bastion (60095), Enduring Legacy
-        let il = try_parse("banners also grant +25% to all elemental resistances for affected targets").unwrap();
-        assert_eq!(il.len(), 1);
-        assert_eq!((il[0].name.as_str(), il[0].number()), ("BannerExtraElementalResist", Some(25.0)));
-
+        // PoE2 1.0 Knight mechanics: Righteous Bastion (60095), Enduring Legacy
         let rb = try_parse("gain guard for 4 seconds equal to 25% of damage blocked").unwrap();
         assert_eq!((rb[0].name.as_str(), rb[0].number()), ("GuardOnBlockDuration", Some(4.0)));
         assert_eq!((rb[1].name.as_str(), rb[1].number()), ("GuardOnBlockPercent", Some(25.0)));
@@ -2534,9 +2490,6 @@ mod tests {
                 if t.get("skillId").and_then(Lit::as_str) == Some("TransiencePlayer")
                     && t.get("level").and_then(Lit::as_f64) == Some(19.0)
         ));
-
-        let bm = try_parse("banner skills have 12% increased aura magnitudes").unwrap();
-        assert_eq!((bm[0].name.as_str(), bm[0].number()), ("BannerAuraMagnitude", Some(12.0)));
 
         assert!(try_parse("completely unrelated text 123%").is_none());
     }

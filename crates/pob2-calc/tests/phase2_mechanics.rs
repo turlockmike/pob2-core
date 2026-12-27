@@ -74,11 +74,18 @@ const UNPORTED_HOOK: &str = "skills:test.SyntheticUnported.preDamageFunc";
 
 /// Witch with Essence Drain (group 1), Bonestorm (group 2) and Temper Weapon (group 3).
 fn witch() -> BuildDoc {
+    witch_with_essence_drain_set(1)
+}
+
+/// [`witch`] with Essence Drain's `stat_set`-th stat set selected (1 = Projectile, 2 = Damage over Time).
+fn witch_with_essence_drain_set(stat_set: u32) -> BuildDoc {
+    let essence_drain = gem("Metadata/Items/Gems/SkillGemEssenceDrain", "EssenceDrainPlayer", "Essence Drain", 20)
+        .replacen("/>", &format!(r#"><StatSetIndex grantedEffect="EssenceDrainPlayer" index="{stat_set}"/></Gem>"#), 1);
     doc(&build_xml(
         "Witch",
         1,
         &[
-            group("Essence Drain", &[gem("Metadata/Items/Gems/SkillGemEssenceDrain", "EssenceDrainPlayer", "Essence Drain", 20)]),
+            group("Essence Drain", &[essence_drain]),
             group("Bonestorm", &[gem("Metadata/Items/Gem/SkillGemBonestorm", "BonestormPlayer", "Bonestorm", 20)]),
             group("Temper Weapon", &[gem("Metadata/Items/Gem/SkillGemAscendancyTemperWeapon", "TemperWeaponPlayer", "Temper Weapon", 16)]),
             group("Wither", &[gem("Metadata/Items/Gems/SkillGemWither", "WitherPlayer", "Wither", 20)]),
@@ -147,27 +154,28 @@ fn unsupported_hooks_attach_only_to_their_own_main_skill() {
 }
 
 #[test]
-fn withered_stacks_raise_enemy_chaos_damage_taken() {
-    let doc = witch();
-    let base = eval(&doc, 1, ConfigOverrides::default());
-    let withered = eval(&doc, 1, ConfigOverrides::default().set("multiplierWitheredStackCount", ConfigValue::Number(10.0)));
-    // Wither can wither ⇒ WitherEffectStack 5 (MAX) ⇒ enemy `ChaosDamageTaken` INC 5 per stack
-    // (limit 10): Essence Drain's chaos hit gains exactly +50 % increased damage taken.
-    assert_eq!(out(&base, "ChaosEffMult"), 1.0);
-    assert!(close(out(&withered, "ChaosEffMult"), 1.5));
-    assert!(close(out(&withered, "TotalDPS"), 1.5 * out(&base, "TotalDPS")));
-    // Stacks above the limit add nothing.
-    let capped = eval(&doc, 1, ConfigOverrides::default().set("multiplierWitheredStackCount", ConfigValue::Number(25.0)));
-    assert!(close(out(&capped, "ChaosEffMult"), 1.5));
+fn withered_stacks_raise_enemy_damage_over_time_taken() {
+    let hit = witch();
+    let ten = || ConfigOverrides::default().set("multiplierWitheredStackCount", ConfigValue::Number(10.0));
+    // Essence Drain's projectile hit does not change.
+    let (base, withered) = (eval(&hit, 1, ConfigOverrides::default()), eval(&hit, 1, ten()));
+    assert_eq!((out(&base, "ChaosEffMult"), out(&withered, "ChaosEffMult")), (1.0, 1.0));
+    assert_eq!(out(&withered, "TotalDPS"), out(&base, "TotalDPS"));
+    // Its second stat set, the damage over time, takes 5% more per stack, at most 10 stacks.
+    let dot = witch_with_essence_drain_set(2);
+    let (base, withered) = (eval(&dot, 1, ConfigOverrides::default()), eval(&dot, 1, ten()));
+    assert!(close(out(&withered, "TotalDot"), 1.5 * out(&base, "TotalDot")));
+    let capped = eval(&dot, 1, ConfigOverrides::default().set("multiplierWitheredStackCount", ConfigValue::Number(25.0)));
+    assert_eq!(out(&capped, "TotalDot"), out(&withered, "TotalDot"), "stacks above the limit add nothing");
 }
 
-/// Mercenary with a plain Sturdy Crossbow and Galvanic Shards.
+/// Mercenary with a plain Sturdy Crossbow and Shockburst Shards.
 fn mercenary() -> BuildDoc {
     let bow = "Rarity: NORMAL\nSturdy Crossbow\nQuality: 0\nImplicits: 0";
     doc(&build_xml(
         "Mercenary",
         9,
-        &[group("Galvanic Shards", &[gem("Metadata/Items/Gem/SkillGemGalvanicShards", "GalvanicShardsAmmoPlayer", "Galvanic Shards", 20)])],
+        &[group("Shockburst Shards", &[gem("Metadata/Items/Gem/SkillGemGalvanicShards", "ShockburstShardsAmmoPlayer", "Shockburst Shards", 20)])],
         &[(bow, "Weapon 1")],
         "",
     ))
@@ -177,7 +185,7 @@ fn mercenary() -> BuildDoc {
 fn crossbow_bolt_skill_reloads_from_its_ammo_skill() {
     let e = eval(&mercenary(), 1, ConfigOverrides::default());
     // Data.lua display order makes the bolt skill the gem's primary effect.
-    assert_eq!(e.main_skill.as_ref().map(|m| m.effect_id.as_str()), Some("GalvanicShardsPlayer"));
+    assert_eq!(e.main_skill.as_ref().map(|m| m.effect_id.as_str()), Some("ShockburstShardsPlayer"));
     let (bolts, eff_bolts, rate) = (out(&e, "BoltCount"), out(&e, "EffectiveBoltCount"), out(&e, "FiringRate"));
     let (reload, eff_reload, firing) = (out(&e, "ReloadTime"), out(&e, "EffectiveReloadTime"), out(&e, "TotalFiringTime"));
     assert!(bolts >= 1.0 && eff_bolts == bolts);

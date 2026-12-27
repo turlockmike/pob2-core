@@ -326,12 +326,25 @@ impl SkillQ<'_, '_> {
 }
 
 /// `ExtraAuraEffect` / `ExtraAuraDebuffEffect` list payloads of the player, merged by params.
-fn extra_aura_mods(env: &Env<'_>, s: &ActiveSkill<'_>, name: &str) -> Vec<Mod> {
+/// `banner_up`: the skill is a Banner kept up by Enduring Legacy, which counts as planted.
+fn extra_aura_mods(env: &Env<'_>, s: &ActiveSkill<'_>, name: &str, banner_up: bool) -> Vec<Mod> {
     let mut out: Vec<Mod> = Vec::new();
+    let planted_db = banner_up.then(|| {
+        let mut db = ModDB::new();
+        db.add_list(env.player.mods(name).iter().map(|m| {
+            let mut m = m.clone();
+            m.tags.retain(|t| !(t.kind == Some(TagKind::Condition) && t.str("var") == Some("BannerPlanted") && !t.flag("neg")));
+            m
+        }));
+        db.conditions = env.player.conditions.clone();
+        db.multipliers = env.player.multipliers.clone();
+        db.stats = env.player.stats.clone();
+        db
+    });
     let vals = s.cfg.with(|q| {
         let mut q = *q;
         q.actors = Off::actors(env);
-        env.player.list(&q, &[name])
+        planted_db.as_ref().unwrap_or(&env.player).list(&q, &[name])
     });
     for v in vals {
         if let ModValue::List(pob2_mods::ListPayload::Wrapped { inner, .. }) = v {
@@ -422,9 +435,7 @@ pub fn collect_effects_ex(
 
     // PoE2 1.0 Banner tracking: identify Banners permanently active via `Enduring Legacy`
     // (`SupportEnduringLegacyReservationPlayer`, or fallback when `The Fallen Formation` is
-    // equipped without banners placed inside its Body Armour socket group), weapon-set gated,
-    // and read `BannerExtraElementalResist` / `BannerLifeRegenPercent` (`Inspiring Leader`) once
-    // so ReadTrace always tracks them.
+    // equipped without banners placed inside its Body Armour socket group), weapon-set gated.
     let mut active_banner_names: BTreeSet<&str> = BTreeSet::new();
     let el_flag_present = env.flag(&["EnduringLegacy"]);
     let mut has_el_skill_entry = false;
@@ -501,8 +512,6 @@ pub fn collect_effects_ex(
             fx.player_mods.push(m);
         }
     }
-    let banner_extra_ele_res = env.sum(ModKind::Base, &["BannerExtraElementalResist"]);
-    let banner_life_regen_pct = env.sum(ModKind::Base, &["BannerLifeRegenPercent"]);
     // The buff loop has no actor check: skills swapped in from the paired other-set env
     // (`in_env_set = false`) apply their buffs here, computed over that env's player.
     for (i, s) in set.skills.iter().enumerate() {
@@ -582,16 +591,6 @@ pub fn collect_effects_ex(
                     if is_banner && !(el_auto || explicit_banner_planted) {
                         continue;
                     }
-                    let banner_ele_mod = (is_banner && banner_extra_ele_res != 0.0).then(|| {
-                        let mut m = Mod::num("ElementalResist", ModKind::Base, banner_extra_ele_res);
-                        m.source_label = Some("Inspiring Leader".into());
-                        m
-                    });
-                    let banner_regen_mod = (is_banner && banner_life_regen_pct != 0.0).then(|| {
-                        let mut m = Mod::num("LifeRegenPercent", ModKind::Base, banner_life_regen_pct);
-                        m.source_label = Some("Inspiring Leader".into());
-                        m
-                    });
                     // Enduring Legacy `enduring_legacy_aura_effect_+%_final` scaling:
                     // - When a banner is socketed inside Enduring Legacy, the pack's statMap may
                     //   already apply `AuraEffect MORE` from `SupportEnduringLegacyReservationPlayer`,
@@ -629,41 +628,24 @@ pub fn collect_effects_ex(
                         1.0
                     };
                     if !(env.flag(&["SelfAurasCannotAffectAllies"]) || env.flag(&["SelfAurasOnlyAffectYou"]) || env.flag(&["SelfAuraSkillsCannotAffectAllies"])) {
-                        let inc = if is_banner {
-                            sq.sum(ModKind::Inc, &["AuraEffect", "BuffEffect", "BannerAuraMagnitude"])
-                        } else {
-                            sq.sum(ModKind::Inc, &["AuraEffect", "BuffEffect"])
-                        };
+                        let inc = sq.sum(ModKind::Inc, &["AuraEffect", "BuffEffect"]);
                         let more = sq.more(&["AuraEffect", "BuffEffect"]) * sq.calc_mod(&["Magnitude"]) * el_scale_factor;
                         let mut mods = b.mods.clone();
-                        mods.extend(extra_aura_mods(env, s, "ExtraAuraEffect"));
-                        if let Some(m) = &banner_ele_mod {
-                            mods.push(m.clone());
-                        }
-                        if let Some(m) = &banner_regen_mod {
-                            mods.push(m.clone());
-                        }
+                        mods.extend(extra_aura_mods(env, s, "ExtraAuraEffect", el_auto));
                         fx.minion_buffs.push(MinionBuff { kind: "Aura".into(), name: b.name.clone(), mods, skill_inc: inc, skill_more: more, allies_only_grant: false });
                     }
                     if sq.data("auraCannotAffectSelf") {
                         continue;
                     }
                     let names = ["AuraEffect", "BuffEffect", "BuffEffectOnSelf", "AuraEffectOnSelf", "AuraBuffEffect", "SkillAuraEffectOnSelf"];
-                    let banner_inc = if is_banner { sq.sum(ModKind::Inc, &["BannerAuraMagnitude"]) } else { 0.0 };
-                    let mult = (1.0 + (sq.sum(ModKind::Inc, &names) + banner_inc) / 100.0) * sq.more(&names) * sq.calc_mod(&["Magnitude"]) * el_scale_factor;
+                    let mult = (1.0 + sq.sum(ModKind::Inc, &names) / 100.0) * sq.more(&names) * sq.calc_mod(&["Magnitude"]) * el_scale_factor;
                     fx.player_conditions.push("AffectedByAura".into());
                     if let Some(rest) = b.name.strip_prefix("Vaal ") {
                         fx.player_conditions.push(format!("AffectedBy{}", rest.replace(' ', "")));
                     }
                     fx.player_conditions.push(affected);
                     let mut src = scaled(&b.mods, mult, false);
-                    src.extend(scaled(&extra_aura_mods(env, s, "ExtraAuraEffect"), mult, false));
-                    if let Some(m) = banner_ele_mod {
-                        src.extend(scaled(std::slice::from_ref(&m), mult, false));
-                    }
-                    if let Some(m) = banner_regen_mod {
-                        src.extend(scaled(std::slice::from_ref(&m), mult, false));
-                    }
+                    src.extend(scaled(&extra_aura_mods(env, s, "ExtraAuraEffect", el_auto), mult, false));
                     merge_player_buff(&mut player_buffs, &mut order, &b.name, src, false);
                 }
                 "Debuff" | "AuraDebuff" => {
@@ -688,7 +670,7 @@ pub fn collect_effects_ex(
                         fx.enemy_conditions.push("Parried".into());
                     }
                     let (mult, extra) = if b.kind == "AuraDebuff" {
-                        let extra = extra_aura_mods(env, s, "ExtraAuraDebuffEffect");
+                        let extra = extra_aura_mods(env, s, "ExtraAuraDebuffEffect", el_auto);
                         let n = ["AuraEffect", "BuffEffect", "DebuffEffect"];
                         let mult = if env.flag(&["SelfAurasOnlyAffectYou"]) { 0.0 } else { (1.0 + sq.sum(ModKind::Inc, &n) / 100.0) * sq.more(&n) * sq.calc_mod(&["Magnitude"]) };
                         (mult, extra)

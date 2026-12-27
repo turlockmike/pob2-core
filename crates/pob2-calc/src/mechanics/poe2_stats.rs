@@ -1,9 +1,9 @@
-//! Layer-C math for PoE2 0.5.5 stats the parser extensions (`pob2_mods::poe2_ext*`) produce
+//! Layer-C math for PoE2 stats the parser extensions (`pob2_mods::poe2_ext*`) produce
 //! but no PoB2 calc module reads (CAP-08 §6.3, §6.5, §6.11). Each function is a pure formula
 //! plus a thin wiring point; every one is the identity when its stat is absent, so builds that do
 //! not carry these lines are unchanged (divergence `beyond_pob.poe2_stat_math`).
 //!
-//! | stat (parser name) | 0.5.5 text | wired in |
+//! | stat (parser name) | game text | wired in |
 //! |---|---|---|
 //! | `RecoupSpeed` INC | "N% increased speed of Recoup Effects" | `ehp.rs` recoup duration |
 //! | `AggravateBleedChance` BASE | "N% chance to Aggravate Bleeding on targets you Hit" | `ailments.rs` Bleed magnitude |
@@ -11,13 +11,15 @@
 //! | `LuckySpellCritDamageChance` BASE (spell) | "N% chance for Spell Damage with Critical Hits to be Lucky" | `offence.rs` crit-pass luck |
 //! | `CanOverflow<Pool>` + `<Pool>OverflowCap` | "Can Overflow maximum <Pool> up to N%" | `resources.rs` overflow caps |
 //! | `RemnantEffect` INC, `AdditionalRemnantChance` BASE | "Remnants you create have N% increased effect", "N% chance to create an additional Remnant" | `resources.rs` Remnant recovery |
-//! | `MetaEnergyGain` INC / MORE | "Meta Skills gain N% increased Energy" | player output `MetaEnergyGainMod` |
+//! | `EnergyGenerated` INC / MORE | "Meta Skills gain N% increased Energy" | player output `MetaEnergyGainMod` |
 
-use pob2_mods::ModKind;
+use pob2_mods::{ModKind, QueryConfig};
 
 use crate::offence::{OCfg, Off};
 use crate::perform::Env;
 
+/// PoB2 `SkillType.Meta` (Data/Global.lua; pinned by a phase11 test against the catalog).
+pub const SKILL_TYPE_META: u32 = 122;
 /// Recoup pools whose overflow caps are read.
 pub const OVERFLOW_POOLS: [&str; 4] = ["Life", "Mana", "EnergyShield", "Ward"];
 
@@ -93,10 +95,13 @@ pub fn player_outputs(env: &mut Env<'_>) {
     if recoup != 0.0 {
         env.out("RecoupSpeedMod", 1.0 + recoup / 100.0);
     }
-    let inc = env.sum(ModKind::Inc, &["MetaEnergyGain"]);
-    let more = env.more(&["MetaEnergyGain"]);
-    if inc != 0.0 || more != 1.0 {
-        env.out("MetaEnergyGainMod", (1.0 + inc / 100.0) * more);
+    // The lines apply to Meta skills only (`SkillType.Meta` tag), so ask as a Meta skill.
+    let gain = {
+        let q = QueryConfig { skill_types: &[SKILL_TYPE_META], ..env.q() };
+        (1.0 + env.player.sum(ModKind::Inc, &q, &["EnergyGenerated"]) / 100.0) * env.player.more(&q, &["EnergyGenerated"])
+    };
+    if gain != 1.0 {
+        env.out("MetaEnergyGainMod", gain);
     }
 }
 

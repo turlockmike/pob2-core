@@ -31,6 +31,12 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
     let is_attack = off.is_attack;
     let scfg = off.skill_cfg();
     let mut passes = std::mem::take(&mut off.passes);
+    // A higher hit frequency (Firestorm's Fire Infusion) shortens the time between hits. The per-enemy
+    // hit rate limit below still applies.
+    let frequency = off.sum(ModKind::Inc, &scfg, &[super::HIT_FREQUENCY]);
+    if let (true, Some(t)) = (frequency != 0.0, off.sd("hitTimeOverride")) {
+        off.data.insert("hitTimeOverride".into(), t / (1.0 + frequency / 100.0));
+    }
     for pass in &mut passes {
         let cfg = &pass.cfg;
         let p = pass.idx;

@@ -147,8 +147,11 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     }
 
     // Weapon flags.
+    // A shield skill lists shield types ("Targe") as its weapon types. Those name the shield it
+    // strikes with, not the main hand, so they must not restrict either hand.
+    let shield_attack = flags.contains("shieldAttack");
     let mut tables: Vec<&Vec<String>> = Vec::new();
-    if !eff.weapon_types.is_empty() {
+    if !eff.weapon_types.is_empty() && !has(&skill_types, "RequiresShield") {
         tables.push(&eff.weapon_types);
     }
     for &i in &el.applied {
@@ -173,6 +176,10 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     }
     let main_hand_only = has(&skill_types, "MainHandOnly") || flags.contains("forceMainHand");
     match f1 {
+        // The shield is the weapon: only the off hand strikes, without any weapon flags.
+        _ if shield_attack => {
+            flags.insert("weapon2Attack".into());
+        }
         Some(f) => {
             if attack {
                 // Concoctions need an empty main hand but bring their own damage and attack time.
@@ -197,7 +204,7 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
             }
         }
     }
-    if !main_hand_only {
+    if !main_hand_only && !shield_attack {
         let (f2, info2) = weapon_flags(cat, cx.game, env.weapon2.as_deref(), &tables);
         match f2 {
             Some(f) => {

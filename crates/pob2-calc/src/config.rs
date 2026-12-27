@@ -449,6 +449,16 @@ impl ConfigSchema {
         ConfigSchema { options, by_var, quests, rules: BTreeMap::new(), enemy_defaults: EnemyDefaults::default() }
     }
 
+    /// Options that PoB2 applies with a closure but that have no rule here, so setting them changes
+    /// nothing (`config.unsupported_option`).
+    pub fn options_without_rules(&self) -> Vec<&str> {
+        self.options
+            .iter()
+            .filter(|o| o.apply_hook.is_some() && !o.generated && !ENGINE_OPTIONS.contains(&o.var.as_str()) && !self.rules.contains_key(&o.var))
+            .map(|o| o.var.as_str())
+            .collect()
+    }
+
     /// Attach the template rules from in-memory `config-rules.json` bytes.
     pub fn with_rules_json(mut self, bytes: &[u8]) -> Result<ConfigSchema, String> {
         self.rules = load_rules(bytes)?;

@@ -500,7 +500,6 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "allies in your presence gain {num}% of the total armour on your equipped armour items" => vec![b("AllyArmourFromPlayerArmourPercent", a)],
         "allies in your presence gain {num}% of the total evasion on your equipped armour items" => vec![b("AllyEvasionFromPlayerEvasionPercent", a)],
         "allies in your presence gain added attack damage equal to {num}% of your main hand weapon's damage" => vec![b("AllyAddedAttackDamageFromMainHandPercent", a)],
-        "banner skills have {num}% increased aura magnitude" | "banner skills have {num}% increased aura magnitudes" => vec![inc("BannerAuraMagnitude", a)],
         "pin enemies which are primed for pinning" => vec![f("CanPin"), f("PinPrimedEnemies")],
         "projectiles pierce all ignited enemies" => vec![f("PierceIgnitedEnemies")],
         "projectiles from spells chain {num} times" => vec![b("ChainCountMax", a).with_flags(ModFlags::SPELL | ModFlags::PROJECTILE)],
@@ -1531,7 +1530,5 @@ mod tests {
         assert_eq!((ff_arm[0].name.as_str(), ff_arm[0].number()), ("AllyArmourFromPlayerArmourPercent", Some(25.0)));
         let ff_ev = p("Allies in your Presence gain 25% of the total Evasion on your equipped Armour Items").unwrap();
         assert_eq!((ff_ev[0].name.as_str(), ff_ev[0].number()), ("AllyEvasionFromPlayerEvasionPercent", Some(25.0)));
-        let ff_bm = p("Banner Skills have 12% increased Aura Magnitudes").unwrap();
-        assert_eq!((ff_bm[0].name.as_str(), ff_bm[0].number()), ("BannerAuraMagnitude", Some(12.0)));
     }
 }

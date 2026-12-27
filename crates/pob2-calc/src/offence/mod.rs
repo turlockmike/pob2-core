@@ -94,6 +94,9 @@ use crate::gem::SkillCatalog;
 use crate::perform::{Env, Output};
 use crate::skills::{ActiveSkill, SkillCfg};
 
+/// Mod name for increased frequency of a skill's own repeated hits (its `hitTimeOverride`).
+pub(crate) const HIT_FREQUENCY: &str = "HitFrequency";
+
 /// Damage types in conversion order (`dmgTypeList`).
 pub const DMG_TYPES: [&str; 5] = ["Physical", "Lightning", "Cold", "Fire", "Chaos"];
 

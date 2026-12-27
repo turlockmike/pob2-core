@@ -1,4 +1,4 @@
-//! Elemental Infusions (PoE2 0.5.5, CAP-06 §6.5): skills that Consume a Fire / Cold / Lightning
+//! Elemental Infusions (PoE2, CAP-06 §6.5): skills that Consume a Fire / Cold / Lightning
 //! Infusion gain a bonus. Whether an Infusion was available is runtime state the calculator does
 //! not simulate, so it is a PoE2-native config option per element (default off, so a build is
 //! never credited with an Infusion it did not configure):
@@ -33,23 +33,23 @@ pub const CONFIG_VARS: &[&str] = &[CFG_FIRE, CFG_COLD, CFG_LIGHTNING];
 
 /// Infusion stats.
 pub const STATS: &[NativeStat] = &[
-    // Firestorm 0.5.5: "Fire Infusion grants 100% increased Damage".
+    // Firestorm, Fire Infusion: "100% more Damage".
     NativeStat {
-        stat: "firestorm_damage_+%_if_consumed_fire_infusion",
+        stat: "firestorm_damage_+%_final_if_consumed_fire_infusion",
         gems: &["Firestorm"],
-        map: |v| vec![Mod::num("Damage", ModKind::Inc, v).tag(Tag::condition(FIRE))],
+        map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(Tag::condition(FIRE))],
     },
-    // Firestorm 0.5.5: "Fire Infusion grants 100% increased bolt frequency". Firestorm's damage is
-    // its bolts, so twice the bolts per second is twice the DPS (per-bolt damage unchanged).
+    // Firestorm, Fire Infusion: "100% increased bolt frequency". Shortens the time between bolts;
+    // one enemy is still hit at most once per `rain_hit_delay_ms` (`maxHitRatePerEnemy`).
     NativeStat {
         stat: "firestorm_bolt_frequency_+%_if_consumed_fire_infusion",
         gems: &["Firestorm"],
-        map: |v| vec![Mod::num("DPS", ModKind::More, v).tag(Tag::condition(FIRE))],
+        map: |v| vec![Mod::num(crate::offence::HIT_FREQUENCY, ModKind::Inc, v).tag(Tag::condition(FIRE))],
     },
-    // Firestorm 0.5.5: "Fire Infusion grants +1.5 metres to storm radius". The 0.5 pack carries no
-    // base storm radius, so there is no radius output to change.
+    // Firestorm, Fire Infusion: "+1.5 metres to storm radius". The engine publishes no secondary
+    // (storm) radius, so there is no output to change.
     NativeStat { stat: "firestorm_secondary_radius_+_if_consumed_fire_infusion", gems: &["Firestorm"], map: acknowledged },
-    // Frost Bomb 0.5.5: each pulse compounds its Elemental Exposure (cap 50). PoB2 does not model
+    // Frost Bomb: each pulse compounds its Elemental Exposure (cap 50). PoB2 does not model
     // Frost Bomb's base Exposure either, so the compounding has nothing to scale: acknowledged.
     NativeStat { stat: "active_skill_all_elemental_exposure_compounding_magnitude", gems: &["Frost Bomb"], map: acknowledged },
     NativeStat { stat: "active_skill_all_elemental_exposure_compounding_magnitude_cap", gems: &["Frost Bomb"], map: acknowledged },
@@ -57,7 +57,7 @@ pub const STATS: &[NativeStat] = &[
     // carry no number; the consuming effect is the stats above (Comet's and Ice Nova's infused
     // blast / Chilled Ground have no stat in the 0.5 pack).
     NativeStat { stat: "active_skill_consumes_a_fire_infusion", gems: &["Comet", "Firestorm"], map: acknowledged },
-    NativeStat { stat: "active_skill_consumes_a_cold_infusion", gems: &["Firestorm", "Ice Nova", "Spark"], map: acknowledged },
+    NativeStat { stat: "active_skill_consumes_a_cold_infusion", gems: &["Firestorm", "Ice Nova"], map: acknowledged },
     NativeStat { stat: "active_skill_consumes_a_lightning_infusion", gems: &["Firestorm"], map: acknowledged },
 ];
 
@@ -66,7 +66,7 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
     [(CFG_FIRE, FIRE), (CFG_COLD, COLD), (CFG_LIGHTNING, LIGHTNING)]
         .into_iter()
         .filter(|(var, _)| config.flag(var))
-        .map(|(_, cond)| crate::perform::sourced(Mod::flag(&format!("Condition:{cond}")), "PoE2 0.5.5 Infusion"))
+        .map(|(_, cond)| crate::perform::sourced(Mod::flag(&format!("Condition:{cond}")), "PoE2 Infusion"))
         .collect()
 }
 

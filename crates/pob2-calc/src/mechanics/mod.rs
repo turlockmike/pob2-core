@@ -12,10 +12,10 @@
 //! - [`infusions`]: Elemental Infusion bonuses (Firestorm, Frost Bomb, Comet / Spark / Ice Nova);
 //! - [`banners_glory`]: unmapped Banner Aura stats and the Glory cost (`GloryRequired`);
 //! - [`parry_offerings`]: Parry (already PoB2, documented) and Bone Offering's minion buff;
-//! - [`meta_energy`]: Meta gem Energy (`MetaEnergyMax`, `MetaEnergyGainPct`);
+//! - [`meta_energy`]: Meta gem Energy (`MetaEnergyMax`);
 //! - [`active_skills`]: flagship skill stats (High Velocity Rounds, Cluster Grenade, Rolling Magma,
 //!   Volcano, Spell Totem, Flame Breath, Arctic Howl, Toxic Growth, Blood Hunt);
-//! - [`supports_stateful`]: batch 4 support gems (Gambleshot, Elemental Armament III, Frostfire,
+//! - [`supports_stateful`]: batch 4 support gems (Elemental Confluence, Frostfire,
 //!   Varashta's Blessing, Crazed Minions, Tecrod's Revenge, Practical Magic, Steadfast, Brittle
 //!   Armour, Rending Apex, Uruk's Smelting, Abiding Hex, Thrill of the Kill, Cirel's Cultivation area,
 //!   Vruun's Inevitability, Encroaching Ground; Daresso's Passion is in [`banners_glory`]).
@@ -42,16 +42,16 @@ use supports::NativeStat;
 
 /// Every native stat table, consulted in this order (stats are unique across tables).
 pub const NATIVE_TABLES: &[&[NativeStat]] =
-    &[supports::NATIVE_STATS, infusions::STATS, banners_glory::STATS, parry_offerings::STATS, meta_energy::STATS, active_skills::STATS, supports_stateful::STATS];
+    &[supports::NATIVE_STATS, infusions::STATS, banners_glory::STATS, parry_offerings::STATS, active_skills::STATS, supports_stateful::STATS];
 
 /// Native mapping of a gem stat PoB2 has no `statMap` entry for (`None` = still unmapped).
 pub fn native_stat_mods(stat: &str, value: f64) -> Option<Vec<Mod>> {
     NATIVE_TABLES.iter().flat_map(|t| t.iter()).find(|n| n.stat == stat).map(|n| (n.map)(value))
 }
 
-/// Number of gem stats the native tables consume (the Layer-C regression floor counts these).
-pub fn native_stat_count() -> usize {
-    NATIVE_TABLES.iter().map(|t| t.len()).sum()
+/// Every native mapping as `(stat, gems that carry it)`.
+pub fn native_stats() -> impl Iterator<Item = (&'static str, &'static [&'static str])> {
+    NATIVE_TABLES.iter().flat_map(|t| t.iter()).map(|n| (n.stat, n.gems))
 }
 
 /// PoE2-native config vars (not in PoB2's config schema) the mechanics modules read.
@@ -79,7 +79,7 @@ pub fn skill_pre_damage(off: &mut Off<'_, '_>, scfg: &OCfg) {
     active_skills::pre_damage(off, scfg);
     if !off.skip_display {
         banners_glory::outputs(off);
-        meta_energy::outputs(off, scfg);
+        meta_energy::outputs(off);
     }
 }
 
@@ -94,6 +94,5 @@ mod tests {
             assert!(seen.insert(n.stat), "stat {} is in two native tables", n.stat);
             assert!(!n.gems.is_empty(), "{}", n.stat);
         }
-        assert_eq!(seen.len(), native_stat_count());
     }
 }

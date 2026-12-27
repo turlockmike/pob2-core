@@ -1,5 +1,5 @@
-//! Phase 11 Track 2 (CAP-08 §6.3, CAP-06 §4.1): zero-trust PoE2 0.5.5 skill and stat mechanics on
-//! hand-built PoB XML builds against the real 0.5 Data Pack.
+//! Phase 11 Track 2 (CAP-08 §6.3, CAP-06 §4.1): zero-trust PoE2 skill and stat mechanics on
+//! hand-built PoB XML builds against the real Data Pack.
 
 mod common;
 
@@ -9,7 +9,7 @@ use pob2_calc::gem::SkillCatalog;
 use pob2_calc::{evaluate_build_phase2, BuildOptions, ConfigOverrides, Phase2Evaluation, Phase2Options};
 use pob2_model::{import, BuildDoc, ImportOptions};
 
-/// The rule parser with the PoE2 0.5.5 extensions (`pob2_mods::poe2_ext*`) enabled, as the
+/// The rule parser with the PoE2 extensions (`pob2_mods::poe2_ext*`) enabled, as the
 /// product surfaces use it.
 fn parser() -> &'static pob2_mods::ModParser {
     static P: OnceLock<pob2_mods::ModParser> = OnceLock::new();
@@ -72,9 +72,18 @@ const CADENCE: (&str, &str, &str) = ("Metadata/Items/Gem/SupportGemCadence", "Su
 const MFD1: (&str, &str, &str) = ("Metadata/Items/Gem/SupportGemSingleOut", "SupportMarkForDeathPlayer", "Mark for Death");
 const MFD2: (&str, &str, &str) = ("Metadata/Items/Gem/SupportGemSingleOutTwo", "SupportMarkForDeathPlayerTwo", "Mark for Death II");
 
+/// `gem` with its `index`-th stat set selected (PoB `<StatSetIndex>` child of the gem).
+fn with_stat_set(gem: &str, effect: &str, index: u32) -> String {
+    gem.replacen("/>", &format!(r#"><StatSetIndex grantedEffect="{effect}" index="{index}"/></Gem>"#), 1)
+}
+
 /// One socket group of `active` plus optional supports.
 fn skill(active: (&str, &str, &str), sups: &[(&str, &str, &str)], extra: &str) -> String {
     let mut g = vec![gem(active.0, active.1, active.2, extra)];
+    if active.1 == ROLLING_SLAM.1 {
+        // Its first stat set deals no damage (`base_deal_no_damage`); use "First Slam".
+        g[0] = with_stat_set(&g[0], active.1, 2);
+    }
     g.extend(sups.iter().map(|s| gem(s.0, s.1, s.2, "")));
     group(&g)
 }
@@ -213,9 +222,12 @@ fn invocation_spell_condition_is_wired_from_config() {
 #[test]
 fn banner_active_and_parrying_alias_pob2_config_state() {
     let banner = "Banners also grant 2% of life regenerated per second to affected targets";
-    let off = warrior_cfg(skill(BONESHATTER, &[], ""), banner, ConfigOverrides::default());
-    let on = warrior_cfg(skill(BONESHATTER, &[], ""), banner, cfg(&[("bannerPlanted", yes())]));
-    assert!(out(&on, "LifeRegen") > out(&off, "LifeRegen"), "BannerActive <= BannerPlanted");
+    let groups = [skill(BONESHATTER, &[], ""), skill(DREAD_BANNER, &[], "")];
+    let with_banner = |ov| eval("Warrior", &groups, &[(MACE, "Weapon 1")], &format!("+300 to Strength\n{banner}"), ov);
+    let (off, on) = (with_banner(ConfigOverrides::default()), with_banner(cfg(&[("bannerPlanted", yes())])));
+    assert!(out(&on, "LifeRegen") > out(&off, "LifeRegen"), "the planted Banner's Aura regenerates Life");
+    let without = warrior_cfg(skill(BONESHATTER, &[], ""), banner, cfg(&[("bannerPlanted", yes())]));
+    assert_eq!(out(&without, "LifeRegen"), out(&off, "LifeRegen"), "no Banner skill, nothing to add to");
     let parry = "50% increased Stun Threshold while Parrying";
     let off = warrior_cfg(skill(BONESHATTER, &[], ""), parry, ConfigOverrides::default());
     let on = warrior_cfg(skill(BONESHATTER, &[], ""), parry, cfg(&[("conditionParriedRecently", yes())]));
@@ -258,11 +270,11 @@ fn slam_aftershock_chance_and_tectonic_slams_raise_slam_dps() {
     assert!((out(&chance, "AftershockEffect") - 1.4).abs() < 1e-9);
     assert!((out(&chance, "TotalDPS") / out(&base, "TotalDPS") - 1.4).abs() < 0.01);
     let tect = warrior(skill(ROLLING_SLAM, &[TECTONIC], ""), false, "");
-    assert!((out(&tect, "AftershockEffect") - 1.55).abs() < 1e-9, "one Aftershock at 45% less damage");
+    assert!((out(&tect, "AftershockEffect") - 1.65).abs() < 1e-9, "one Aftershock at 35% less damage");
     let speed = out(&tect, "Speed") / out(&base, "Speed");
     assert!(speed < 1.0, "Tectonic Slams: less attack speed");
     let ratio = out(&tect, "TotalDPS") / out(&base, "TotalDPS");
-    assert!((ratio - speed * 1.55).abs() < 0.01, "speed x{speed} x 1.55 hits = {ratio}");
+    assert!((ratio - speed * 1.65).abs() < 0.01, "speed x{speed} x 1.65 hits = {ratio}");
     assert!(ratio > 1.0, "net DPS gain");
     assert!(!tect.diagnostics.iter().any(|d| d.code == "skill.unmapped_stat" && d.message.contains("aftershock")));
 }
@@ -358,14 +370,14 @@ fn whirling_slash_nova_radius_follows_whirlwind_stages() {
 #[test]
 fn multi_instance_supports_are_never_falsely_penalised() {
     let cases: &[(&str, f64)] = &[
-        ("SupportSplinteringTotemPlayer", 1.0 + 0.72 + 0.72 * 0.72),
-        ("SupportSplinteringTotemPlayerTwo", 1.0 + 0.85 * 0.93 + (0.85 * 0.93f64).powi(2)),
+        ("SupportSplinteringTotemPlayer", 1.0 + 0.8 + 0.8 * 0.8),
+        ("SupportSplinteringTotemPlayerTwo", 1.0 + 0.85 + 0.85 * 0.85),
         ("SupportBranchingFissuresPlayer", 1.0 + 2.0 * 0.6),
         ("SupportBranchingFissuresPlayerTwo", 1.0 + 2.0 * 0.7),
         ("SupportEchoingCryPlayer", 3.0 * 0.6),
         ("SupportFlukePlayer", 1.1),
         ("SupportFlukePlayerTwo", 1.1),
-        ("SupportSpectralVolleyPlayer", 0.4 + 1.2),
+        ("SupportSpectralVolleyPlayer", 1.0 + 0.8),
     ];
     for (eff, want) in cases {
         let (mods, unmapped) = translate_effect(eff);
@@ -390,9 +402,9 @@ fn spectral_volley_never_lowers_hit_or_ailment_damage() {
     let b = eval("Ranger", &[skill(la, &[], "")], &[(BOW, "Weapon 1")], lines, ConfigOverrides::default());
     let v = eval("Ranger", &[skill(la, &[sv], "")], &[(BOW, "Weapon 1")], lines, ConfigOverrides::default());
     let hit = out(&v, "TotalDPS") / out(&b, "TotalDPS");
-    assert!((hit - 1.6).abs() < 0.01, "initial 40% + Spectral 120% = x1.6 hit DPS, got {hit}");
+    assert!((hit - 1.8).abs() < 0.01, "initial 100% + Spectral 80% = x1.8 hit DPS, got {hit}");
     let bleed = out(&v, "BleedDPS") / out(&b, "BleedDPS");
-    assert!(bleed >= 1.2 - 0.01, "the Spectral hit (20% more) carries the strongest Bleed, got x{bleed}");
+    assert!(bleed >= 1.0 - 0.01, "the initial hit carries the strongest Bleed, got x{bleed}");
 }
 
 #[test]
@@ -403,16 +415,6 @@ fn hailstorm_rounds_hits_each_target_every_0_2_seconds() {
     assert_eq!(h.main_skill.as_ref().map(|m| m.effect_id.as_str()), Some("HailstormRoundsPlayer"));
     assert_eq!(out(&h, "HitTime"), 0.2, "rain_hit_delay_ms 200 -> maxHitRatePerEnemy");
     assert!(out(&h, "TotalDPS") > 0.0);
-}
-
-#[test]
-fn wither_now_withers_the_enemy() {
-    let wither = ("Metadata/Items/Gems/SkillGemWither", "WitherPlayer", "Wither");
-    let lines = "+300 to Intelligence\nGain 50% of Damage as Extra Chaos Damage";
-    let ov = || cfg(&[("multiplierWitheredStackCount", num(10.0))]);
-    let alone = eval("Sorceress", &[skill(SPARK, &[], "")], &[], lines, ov());
-    let with = eval("Sorceress", &[skill(SPARK, &[], ""), skill(wither, &[], "")], &[], lines, ov());
-    assert!(out(&with, "TotalDPS") > out(&alone, "TotalDPS"), "10 Withered stacks raise Chaos damage taken: {} -> {}", out(&alone, "TotalDPS"), out(&with, "TotalDPS"));
 }
 
 // ---- Phase 11 batch 3: infusions, banners / Glory, Parry / Offerings, Meta Energy, active skills ----
@@ -453,12 +455,14 @@ fn warrior_cfg_groups(groups: &[String], ov: ConfigOverrides) -> Phase2Evaluatio
 }
 
 #[test]
-fn firestorm_fire_infusion_doubles_damage_and_bolt_frequency() {
+fn firestorm_fire_infusion_doubles_damage_and_speeds_bolts_up_to_the_hit_limit() {
     let base = eval("Sorceress", &[skill(FIRESTORM, &[], "")], &[], INT, ConfigOverrides::default());
     let inf = eval("Sorceress", &[skill(FIRESTORM, &[], "")], &[], INT, cfg(&[("conditionConsumedFireInfusion", yes())]));
     let r = ratio(&inf, &base, "TotalDPS");
     println!("firestorm infused x{r}");
-    assert!((r - 4.0).abs() < 0.01, "100% increased damage x 100% more bolts = x4, got x{r}");
+    // 100% more damage; bolts fall every 0.1 s instead of 0.2 s but hit one enemy at most every
+    // 0.15 s (`rain_hit_delay_ms`), so the hit rate rises by 0.2 / 0.15.
+    assert!((r - 2.0 * 0.2 / 0.15).abs() < 1e-9, "x2 damage x1.333 hits = x2.667, got x{r}");
     let cold = eval("Sorceress", &[skill(FIRESTORM, &[], "")], &[], INT, cfg(&[("conditionConsumedColdInfusion", yes())]));
     assert_eq!(out(&cold, "TotalDPS"), out(&base, "TotalDPS"), "only the Fire Infusion carries these stats");
 }
@@ -506,10 +510,9 @@ fn parry_debuff_raises_attack_damage_taken_by_its_magnitude() {
 fn cast_on_critical_publishes_meta_energy_for_the_socketed_spell() {
     let g = main_active(skill(CAST_ON_CRIT, &[SPARK], ""), 2);
     let e = eval("Sorceress", &[g], &[], INT, ConfigOverrides::default());
-    println!("main {:?} max {:?} gain {:?}", e.main_skill.as_ref().map(|m| m.effect_id.clone()), e.output("MetaEnergyMax"), e.output("MetaEnergyGainPct"));
     assert_eq!(e.main_skill.as_ref().map(|m| m.effect_id.as_str()), Some("SparkPlayer"));
-    assert!(out(&e, "MetaEnergyMax") > 0.0, "10 Energy per 0.1 s of the base cast time");
-    assert!(e.output("MetaEnergyGainPct").is_some());
+    let cast = skill_catalog().effect("SparkPlayer").and_then(|s| s.cast_time).expect("Spark cast time");
+    assert_eq!(out(&e, "MetaEnergyMax"), 10.0 * cast / 0.1, "10 Energy per 0.1 s of the base cast time");
     let alone = eval("Sorceress", &[skill(SPARK, &[], "")], &[], INT, ConfigOverrides::default());
     assert!(alone.output("MetaEnergyMax").is_none());
 }
@@ -540,24 +543,20 @@ fn rolling_magma_and_frostbolt_scale_with_chains_and_pierces() {
 }
 
 #[test]
-fn empowered_flame_breath_gains_lightning_and_toxic_growth_scales_with_stored_poison() {
+fn empowered_flame_breath_gains_lightning_and_toxic_growth_scales_with_pustule_growth() {
     let fb = |ov| eval("Druid", &[skill(FLAME_BREATH, &[], "")], &[(TALISMAN, "Weapon 1")], DRUID, ov);
     let r = ratio(&fb(cfg(&[("conditionSkillEmpowered", yes())])), &fb(ConfigOverrides::default()), "AverageDamage");
     println!("flame breath empowered x{r}");
     assert!(r > 1.4, "Gains 50% of damage as Lightning, got x{r}");
-    let tg = |ov| eval("Ranger", &[skill(TOXIC_GROWTH, &[], "")], &[(BOW, "Weapon 1")], STR, ov);
-    let t = ratio(&tg(cfg(&[("multiplierStoredPoisonPercent", num(100.0))])), &tg(ConfigOverrides::default()), "AverageDamage");
-    println!("toxic growth full x{t}");
-    let ctl = eval("Ranger", &[skill(TOXIC_GROWTH, &[], "")], &[(BOW, "Weapon 1")], &format!("{STR}
-300% more Damage"), ConfigOverrides::default());
-    let c = ratio(&ctl, &tg(ConfigOverrides::default()), "AverageDamage");
-    println!("toxic growth control (custom 300% more) x{c}");
-    // Control: the same skill with a custom "300% more Damage" line gives the identical ratio, so
-    // the stored-Poison mapping applies exactly 300% more once; the ratio is above x4 because
-    // Toxic Growth's AverageDamage is not linear in a generic Damage MORE (same for the control).
-    assert!((t - c).abs() < 1e-9, "100% stored Poison == custom 300% more, got x{t} vs x{c}");
-    let half = ratio(&tg(cfg(&[("multiplierStoredPoisonPercent", num(50.0))])), &tg(ConfigOverrides::default()), "AverageDamage");
-    assert!(half >= 2.5 - 1e-9 && half < t, "monotonic in stored Poison, got x{half}");
+    // The second stat set is the Pustule's Explosion, the one growth applies to.
+    let burst = || group(&[with_stat_set(&gem(TOXIC_GROWTH.0, TOXIC_GROWTH.1, TOXIC_GROWTH.2, ""), TOXIC_GROWTH.1, 2)]);
+    let tg = |custom: &str, ov| eval("Ranger", &[burst()], &[(BOW, "Weapon 1")], &format!("{STR}\n{custom}"), ov);
+    let grown = |pct: f64| ratio(&tg("", cfg(&[("pustuleDamageTaken", num(pct))])), &tg("", ConfigOverrides::default()), "AverageDamage");
+    let control = |line: &str| ratio(&tg(line, ConfigOverrides::default()), &tg("", ConfigOverrides::default()), "AverageDamage");
+    // Fully grown = "300% more", half grown = "150% more", exactly like the same custom line.
+    assert_eq!(grown(100.0), control("300% more Damage"));
+    assert_eq!(grown(50.0), control("150% more Damage"));
+    assert!(grown(100.0) > grown(50.0) && grown(50.0) > 2.0);
 }
 
 #[test]
@@ -587,22 +586,32 @@ fn batch3_state_stats_translate_without_unmapped_leftovers() {
     assert!(mods.iter().any(|m| &*m.name == "DamageGainAsFire" && m.tags.iter().any(|t| t.str("var") == Some("ConsumedCrossbowHeat"))));
 }
 
-/// Layer-C regression floor: the number of PoE2 stats / vars the native mechanics consume can only
-/// grow. Raise the floor when adding entries; never lower it.
+/// Every native stat mapping is live: its stat is still on one of the gems it names, and PoB2's
+/// own stat map does not already cover it (a native mapping is only read when PoB2 has none).
+/// A renamed stat fails here instead of silently dropping its effect.
 #[test]
-fn native_stat_consumption_never_drops() {
-    use pob2_calc::mechanics;
-    let stats = mechanics::native_stat_count();
-    let aliases = mechanics::conditions::CONDITION_ALIASES.len();
-    let vars = mechanics::conditions::NATIVE_CONFIG_VARS.len() + mechanics::infusions::CONFIG_VARS.len() + mechanics::active_skills::CONFIG_VARS.len();
-    println!("native stats {stats}, aliases {aliases}, config vars {vars}");
-    assert!(stats >= NATIVE_STAT_FLOOR, "native stat consumption dropped: {stats} < {NATIVE_STAT_FLOOR}");
-    assert!(aliases >= 10 && vars >= 13);
+fn native_stats_are_on_their_gems_and_not_shadowed() {
+    let cat = skill_catalog();
+    let mut on: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> = Default::default();
+    for e in cat.effects.values() {
+        let quality = e.quality_stats.iter().chain(&e.alt_quality_stats).map(|(k, _)| k.as_str());
+        let sets = e.stat_sets.iter().flat_map(|s| s.stats.iter().map(String::as_str).chain(s.constant_stats.iter().map(|(k, _)| k.as_str())));
+        for stat in quality.chain(sets) {
+            on.entry(stat).or_default().insert(e.name.as_str());
+        }
+    }
+    let mut wrong = Vec::new();
+    for (stat, gems) in pob2_calc::mechanics::native_stats() {
+        match on.get(stat) {
+            None => wrong.push(format!("{stat}: not in the pack")),
+            Some(have) => wrong.extend(gems.iter().filter(|g| !have.contains(**g)).map(|g| format!("{stat}: not on {g} (on {have:?})"))),
+        }
+        if cat.global_stat_map.contains_key(stat) {
+            wrong.push(format!("{stat}: shadowed by PoB2's stat map"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
-
-const NATIVE_STAT_FLOOR: usize = 112;
-
-
 
 // ---- Phase 11 batch 4 ----
 const ZOMBIE: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemRaiseZombie", "RaiseZombiePlayer", "Raise Zombie");
@@ -611,7 +620,7 @@ const CROSS_SLASH: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemWolfCrossS
 const BONE_OFFERING: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemBoneOffering", "BoneOfferingPlayer", "Bone Offering");
 const INCINERATE: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemIncinerate", "IncineratePlayer", "Incinerate");
 const GAMBLESHOT: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemGambleshotSupport", "SupportGambleshotPlayer", "Gambleshot");
-const ELEMENTAL_ARMAMENT_III: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemElementalArmamentSupportThree", "SupportElementalArmamentPlayerThree", "Elemental Armament III");
+const ELEMENTAL_ARMAMENT_III: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemElementalArmamentSupportThree", "SupportElementalArmamentPlayerThree", "Elemental Confluence");
 const FROSTFIRE: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemFrostfireSupport", "SupportFrostfirePlayer", "Frostfire");
 const VARASHTA: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemVarashtasBlessingSupport", "SupportVarashtasBlessingPlayer", "Varashta's Blessing");
 const CRAZED_MINIONS: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemCrazedMinionsSupport", "SupportCrazedMinionsPlayer", "Crazed Minions");
@@ -714,11 +723,11 @@ fn batch4_projectile_and_spell_supports_scale_spark() {
     let r = |e: &Phase2Evaluation| ratio(e, &base, "AverageHit");
     println!("spark: gambleshot x{}, varashta 0 x{} 3 x{}, practical magic off x{} on x{}", r(&gamble), r(&var0), r(&var3), r(&pm0), r(&pm1));
     // Hit damage is rounded per hit, so ratios match the gem values to ~0.1%.
-    assert!((r(&gamble) - 0.85).abs() < 0.005, "Gambleshot: 15% less projectile damage");
+    assert_eq!(r(&gamble), 1.0, "Gambleshot has no damage penalty in 1.0");
     assert_eq!(r(&var0), 1.0, "Varashta's Blessing needs Command skills used");
     assert!((r(&var3) - 1.3).abs() < 0.005, "Varashta's Blessing: 10% more per different Command skill (3)");
     assert_eq!(r(&pm0), 1.0, "Practical Magic needs a Heavy Stun");
-    assert!((r(&pm1) - 1.3).abs() < 0.005, "Practical Magic I: 30% increased Spell damage");
+    assert!((r(&pm1) - 1.15).abs() < 0.005, "Practical Magic: 15% more Spell damage");
 }
 
 #[test]
@@ -737,10 +746,12 @@ fn batch4_attack_supports_need_their_enemy_state() {
     let broken_base = slam(&[], broken);
     let r = |a: &Phase2Evaluation| ratio(a, &base, "TotalDPS");
     println!("rolling slam: armament 0 x{} 1 x{} 2 x{}, thrill off x{} on x{}, uruk off x{} broken x{} (vs broken without uruk)", r(&ea0), r(&ea1), r(&ea2), r(&th0), r(&th1), r(&ur0), ratio(&ur1, &broken_base, "TotalDPS"));
-    assert_eq!(r(&ea0), 1.0, "Elemental Armament III: per elemental ailment on the target");
-    let ea = ratio(&ea1, &frozen, "TotalDPS");
-    assert!((ea - 1.12).abs() < 0.015, "Elemental Armament III: 12% more per ailment (per-hit rounding), got x{ea}");
-    assert!(r(&ea2) > r(&ea1), "a second ailment adds another 12%");
+    assert_eq!(r(&ea0), 1.0, "Elemental Confluence: per elemental ailment on the target");
+    // Same as the custom line (a bigger hit also loses less to Armour, so the ratio is above 1.05).
+    let five = eval("Warrior", &[skill(ROLLING_SLAM, &[], "")], &[(MACE, "Weapon 1")], &format!("{STR}\n5% more Attack Damage"), cfg(&[("conditionEnemyFrozen", yes())]));
+    assert_eq!(out(&ea1, "TotalDPS"), out(&five, "TotalDPS"), "Elemental Confluence: 5% more per ailment");
+    assert!(out(&ea1, "TotalDPS") > out(&frozen, "TotalDPS"));
+    assert!(r(&ea2) > r(&ea1), "a second ailment adds another 5%");
     assert_eq!(r(&th0), 1.0, "Thrill of the Kill: buff after culling a Shocked enemy");
     // Same result as PoB2's own parse of the granted buff's wording.
     let gain = eval("Warrior", &[skill(ROLLING_SLAM, &[], "")], &[(MACE, "Weapon 1")], &format!("{STR}
@@ -748,7 +759,8 @@ Gain 25% of Damage as Extra Lightning Damage"), ConfigOverrides::default());
     assert_eq!(out(&th1, "TotalDPS"), out(&gain, "TotalDPS"), "Thrill of the Kill II: 25% of damage as added Lightning");
     assert_eq!(r(&ur0), 1.0, "Uruk's Smelting: nothing extra until Armour is Fully Broken");
     let uruk = ratio(&ur1, &broken_base, "TotalDPS");
-    assert!((uruk - 1.05).abs() < 1e-9, "one Full Break: 5% increased Physical damage taken, got x{uruk}");
+    // Added to the 25% increased Physical damage a Fully Broken enemy takes anyway.
+    assert!((uruk - 1.30 / 1.25).abs() < 1e-9, "one Full Break: 5% increased Physical damage taken, got x{uruk}");
     assert!(r(&broken_base) > 1.0, "PoB2's Fully Broken config zeroes enemy Armour");
 }
 
@@ -763,7 +775,7 @@ fn batch4_minion_supports_reach_the_minion() {
     let m = |e: &Phase2Evaluation, k: &str| minion_out(e, k) / minion_out(&base, k);
     println!("skeletal reaver: crazed off x{} on x{}, tecrod speed off x{} on x{}", m(&cz0, "AverageDamage"), m(&cz1, "AverageDamage"), m(&tc0, "Speed"), m(&tc1, "Speed"));
     assert_eq!(m(&cz0, "AverageDamage"), 1.0);
-    assert!((m(&cz1, "AverageDamage") - 1.3).abs() < 0.005, "Crazed Minions: 30% more damage if Revived Recently");
+    assert!((m(&cz1, "AverageDamage") - 1.4).abs() < 0.005, "Crazed Minions: 40% more damage if Revived Recently");
     assert_eq!(m(&tc0, "Speed"), 1.0);
     assert!((m(&tc1, "Speed") - 1.4).abs() < 1e-9, "Tecrod's Revenge: 40% increased attack and cast speed while undying");
 }
@@ -784,32 +796,32 @@ fn batch4_steadfast_and_frostfire() {
     println!("incinerate ignite dps: base {} frostfire {} | frozen base {} frozen frostfire {}", ig(&base), ig(&ff0), ig(&frozen), ig(&ff1));
     assert!(ig(&base) > 0.0);
     assert_eq!(ig(&ff0), ig(&base), "Frostfire needs a Frozen Unique enemy");
-    // PoB2 maps Frostfire's "50% more vs Frozen"; the native stat adds "25% more vs Frozen Unique".
+    // 25% more against Frozen enemies plus 25% more per Freeze consumption, and a Unique enemy's
+    // Freeze is consumed 3 times: 1 + 4 x 25%.
     let ff = ig(&ff1) / ig(&frozen);
-    assert!((ff - 1.5 * 1.25).abs() < 0.01, "Frostfire vs a Frozen Unique: x1.5 x1.25, got x{ff}");
+    assert!((ff - 2.0).abs() < 0.01, "Frostfire vs a Frozen Unique: x2, got x{ff}");
 }
 
 /// Every batch 4 support stat translates (no unmapped leftovers) into the documented mod.
 #[test]
 fn batch4_support_stats_translate() {
     for (eff, stat, name) in [
-        ("SupportGambleshotPlayer", "support_gambleshot_projectile_damage_+%_final", "Damage"),
         ("SupportElementalArmamentPlayerThree", "support_elemental_armament_attack_damage_+%_final_per_elemental_ailment_on_target", "Damage"),
-        ("SupportFrostfirePlayer", "support_frostfire_ignite_effect_+%_final_vs_frozen_unique_enemies", "AilmentMagnitude"),
+        ("SupportFrostfirePlayer", "support_frostfire_ignite_effect_+%_final_per_freeze_consumption", "AilmentMagnitude"),
         ("SupportVarashtasBlessingPlayer", "support_djinn_lineage_damage_+%_final_per_different_command_in_last_8_seconds", "Damage"),
         ("SupportCrazedMinionsPlayer", "support_crazed_minions_minion_damage_+%_final_if_revived_recently", "MinionModifier"),
         ("SupportTecrodsRevengePlayer", "support_last_gasp_attack_and_cast_speed_+%_while_undying", "MinionModifier"),
-        ("SupportPracticalMagicPlayer", "support_stunning_magic_grant_spell_damage_+%_buff_on_heavy_stunning", "Damage"),
+        ("SupportPracticalMagicPlayer", "support_stunning_magic_grant_spell_damage_+%_final_buff_on_heavy_stunning", "Damage"),
         ("SupportSteadfastPlayer", "support_steadfast_stun_threshold_+%_final_while_channelling", "StunThreshold"),
         ("SupportSteadfastPlayerTwo", "support_steadfast_ailment_threshold_+%_final_while_channelling", "AilmentThreshold"),
         ("SupportBrittleArmourPlayer", "freeze_applies_%_physical_damage_taken_as_armour_break", "Condition:CanArmourBreak"),
-        ("SupportRendingApexPlayer", "final_strike_attack_damage_%_dealt_as_armour_break", "Condition:CanArmourBreak"),
+        ("SupportRendingApexPlayer", "final_strike_apply_X_armour_break_on_hit", "Condition:CanArmourBreak"),
         ("SupportUruksSmeltingPlayer", "support_demolisher_physical_damage_taken_+%_on_fully_armour_breaking_up_to_20%", "PhysicalDamageTaken"),
         ("SupportAbidingHexPlayer", "support_consume_power_charge_to_gain_curse_duration_+%_final", "Duration"),
-        ("SupportThrillOfTheKillPlayer", "support_thrill_of_the_kill_buff_grant_%_added_lightning_attack_damage", "DamageGainAsLightning"),
+        ("SupportThrillOfTheKillPlayer", "support_thrill_of_the_kill_buff_grant_%_added_lightning_damage", "DamageGainAsLightning"),
         ("SupportThrillOfTheKillPlayerTwo", "support_thrill_of_the_kill_buff_shock_chance_+%", "EnemyShockChance"),
         ("SupportCirelsCultivationPlayer", "area_of_effect_+%_per_totem_in_radius_from_support_greatwood", "AreaOfEffect"),
-        ("SupportEncroachingGroundPlayer", "support_ground_effect_area_of_effect_+%_final_per_second", "AreaOfEffect"),
+        ("SupportEncroachingGroundPlayer", "support_ground_effect_radius_+%_final_per_second", "AreaOfEffect"),
         ("SupportVruunsInevitability", "area_of_effect_+%_per_combo_stack", "AreaOfEffect"),
     ] {
         let (mods, unmapped) = translate_effect(eff);
@@ -820,13 +832,11 @@ fn batch4_support_stats_translate() {
     assert!(skill_data_value(&mods, "gloryRequiredMorePct").is_some_and(|v| v < 0.0), "Daresso's Passion: less Glory required");
 }
 
-/// The skill type ids the vs-unique gate hardcodes match the pack's catalog.
+/// The skill type id the Meta Energy query hardcodes matches the pack's catalog.
 #[test]
 fn hardcoded_skill_type_ids_match_the_catalog() {
-    use pob2_calc::mechanics::active_skills::{SKILL_TYPE_ATTACK, SKILL_TYPE_GRANTED_BY_SUPPORT};
-    let types = &skill_catalog().skill_types;
-    assert_eq!(types.id("Attack").map(f64::from), Some(SKILL_TYPE_ATTACK));
-    assert_eq!(types.id("SkillGrantedBySupport").map(f64::from), Some(SKILL_TYPE_GRANTED_BY_SUPPORT));
+    use pob2_calc::mechanics::poe2_stats::SKILL_TYPE_META;
+    assert_eq!(skill_catalog().skill_types.id("Meta"), Some(SKILL_TYPE_META));
 }
 
 /// PoB2 PR #2609: ordinary passive block chance and max block chance apply to blockable spell
@@ -1140,17 +1150,19 @@ fn poe2_1_0_redesigned_supports_brutality_culling_impale_work() {
     assert!((minion_out(&boss_cull, "CullMultiplier") - (100.0 / 95.0)).abs() < 1e-6, "Culling Strike II must apply 5% Unique cull multiplier");
     assert!(minion_out(&boss_cull, "CombinedDPS") > minion_out(&boss_base, "CombinedDPS") * 1.05, "Culling Strike II must boost boss CombinedDPS");
 
-    // 4. Rage III on a melee minion without innate Rage (Skeletal Warrior) in 1.0: defaults to
-    // sustained max Rage (30 -> +30% more Attack Damage) and respects explicit overrides (15, 0).
+    // 4. Rage III on a melee minion without innate Rage (Skeletal Warrior): Rage comes from the
+    // "Minion Rage" config (none by default, at most 30 -> 30% more Attack Damage).
     let warrior = ("Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill", "SummonSkeletalWarriorsPlayer", "Skeletal Warrior Minion");
     let rage3 = ("Metadata/Items/Gems/SupportGemRageThree", "SupportRagePlayerThree", "Rage III");
     let w_base = eval_10(&[skill(warrior, &[], "")], ConfigOverrides::default());
     let w_dps = minion_out(&w_base, "CombinedDPS");
     let r_default = eval_10(&[skill(warrior, &[rage3], "")], ConfigOverrides::default());
+    let r_max = eval_10(&[skill(warrior, &[rage3], "")], cfg(&[("multiplierMinionRage", num(99.0))]));
     let r_15 = eval_10(&[skill(warrior, &[rage3], "")], cfg(&[("multiplierMinionRage", num(15.0))]));
     let r_0 = eval_10(&[skill(warrior, &[rage3], "")], cfg(&[("multiplierMinionRage", num(0.0))]));
-    assert_eq!(minion_out(&r_default, "Rage"), 30.0, "Rage III defaults to max Rage (30) when unset in 1.0");
-    assert!((minion_out(&r_default, "CombinedDPS") / w_dps - 1.30).abs() < 0.03, "Rage III at 30 Rage must give ~+30% DPS (got {:.4})", minion_out(&r_default, "CombinedDPS") / w_dps);
+    assert_eq!(minion_out(&r_default, "Rage"), 0.0, "no Rage is assumed");
+    assert_eq!(minion_out(&r_max, "Rage"), 30.0, "capped at maximum Rage");
+    assert!((minion_out(&r_max, "CombinedDPS") / w_dps - 1.30).abs() < 0.03, "Rage III at 30 Rage must give ~+30% DPS (got {:.4})", minion_out(&r_max, "CombinedDPS") / w_dps);
     assert_eq!(minion_out(&r_15, "Rage"), 15.0, "explicit multiplierMinionRage=15 must override Rage to 15");
     assert_eq!(minion_out(&r_0, "Rage"), 0.0, "explicit multiplierMinionRage=0 must override Rage to 0");
     assert!(minion_out(&r_15, "CombinedDPS") > minion_out(&r_0, "CombinedDPS") * 1.14, "15 Rage must beat 0 Rage by ~15%");
@@ -1231,4 +1243,10 @@ fn poe2_1_0_redesigned_supports_brutality_culling_impale_work() {
         "Second socketed spell must scale Demon Magus damage from +15% to +30% more (expected {:.4}x, got {dm_ratio:.4}x)",
         1.30 / 1.15
     );
+}
+/// Every config option PoB2 applies has a rule, except the listed ones: Path of Exile 1's Glorious
+/// Madness, settings of the config tab itself, and the boss skill damage presets.
+#[test]
+fn config_options_without_a_rule_are_the_known_ones() {
+    assert_eq!(common::game().config.options_without_rules(), ["touchedDebuffsCount", "enemySizePreset", "multiplierArmourBreak", "enemyIsBoss", "presetBossSkills"]);
 }

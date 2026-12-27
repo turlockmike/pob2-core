@@ -253,15 +253,6 @@ fn parse_slow_and_debuff(s: &str) -> Option<Vec<Mod>> {
 
 /// Meta Energy, Remnants pickup/effect, Glory generation, Banners, Seals, and Invocations.
 fn parse_meta_remnant_glory_banner(s: &str) -> Option<Vec<Mod>> {
-    // "Meta Skills gain <N>% increased/reduced Energy"
-    if let Some(r) = s.strip_prefix("meta skills gain ") {
-        let (n, r) = take_pct(r)?;
-        let r = r.strip_prefix(' ')?;
-        let (sign, r) = take_inc_red(r)?;
-        if r == " energy" {
-            return Some(vec![Mod::num("MetaEnergyGain", ModKind::Inc, sign * n)]);
-        }
-    }
     // "Remnants can be collected from <N>% further away"
     if let Some(r) = s.strip_prefix("remnants can be collected from ") {
         let (n, r) = take_pct(r)?;
@@ -307,14 +298,6 @@ fn parse_meta_remnant_glory_banner(s: &str) -> Option<Vec<Mod>> {
             if r == " after you leave the area" {
                 return Some(vec![Mod::num("BannerLingerDuration", ModKind::Base, n)]);
             }
-        }
-    }
-    if let Some(r) = s.strip_prefix("banners also grant ") {
-        let (n, r) = take_pct(r)?;
-        if r == " of life regenerated per second to affected targets" {
-            let mut m = Mod::num("LifeRegenPercent", ModKind::Base, n);
-            m.tags.push(Tag::condition("BannerActive"));
-            return Some(vec![m]);
         }
     }
     // "Sealed Skills have <N>% increased/reduced Seal gain frequency"
@@ -860,10 +843,6 @@ mod tests {
         let m = try_parse("Debuffs you inflict have 16% increased Slow Magnitude").unwrap();
         assert_eq!(m[0].name, "EnemySlowMagnitude");
         assert_eq!(m[0].number(), Some(16.0));
-
-        let m = try_parse("Meta Skills gain 15% increased Energy").unwrap();
-        assert_eq!(m[0].name, "MetaEnergyGain");
-        assert_eq!(m[0].number(), Some(15.0));
 
         let m = try_parse("Remnants can be collected from 50% further away").unwrap();
         assert_eq!(m[0].name, "RemnantPickupRange");
