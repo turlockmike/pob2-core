@@ -437,8 +437,12 @@ fn parse_charges_combo_volatility_rage(s: &str) -> Option<Vec<Mod>> {
             }
         }
     }
-    // "Minions Gain <N>% of <From> Damage as [Extra ]<To> Damage" (e.g. Entropic Incarnation)
-    if let Some(r) = s.strip_prefix("minions gain ") {
+    // "[Minions ]Gain <N>% of <From> Damage as [Extra ]<To> Damage" (e.g. Entropic Incarnation)
+    if let Some((is_minion, r)) = s
+        .strip_prefix("minions gain ")
+        .map(|r| (true, r))
+        .or_else(|| s.strip_prefix("gain ").map(|r| (false, r)))
+    {
         if let Some((n, r)) = take_pct(r) {
             if let Some(r) = r.strip_prefix(" of ") {
                 let (from, r) = if let Some(rest) = r.strip_prefix("physical damage as ") {
@@ -463,11 +467,14 @@ fn parse_charges_combo_volatility_rage(s: &str) -> Option<Vec<Mod>> {
                     };
                     if let Some(to) = to {
                         let inner = Mod::num(&format!("{from}DamageGainAs{to}"), ModKind::Base, n);
-                        return Some(vec![Mod::new(
-                            "MinionModifier",
-                            ModKind::List,
-                            ModValue::List(ListPayload::Wrapped { inner: Box::new(inner), fields: Default::default() }),
-                        )]);
+                        if is_minion {
+                            return Some(vec![Mod::new(
+                                "MinionModifier",
+                                ModKind::List,
+                                ModValue::List(ListPayload::Wrapped { inner: Box::new(inner), fields: Default::default() }),
+                            )]);
+                        }
+                        return Some(vec![inner]);
                     }
                 }
             }
@@ -2491,6 +2498,8 @@ mod tests {
         assert_eq!(cf.len(), 2);
         let ei = try_parse("minions gain 10% of physical damage as chaos damage").unwrap();
         assert_eq!(ei[0].name, "MinionModifier");
+        let ei_inner = try_parse("gain 10% of physical damage as chaos damage").unwrap();
+        assert_eq!((ei_inner[0].name.as_str(), ei_inner[0].number()), ("PhysicalDamageGainAsChaos", Some(10.0)));
         assert_eq!(cf[1].name, "HasNoBaseReservation");
         assert!(es_stun[0].tags.iter().any(|t| t.kind == Some(TagKind::PercentStat) && t.str("stat") == Some("EnergyShield") && t.num("percent") == Some(15.0)));
         assert_eq!(try_parse("add 12% of maximum energy shield to your ailment threshold").unwrap()[0].name, "AilmentThreshold");
