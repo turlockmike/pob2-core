@@ -422,8 +422,8 @@ mod tests {
 		<PlayerStat value="1234.5" stat="Life"/>
 	</Build>
 	<Tree activeSpec="2">
-		<Spec treeVersion="0_5" nodes="1,2"><Sockets><Socket itemId="9" nodeId="7"/></Sockets></Spec>
-		<Spec nodes="10,20,30,40" treeVersion="0_5">
+		<Spec treeVersion="1_0" nodes="1,2"><Sockets><Socket itemId="9" nodeId="7"/></Sockets></Spec>
+		<Spec nodes="10,20,30,40" treeVersion="1_0">
 			<Sockets><Socket itemId="3" nodeId="77"/></Sockets>
 		</Spec>
 	</Tree>
@@ -479,7 +479,7 @@ Base
 </PathOfBuilding2>"#;
 
     fn names(version: &str) -> Option<Arc<NodeNames>> {
-        assert_eq!(version, "0_5");
+        assert_eq!(version, "1_0");
         Some(Arc::new(HashMap::from([(20, "Polymathy".to_string()), (40, "Zealot's Oath".to_string()), (2, "Other Spec".to_string())])))
     }
 
@@ -509,7 +509,7 @@ Leather Belt</Item><Slot name="Belt" itemId="5"/></Items></PathOfBuilding>"#;
 
     #[test]
     fn survives_broken_input() {
-        for xml in ["", "<", "<Build", "<Build mainSocketGroup=\"9\"><Skills><Skill><Gem nameSpec=\"A\"", "&#xZZ; <Item id=\"1\">Rarity: UNIQUE", "<Spec nodes='1,2' treeVersion='0_5'>"] {
+        for xml in ["", "<", "<Build", "<Build mainSocketGroup=\"9\"><Skills><Skill><Gem nameSpec=\"A\"", "&#xZZ; <Item id=\"1\">Rarity: UNIQUE", "<Spec nodes='1,2' treeVersion='1_0'>"] {
             parse(xml, |_| None);
         }
         assert_eq!(unescape("a &amp; b &#65;&#x42; &bogus; &"), "a & b AB &bogus; &");

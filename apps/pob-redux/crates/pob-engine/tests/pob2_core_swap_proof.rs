@@ -11,10 +11,10 @@ fn moonlaif_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../fixtures/moonlaif.char.json")
 }
 
-fn test_cfg_0_5() -> EngineConfig {
-    let pack_0_5 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/poe2-0_5.pack");
-    if pack_0_5.is_file() {
-        std::env::set_var("POB2_PACK", &pack_0_5);
+fn test_cfg() -> EngineConfig {
+    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/poe2-1_0.pack");
+    if pack.is_file() {
+        std::env::set_var("POB2_PACK", &pack);
     }
     let user_dir = std::env::temp_dir().join(format!("pob-redux-pob2core-{}", std::process::id()));
     EngineConfig { pob_root: PathBuf::new(), user_dir, cache_dir: None, data_dir: None }
@@ -22,7 +22,7 @@ fn test_cfg_0_5() -> EngineConfig {
 
 #[test]
 fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
-    let cfg = test_cfg_0_5();
+    let cfg = test_cfg();
     let handle = EngineHandle::spawn(cfg.clone());
     handle.wait_ready().expect("engine booted");
 
@@ -36,7 +36,7 @@ fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
     let ver = handle.call("version", Value::Null).unwrap().result;
     assert_eq!(ver["game"], "poe2");
     let tree_versions = ver["treeVersions"].as_array().expect("treeVersions array");
-    assert!(tree_versions.iter().any(|v| v == "0_5"), "treeVersions missing 0_5: {tree_versions:?}");
+    assert!(tree_versions.iter().any(|v| v == "1_0"), "treeVersions missing 1_0: {tree_versions:?}");
 
     // 2. Load moonlaif.char.json directly via PoB Redux's `load_build_file`.
     let moonlaif = moonlaif_path();
@@ -48,7 +48,7 @@ fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
     assert_eq!(info["className"], "Witch");
     assert_eq!(info["ascendClassName"], "Lich");
     assert_eq!(info["level"], 97);
-    assert_eq!(info["treeVersion"], "0_5");
+    assert_eq!(info["treeVersion"], "1_0");
 
     // 3. Stats & Sidebar (exact parity with moonlaif oracle anchors).
     let stats = handle
@@ -56,22 +56,22 @@ fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
         .unwrap()
         .result["stats"]
         .clone();
-    assert_eq!(stats["Life"].as_f64(), Some(1747.0));
-    assert_eq!(stats["EnergyShield"].as_f64(), Some(10404.0));
-    assert_eq!(stats["Spirit"].as_f64(), Some(451.0));
-    assert!(stats["TotalEHP"].as_f64().unwrap() > 30000.0);
+    assert_eq!(stats["Life"].as_f64(), Some(1837.0));
+    assert_eq!(stats["EnergyShield"].as_f64(), Some(9712.0));
+    assert_eq!(stats["Spirit"].as_f64(), Some(462.0));
+    assert!((stats["TotalEHP"].as_f64().unwrap() / 29212.54634060557 - 1.0).abs() < 1e-6, "PoB2 0.28.1: {}", stats["TotalEHP"]);
     assert!(stats["FullDPS"].as_f64().unwrap() > 100000.0);
 
     let sidebar = handle.call("get_sidebar", Value::Null).unwrap().result;
     let rows = sidebar["rows"].as_array().unwrap();
-    assert!(rows.iter().any(|r| r["stat"] == "Life" && r["rhs"] == "1747"), "sidebar missing Life=1747");
-    assert!(rows.iter().any(|r| r["stat"] == "EnergyShield" && r["rhs"] == "10404"), "sidebar missing ES=10404");
+    assert!(rows.iter().any(|r| r["stat"] == "Life" && r["rhs"] == "1837"), "sidebar missing Life=1837");
+    assert!(rows.iter().any(|r| r["stat"] == "EnergyShield" && r["rhs"] == "9712"), "sidebar missing ES=9712");
     assert!(rows.iter().any(|r| r["stat"] == "FullDPS"), "sidebar missing FullDPS");
 
     // 4. Passive tree state, hover delta, allocate/deallocate, undo/redo.
     let tree = handle.call("get_tree_state", Value::Null).unwrap().result;
-    assert_eq!(tree["treeVersion"], "0_5");
-    assert_eq!(tree["allocatedNodeCount"], 128);
+    assert_eq!(tree["treeVersion"], "1_0");
+    assert_eq!(tree["allocatedNodeCount"], 148);
     assert_eq!(tree["sockets"].as_array().unwrap().len(), 5);
     assert!(!tree["grantedNodes"].as_array().unwrap().is_empty(), "anoint granted node expected");
 
@@ -84,11 +84,11 @@ fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
     assert!(compare["changes"].as_u64().unwrap() >= 1);
 
     let after_dealloc = handle.call("dealloc_node", json!({ "id": 17229 })).unwrap().result;
-    assert_eq!(after_dealloc["allocatedNodeCount"], 127);
+    assert_eq!(after_dealloc["allocatedNodeCount"], 147);
     let after_undo = handle.call("tree_undo", Value::Null).unwrap().result;
-    assert_eq!(after_undo["allocatedNodeCount"], 128);
+    assert_eq!(after_undo["allocatedNodeCount"], 148);
     let after_redo = handle.call("tree_redo", Value::Null).unwrap().result;
-    assert_eq!(after_redo["allocatedNodeCount"], 127);
+    assert_eq!(after_redo["allocatedNodeCount"], 147);
     let _ = handle.call("tree_undo", Value::Null).unwrap();
 
     // 5. Skills & Items.
@@ -113,9 +113,9 @@ fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
         .unwrap()
         .result["stats"]
         .clone();
-    assert_eq!(stats_after["Life"].as_f64(), Some(1747.0));
-    assert_eq!(stats_after["EnergyShield"].as_f64(), Some(10404.0));
-    assert_eq!(stats_after["Spirit"].as_f64(), Some(451.0));
+    assert_eq!(stats_after["Life"].as_f64(), Some(1837.0));
+    assert_eq!(stats_after["EnergyShield"].as_f64(), Some(9712.0));
+    assert_eq!(stats_after["Spirit"].as_f64(), Some(462.0));
 
     // 7. Multi-threaded Node Power sweep through `pool::power_scan_with` (ZERO LuaJIT!).
     let pool = EnginePool::new(cfg, 8);
@@ -142,7 +142,7 @@ fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
 
 #[test]
 fn phase10_daily_driver_realism_combo_optimize_encyclopedia_clipboard_and_build_export() {
-    let cfg = test_cfg_0_5();
+    let cfg = test_cfg();
     let handle = EngineHandle::spawn(cfg);
     handle.wait_ready().expect("engine booted");
 
@@ -174,7 +174,7 @@ fn phase10_daily_driver_realism_combo_optimize_encyclopedia_clipboard_and_build_
         let _ = handle.call("tree_undo", Value::Null).unwrap();
     }
 
-    // 4. Offline PoE2 0.5.5 Encyclopedia + PoE1 Trap Checker
+    // 4. Offline PoE2 Encyclopedia + PoE1 Trap Checker
     let enc = handle.call("pob2_encyclopedia", json!({ "query": "deflect" })).unwrap().result;
     assert!(!enc["results"].as_array().unwrap().is_empty());
     let trap = handle.call("pob2_encyclopedia", json!({ "check_trap": "Spell Suppression" })).unwrap().result;
@@ -213,7 +213,7 @@ fn phase10_daily_driver_realism_combo_optimize_encyclopedia_clipboard_and_build_
         .iter()
         .filter_map(|x| x["worth"].as_f64())
         .fold(0.0_f64, f64::max);
-    assert!(max_support_worth > 50_000.0, "expected Infernal Legion support worth > 50k, got {max_support_worth}");
+    assert!((max_support_worth - 14_745.191018318481).abs() < 0.01, "best support worth changed: {max_support_worth}");
 
     let sb = handle.call("get_sidebar", json!({})).unwrap().result;
     let rows = sb["rows"].as_array().unwrap();

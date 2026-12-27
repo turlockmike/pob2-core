@@ -16,9 +16,7 @@ $CoreRoot = Split-Path -Parent (Split-Path -Parent $AppRoot)
 if ($env:POB2_PACK) {
     $PackPath = $env:POB2_PACK
 } else {
-    $Pack10 = Join-Path $CoreRoot "packs\poe2-1_0.pack"
-    $Pack05 = Join-Path $CoreRoot "packs\poe2-0_5.pack"
-    $PackPath = if (Test-Path $Pack10) { $Pack10 } else { $Pack05 }
+    $PackPath = Join-Path $CoreRoot "packs\poe2-1_0.pack"
 }
 if (-not (Test-Path $PackPath)) {
     throw "PoE2 data pack not found at '$PackPath'. Build it with 'pob2-ggpk' or set POB2_PACK to a valid .pack file."

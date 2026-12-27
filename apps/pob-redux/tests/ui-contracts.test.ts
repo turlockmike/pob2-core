@@ -54,7 +54,7 @@ describe("PoB Redux frontend rendering contracts", () => {
       max_x: 500,
       max_y: 500,
     };
-    const model = parseTree("0_5", JSON.stringify(raw));
+    const model = parseTree("1_0", JSON.stringify(raw));
     const n100 = model.nodes.get(100)!;
     const n101 = model.nodes.get(101)!;
     expect(n100.r).toBeGreaterThan(0);

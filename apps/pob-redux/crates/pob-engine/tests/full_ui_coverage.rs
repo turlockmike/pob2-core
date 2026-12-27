@@ -136,7 +136,7 @@ fn every_frontend_rpc_method_is_supported_100_percent() {
 #[test]
 fn standalone_pack_tree_json_and_keywords_without_pob_root() {
     let mut eng = boot_standalone("tree");
-    let tree = eng.call("tree_json", &json!({ "version": "0_5" })).expect("tree_json");
+    let tree = eng.call("tree_json", &json!({ "version": "1_0" })).expect("tree_json");
     let nodes = tree["nodes"].as_object().expect("nodes object");
     let groups = tree["groups"].as_array().expect("groups array");
     let classes = tree["classes"].as_array().expect("classes array");

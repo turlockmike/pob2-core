@@ -11,7 +11,7 @@ An **opt-in** full-featured desktop build planner UI (Tauri 2 + Svelte 5) powere
 - Rust toolchain (`rustup` / `cargo`)
 - [Bun](https://bun.sh/) (for compiling the Svelte 5 frontend)
 - Platform Tauri 2 system prerequisites (WebView2 on Windows, WebKitGTK on Linux, Xcode CLT on macOS)
-- A PoE2 data pack at `../../packs/poe2-0_5.pack` (or set `POB2_PACK`): run `python3 ../../tools/get-pack.py` or `cargo run --release -p pob2-ggpk -- build-pack` from the repo root (see [the root README](../../README.md#2-get-packspoe2-0_5pack-pick-any-one-option))
+- A PoE2 data pack at `../../packs/poe2-1_0.pack` (or set `POB2_PACK`): run `python3 ../../tools/get-pack.py` or `cargo run --release -p pob2-ggpk -- build-pack` from the repo root (see [the root README](../../README.md#2-get-packspoe2-1_0pack-pick-any-one-option))
 
 ## Build & Run
 
@@ -35,10 +35,10 @@ cargo build --release -p pob-redux
 
 ## PoE2-Native Features Powered by `pob2-core`
 
-- **Standalone Pack Passive Tree:** Renders directly from `packs/poe2-0_5.pack` with hover pathing, Weapon Set I/II support, keystone-radius jewels, and multi-threaded Node Power / Power Report heatmaps.
+- **Standalone Pack Passive Tree:** Renders directly from `packs/poe2-1_0.pack` with hover pathing, Weapon Set I/II support, keystone-radius jewels, and multi-threaded Node Power / Power Report heatmaps.
 - **Skills & Support Gem Optimizer:** Dimension-aware support gem DPS picker (`FullDPS`, `CombinedDPS`, `TotalDPS`, `AverageDamage`, `TotalDot`, `IgniteDPS`, `BleedDPS`, `TotalPoisonDPS`, `TotalEHP`), live hover comparison tooltips with 5-Dimension Scorecard, and an inline **Optimize Supports** beam solver right inside each socket group.
 - **Items, Runes, Anoints & Uniques:** Parallel unique stat-increase ranking, slot-filtered runes & crafting bases, Distilled Emotion anoints, and live equip/remove tooltip diffs.
-- **PoE2 Realism, Auto-Combo/APL & Encyclopedia:** 4-profile Survival Matrix, `TimeToOOM` & `0.5.5` Remnants, HitGeometry/Poise cycles, Auto-Combo/APL timelines, and offline PoE2 `0.5.5` mechanics lookup.
+- **PoE2 Realism, Auto-Combo/APL & Encyclopedia:** 4-profile Survival Matrix, `TimeToOOM` & Remnants, HitGeometry/Poise cycles, Auto-Combo/APL timelines, and offline PoE2 mechanics lookup.
 
 ## Verification
 

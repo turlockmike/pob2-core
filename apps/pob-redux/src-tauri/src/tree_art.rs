@@ -281,7 +281,7 @@ async fn download(app: &AppHandle, game: Game, pob_root: &Path) -> Status {
         .iter()
         .filter(|(rel, _)| {
             // Only skip offline entries if they actually exist on disk under pob_root; in standalone
-            // pob2-core mode there is no bundled TreeData/0_5/web folder, so fetch all of them once.
+            // pob2-core mode there is no bundled TreeData/<version>/web folder, so fetch all of them once.
             if !cat.from_pob_root || !cat.list.offline.contains(rel.as_str()) {
                 return true;
             }
@@ -348,7 +348,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn standalone_trees_dir_serves_1_0_and_0_5_manifest_without_pob_root() {
+    fn standalone_trees_dir_serves_1_0_and_the_shared_atlas_without_pob_root() {
         let trees_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../trees/poe2");
         assert!(trees_dir.join("art.json").is_file(), "missing trees/poe2/art.json");
         assert!(trees_dir.join("1_0/web/manifest.json").is_file(), "missing 1_0/web/manifest.json");
@@ -362,6 +362,8 @@ mod tests {
             Some(Located::Path(p)) => assert!(p.is_file()),
             other => panic!("expected static Path for 1_0 skills.webp, got {:?}", other.is_some()),
         }
+        // art.json lists the downloadable atlas; it keeps the version it was drawn for, and the 1_0
+        // manifest takes its group, jewel and frame art from it.
         match locate_with_dirs(None, None, empty_root, Some(&trees_dir), "TreeData/0_5/web/manifest.json") {
             Some(Located::Bytes { bytes, mime }) => {
                 assert_eq!(mime, "application/json");

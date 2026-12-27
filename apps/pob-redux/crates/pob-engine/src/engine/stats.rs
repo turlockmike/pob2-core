@@ -310,7 +310,6 @@ impl Engine {
                             | "item.unsupported_hook"
                             | "config.unsupported_option"
                             | "config.unknown_option"
-                            | "config.quest_unmatched"
                             | "calc.output_unavailable"
                             | "skill.invalid_stat_set"
                             | "minion.level_table_exhausted"

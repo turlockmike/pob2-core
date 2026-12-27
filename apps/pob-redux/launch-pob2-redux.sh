@@ -9,12 +9,12 @@ CORE_ROOT="$(cd "${APP_DIR}/../.." && pwd)"
 export POB_REDUX_GAME="poe2"
 unset POB_REDUX_POB_ROOT
 
-if [[ -z "${POB2_PACK:-}" && -f "${CORE_ROOT}/packs/poe2-0_5.pack" ]]; then
-  export POB2_PACK="${CORE_ROOT}/packs/poe2-0_5.pack"
+if [[ -z "${POB2_PACK:-}" && -f "${CORE_ROOT}/packs/poe2-1_0.pack" ]]; then
+  export POB2_PACK="${CORE_ROOT}/packs/poe2-1_0.pack"
 fi
 
 if [[ -z "${POB2_PACK:-}" || ! -f "${POB2_PACK}" ]]; then
-  echo "PoE2 data pack not found at ${CORE_ROOT}/packs/poe2-0_5.pack." >&2
+  echo "PoE2 data pack not found at ${CORE_ROOT}/packs/poe2-1_0.pack." >&2
   echo "Download it from repo root with: python3 tools/get-pack.py" >&2
   echo "Or build from local PoE2 with: cargo run --release -p pob2-ggpk -- build-pack" >&2
   exit 1

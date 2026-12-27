@@ -427,7 +427,7 @@ export type CommunitySort = "new" | "top" | "updated" | "match";
 export interface CommunityBuild {
   slug: string;
   game: CommunityGame;
-  /** The build's passive tree version, such as `0_5`; `patch_name` is its label, such as "0.5". */
+  /** The build's passive tree version, such as `1_0`; `patch_name` is its label, such as "1.0". */
   patch: string;
   patch_name: string;
   class: string;

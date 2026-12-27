@@ -27,7 +27,7 @@ mod tree;
 
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
-    /// Directory containing PoB2 assets (`TreeData/0_5/tree.json`, sprites) or a `packs/` dir.
+    /// Directory containing PoB2 assets (`TreeData/1_0/tree.json`, sprites) or a `packs/` dir.
     pub pob_root: PathBuf,
     /// User directory holding `Path of Building (PoE2)/Builds/`.
     pub user_dir: PathBuf,
@@ -74,46 +74,39 @@ const POE2_SLOT_ORDER: &[(&str, &str, Option<u8>)] = &[
 struct SharedPack {
     pack: Arc<Pack>,
     pack_path: PathBuf,
-    rules_dir: PathBuf,
 }
 
 static SHARED_PACK: OnceLock<std::result::Result<SharedPack, String>> = OnceLock::new();
 
-const PACK_FILENAMES: [&str; 2] = ["poe2-1_0.pack", "poe2-0_5.pack"];
+const PACK_FILENAME: &str = "poe2-1_0.pack";
 
-fn push_dir_packs(candidates: &mut Vec<PathBuf>, dir: &Path) {
-    for name in PACK_FILENAMES {
-        candidates.push(dir.join(name));
-    }
-}
-
-fn resolve_pack_and_rules(cfg: &EngineConfig) -> Result<&'static SharedPack> {
+fn resolve_pack(cfg: &EngineConfig) -> Result<&'static SharedPack> {
     let res = SHARED_PACK.get_or_init(|| {
         let mut candidates: Vec<PathBuf> = Vec::new();
         if let Ok(p) = std::env::var("POB2_PACK") {
             let pb = PathBuf::from(p);
             if pb.is_dir() {
-                push_dir_packs(&mut candidates, &pb);
+                candidates.push(pb.join(PACK_FILENAME));
             } else {
                 candidates.push(pb);
             }
         }
         if !cfg.pob_root.as_os_str().is_empty() {
-            push_dir_packs(&mut candidates, &cfg.pob_root.join("packs"));
-            push_dir_packs(&mut candidates, &cfg.pob_root);
+            candidates.push(cfg.pob_root.join("packs").join(PACK_FILENAME));
+            candidates.push(cfg.pob_root.join(PACK_FILENAME));
         }
         // In-repo layout: apps/pob-redux/target/{release,debug}/pob-redux -> ../../../../packs/
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
-                push_dir_packs(&mut candidates, &dir.join("packs"));
-                push_dir_packs(&mut candidates, dir);
-                push_dir_packs(&mut candidates, &dir.join("../../packs"));
-                push_dir_packs(&mut candidates, &dir.join("../../../../packs"));
+                candidates.push(dir.join("packs").join(PACK_FILENAME));
+                candidates.push(dir.join(PACK_FILENAME));
+                candidates.push(dir.join("../../packs").join(PACK_FILENAME));
+                candidates.push(dir.join("../../../../packs").join(PACK_FILENAME));
             }
         }
         // Compile-time repo fallback: apps/pob-redux/crates/pob-engine -> ../../../../packs/
-        push_dir_packs(&mut candidates, &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs"));
-        push_dir_packs(&mut candidates, Path::new("packs"));
+        candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs").join(PACK_FILENAME));
+        candidates.push(Path::new("packs").join(PACK_FILENAME));
 
         let discovered = candidates
             .into_iter()
@@ -121,14 +114,10 @@ fn resolve_pack_and_rules(cfg: &EngineConfig) -> Result<&'static SharedPack> {
             .or_else(|| pob2_cli::discovery::discover(None).chosen.map(|c| c.path));
 
         let pack_path = discovered.ok_or_else(|| {
-            "could not locate a PoE2 data pack (packs/poe2-1_0.pack or packs/poe2-0_5.pack; download via `python3 tools/get-pack.py` or build locally, or set POB2_PACK)".to_string()
+            "could not locate a PoE2 data pack (packs/poe2-1_0.pack; download via `python3 tools/get-pack.py` or build locally, or set POB2_PACK)".to_string()
         })?;
-        let rules_dir = pack_path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from("."));
         let pack = Pack::open(&pack_path).map_err(|e| format!("failed to open {}: {e:?}", pack_path.display()))?;
-        Ok(SharedPack { pack: Arc::new(pack), pack_path, rules_dir })
+        Ok(SharedPack { pack: Arc::new(pack), pack_path })
     });
     res.as_ref().map_err(|e| Error::Other(e.clone()))
 }
@@ -205,15 +194,10 @@ impl Engine {
     pub fn boot(cfg: EngineConfig) -> Result<Self> {
         let t0 = Instant::now();
         let _ = std::fs::create_dir_all(&cfg.user_dir);
-        let shared = resolve_pack_and_rules(&cfg)?;
+        let shared = resolve_pack(&cfg)?;
         let workers = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4);
         let opts = EngineOptions {
             pack_path: Some(shared.pack_path.display().to_string()),
-            rules_dir: if shared.pack.has_embedded_rules() {
-                None
-            } else {
-                Some(shared.rules_dir.clone())
-            },
             workers,
             ..EngineOptions::default()
         };
