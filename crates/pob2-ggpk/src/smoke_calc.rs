@@ -94,7 +94,7 @@ pub const SMOKE_METRICS: &[&str] = &[
 fn embedded_rules(ref_pack: &Pack) -> Result<(ModParser, Vec<u8>), String> {
     let parser = ref_pack.embedded_parser_rules().map_err(|e| e.to_string())?.ok_or("the reference pack has no parser_rules")?;
     let config = ref_pack.embedded_config_rules().map_err(|e| e.to_string())?.ok_or("the reference pack has no config_rules")?;
-    let parser = ModParser::from_rules_bytes(&parser).map_err(|e| format!("parse parser rules: {e:?}"))?;
+    let parser = ModParser::from_rules_bytes(parser).map_err(|e| format!("parse parser rules: {e:?}"))?;
     Ok((parser, config.to_vec()))
 }
 

@@ -794,7 +794,7 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
     let (tag_counts, inferred) = crate::affinity::item_tag_multipliers(&st.items);
     let reads_tags = |m: &Mod| m.tags.iter().any(|t| t.str("var").is_some_and(|v| v.starts_with("AffinityItem")));
     if !inferred.is_empty() && st.item_mods.iter().any(reads_tags) {
-        st.diagnostics.push(Diagnostic::info(crate::affinity::INFERRED_TAGS, CAP05, &inferred.join(", "), "these items carry no modifier tags, so their Affinity count is an estimate from their wording"));
+        st.diagnostics.push(Diagnostic::info(crate::affinity::INFERRED_TAGS, CAP05, inferred.join(", "), "these items carry no modifier tags, so their Affinity count is an estimate from their wording"));
     }
     st.multipliers.extend(tag_counts);
     wildwood_empowerments(game, parser, &tree_db, &mut st);

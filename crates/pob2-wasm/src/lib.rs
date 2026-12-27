@@ -240,7 +240,7 @@ mod tests {
             json!({ "topic": "Runic Ward" }),
             json!({ "check_trap": "Acrobatics dodges spells" }),
             json!({ "check_trap": "Spell Block cap" }),
-            json!({ "status": "1.0" }),
+            json!({ "status": "Redesigned" }),
         ] {
             let got = serde_json::to_string(&eng.call("encyclopedia", params.clone()).unwrap()).unwrap();
             let p: pob2_sdk::EncyclopediaParams = serde_json::from_value(params.clone()).unwrap();

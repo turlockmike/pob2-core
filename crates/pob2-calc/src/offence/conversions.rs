@@ -557,7 +557,7 @@ pub(super) fn apply_offence_conversions(off: &mut Off<'_, '_>) {
             for row in &rows {
                 let mut m = row.clone();
                 m.name = stat.into();
-                m.keyword_flags = m.keyword_flags | keywords;
+                m.keyword_flags |= keywords;
                 if percent != 100.0 {
                     m.value = ModValue::from_lit(&pob2_mods::Lit::Num(libm::floor(m.number().unwrap_or(0.0) * percent / 100.0)));
                 }

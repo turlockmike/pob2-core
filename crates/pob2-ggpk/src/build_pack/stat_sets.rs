@@ -145,7 +145,9 @@ fn merge(own: &SetRow, base: Option<&SetRow>, remove_stats: &[String], label: &s
     let mut remove = remove_stats.to_vec();
     let mut pos = Positions::default();
     let mut flags: Vec<String> = Vec::new();
-    let mut rows: Vec<(Vec<Option<(f64, u32)>>, Map<String, J>, i32)> = Vec::new();
+    /// The stat values with their interpolation kind, further level fields, and the gem level.
+    type ResolvedLevel = (Vec<Option<(f64, u32)>>, Map<String, J>, i32);
+    let mut rows: Vec<ResolvedLevel> = Vec::new();
     for (i, lvl) in own.levels.iter().enumerate() {
         let none = LevelRow::default();
         let b = inherited.levels.get(i).unwrap_or(&none);
