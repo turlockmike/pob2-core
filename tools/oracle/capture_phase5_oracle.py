@@ -3,7 +3,7 @@
 
 USAGE
   tools/oracle/capture_phase5_oracle.py              capture both snapshots (generates missing XML fixtures)
-  tools/oracle/capture_phase5_oracle.py --regen      rebuild every Phase 5 XML fixture (p5_01..p5_07) first
+  tools/oracle/capture_phase5_oracle.py --regen      rebuild every Phase 5 XML fixture (p5_01..p5_08) first
   tools/oracle/capture_phase5_oracle.py --only moonlaif|adversarial
   tools/oracle/capture_phase5_oracle.py --check      re-capture live and require the stored snapshots to be reproduced
                                                      byte-for-byte (content minus capture_time/timing/diagnostics); adversarial
@@ -18,7 +18,7 @@ membership (calcs.calcFullDPS: mainOutput roll-up, direct totals, best-ailment s
 player defence estimations (calcs.buildDefenceEstimations) and the breakdown provenance anchors (ModDB:Tabulate).
 Outputs:
   fixtures/snapshots/moonlaif.phase5.oracle.json      moonlaif x saved/mapping/pinnacle/uber, Full DPS {4, 8}, all, saved
-  fixtures/adversarial/phase5_adversarial.oracle.json the 7 unseen Phase 5 adversarial builds (p5_01..p5_07)
+  fixtures/adversarial/phase5_adversarial.oracle.json the 8 Phase 5 adversarial builds (p5_01..p5_08)
   fixtures/adversarial/<id>.xml / .construct.json     XML built from phase5_adversarial.recipes.json
 The Lua oracle process is restarted every RESTART_EVERY units (moonlaif variants / adversarial builds) so upstream
 PoB2's per-build Lua memory growth (copyTableSafe) never reaches the earlyoom threshold.
@@ -412,7 +412,7 @@ def selftest():
         bad["content_sha256"] = S.content_hash(bad)
         check(f"{key} flagged", any(word in p for p in validate(S.dumps(bad))))
     r = load_recipes(ADV_RECIPES)
-    check(f"{ADV_RECIPES}: 7 builds p5_01..p5_07", [b["id"][:5] for b in r["builds"]] == [f"p5_0{i}" for i in range(1, 8)])
+    check(f"{ADV_RECIPES}: 8 builds p5_01..p5_08", [b["id"][:5] for b in r["builds"]] == [f"p5_0{i}" for i in range(1, 9)])
     check("restart cadence is 2 units", RESTART_EVERY == 2)
     labels = ["A", "B", "C"]
     check("labels resolve to 1-based indices", resolve(labels, "C") == 3 and resolve(labels, 7) == 7)
