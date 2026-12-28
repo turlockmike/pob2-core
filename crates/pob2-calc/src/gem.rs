@@ -541,6 +541,44 @@ fn install_poe2_1_0_1_heart_of_ice(cat: &mut SkillCatalog) {
     }
 }
 
+/// PoE2 1.0.1 reduced `Subjugation` (`SupportRefractionPlayerThree`) maximum Elemental Exposure
+/// from `80%` (at 40,000 Armour) to `50%` (at 25,000 Armour), while the pack statMap may still
+/// carry the pre-1.0.1 cap.
+fn install_poe2_1_0_1_subjugation_cap(cat: &mut SkillCatalog) {
+    const STAT: &str = "support_tempered_valour_banner_applies_%_elemental_exposure_per_1000_armour";
+    fn clamp_entry(entry: &mut StatMapEntry) {
+        for item in &mut entry.items {
+            match item {
+                StatMapItem::Mod(m) => {
+                    for tag in &mut m.tags {
+                        if tag.kind == Some(TagKind::PerStat) && tag.str("stat") == Some("Armour") {
+                            if let Some(lim) = tag.num("limit") {
+                                let capped = if tag.flag("limitTotal") {
+                                    lim.signum() * lim.abs().min(50.0)
+                                } else {
+                                    lim.min(25.0)
+                                };
+                                tag.params.insert("limit".into(), Lit::Num(capped));
+                            }
+                        }
+                    }
+                }
+                StatMapItem::Group(g) => clamp_entry(g),
+            }
+        }
+    }
+    if let Some(e) = cat.global_stat_map.get_mut(STAT) {
+        clamp_entry(e);
+    }
+    if let Some(eff) = cat.effects.get_mut("SupportRefractionPlayerThree") {
+        for ss in &mut eff.stat_sets {
+            if let Some(e) = ss.stat_map.get_mut(STAT) {
+                clamp_entry(e);
+            }
+        }
+    }
+}
+
 /// Decode one stat set.
 fn decode_stat_set(v: &J, effect_id: &str) -> StatSet {
     let mut levels = BTreeMap::new();
@@ -702,6 +740,7 @@ impl SkillCatalog {
         cat.global_stat_map = details.stat_map.to_json(syms).as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), decode_stat_map_entry(x, "SkillStatMap"))).collect()).unwrap_or_default();
         install_stat_map_fallbacks(&mut cat.global_stat_map);
         install_poe2_1_0_1_heart_of_ice(&mut cat);
+        install_poe2_1_0_1_subjugation_cap(&mut cat);
         for g in &pack.skills().gems {
             let mut gem = GemData {
                 id: s(g.id),

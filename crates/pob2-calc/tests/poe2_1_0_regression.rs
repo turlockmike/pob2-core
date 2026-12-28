@@ -3373,4 +3373,35 @@ Has 2 Charm Slots
     assert!((num(&r3, "ChaosResist") - (bare_chaos + 45.0)).abs() < 1e-6, "Amethyst must give +45 ChaosRes");
     assert!((num(&r3, "EffectiveMovementSpeedMod") - 1.30).abs() < 0.01, "Quicksilver must give 30% MS, got {}", num(&r3, "EffectiveMovementSpeedMod"));
     assert!(num(&r3, "LifeRegenRecovery") > bare_regen, "Sulphur while Stationary must grant Consecrated Ground LifeRegen");
+
+    // 5. PoE2 1.0.1 Subjugation Exposure cap: 2% per 1000 Armour, capped at 50% (25k Armour, not 40k).
+    let subj_stat = "support_tempered_valour_banner_applies_%_elemental_exposure_per_1000_armour";
+    let subj_entry = cat
+        .effect("SupportRefractionPlayerThree")
+        .and_then(|e| e.stat_sets.first())
+        .and_then(|ss| cat.stat_map(ss, subj_stat))
+        .expect("Subjugation stat_map entry");
+    let mut found_cap = false;
+    fn check_cap(e: &pob2_calc::gem::StatMapEntry, found: &mut bool) {
+        for item in &e.items {
+            match item {
+                pob2_calc::gem::StatMapItem::Mod(m) => {
+                    for t in &m.tags {
+                        if t.kind == Some(pob2_mods::TagKind::PerStat) && t.str("stat") == Some("Armour") {
+                            let lim = t.num("limit").expect("Subjugation PerStat Armour limit");
+                            if t.flag("limitTotal") {
+                                assert!(lim.abs() <= 50.0 + 1e-6, "Subjugation limitTotal must be <= 50, got {lim}");
+                            } else {
+                                assert!(lim <= 25.0 + 1e-6, "Subjugation PerStat count limit must be <= 25 (50% exposure), got {lim}");
+                            }
+                            *found = true;
+                        }
+                    }
+                }
+                pob2_calc::gem::StatMapItem::Group(g) => check_cap(g, found),
+            }
+        }
+    }
+    check_cap(subj_entry, &mut found_cap);
+    assert!(found_cap, "Subjugation PerStat Armour cap must be present");
 }
