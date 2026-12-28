@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 use pob2_data::Diagnostic;
 use pob2_model::BuildDoc;
-use pob2_mods::{ActorCtx, Mod, ModDB, ModKind, QueryConfig};
+use pob2_mods::{ActorCtx, Mod, ModDB, ModKind, QueryConfig, Tag};
 
 use buffs::{extra_auras, flask_outputs, merge_charms, merge_flasks};
 use enemy::{apply_enemy_modifiers, slot_bonus_effects};
@@ -40,7 +40,6 @@ use crate::config::ConfigContext;
 use crate::constants::{GameData};
 use crate::equipment::{EquipmentState, EquippedSlot};
 use crate::tree::{NodeInput, TreeInput};
-use crate::CAP08;
 
 /// Buff mode (`calcsInput.misc_buffMode`; the main env always uses `Effective`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -643,8 +642,107 @@ pub(crate) fn perform_before_attribs_core2(env: &mut Env<'_>) {
             }
         }
     }
-    if env.flag(&["MagebloodEquipped"]) {
-        env.diagnostics.push(Diagnostic::warning("calc.unsupported_hook", CAP08, "Mageblood", "Mageblood legacy effects are not modelled"));
+    apply_mageblood_legacies(env);
+}
+
+/// PoE2 1.0 `Mageblood` (`Utility Belt`): expands each distinct `LegacyOf<Flask>` modifier once,
+/// scaling every active Legacy by `1 + duplicates * (MagesLegacyEffect / 100.0)` (integer-floored
+/// per PoE2 stat truncation). Duplicate copies of the same Legacy do not apply their base bonus
+/// twice; each extra copy beyond the first increments `duplicates` by 1.
+fn apply_mageblood_legacies(env: &mut Env<'_>) {
+    if !env.flag(&["MagebloodEquipped"]) {
+        return;
+    }
+    const LEGACIES: &[&str] = &[
+        "Amethyst",
+        "Basalt",
+        "Bismuth",
+        "Diamond",
+        "Gold",
+        "Granite",
+        "Jade",
+        "Quicksilver",
+        "Ruby",
+        "Sapphire",
+        "Silver",
+        "Stibnite",
+        "Sulphur",
+        "Topaz",
+    ];
+    let mut active: Vec<&str> = Vec::new();
+    let mut duplicates: u32 = 0;
+    for &name in LEGACIES {
+        let key = format!("LegacyOf{name}");
+        let count = libm::floor(env.sum(ModKind::Base, &[key.as_str()]) + 0.5).max(0.0) as u32;
+        if count > 0 {
+            duplicates += count - 1;
+            active.push(name);
+        }
+    }
+    if active.is_empty() {
+        return;
+    }
+    let eff_per_dup = env.sum(ModKind::Inc, &["MagesLegacyEffect"]);
+    let scale = (1.0 + (duplicates as f64) * (eff_per_dup / 100.0)).max(0.0);
+    let scaled = |base: f64| libm::floor(base * scale + 1e-9);
+
+    for name in active {
+        let src = format!("Mageblood: Legacy of {name}");
+        match name {
+            "Amethyst" => {
+                env.new_mod(Mod::num("ChaosResist", ModKind::Base, scaled(45.0)), &src);
+            }
+            "Basalt" => {
+                env.new_mod(Mod::num("Armour", ModKind::Inc, scaled(150.0)), &src);
+            }
+            "Bismuth" => {
+                env.new_mod(Mod::num("ElementalResist", ModKind::Base, scaled(45.0)), &src);
+            }
+            "Diamond" => {
+                env.new_mod(Mod::num("CritChance", ModKind::Inc, scaled(75.0)), &src);
+            }
+            "Gold" => {
+                env.new_mod(Mod::num("LootRarity", ModKind::Inc, scaled(45.0)), &src);
+            }
+            "Granite" => {
+                env.new_mod(Mod::num("Armour", ModKind::Base, scaled(2000.0)), &src);
+            }
+            "Jade" => {
+                env.new_mod(Mod::num("Evasion", ModKind::Base, scaled(2000.0)), &src);
+            }
+            "Quicksilver" => {
+                env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, scaled(30.0)), &src);
+            }
+            "Ruby" => {
+                env.new_mod(Mod::num("FireResist", ModKind::Base, scaled(60.0)), &src);
+                env.new_mod(Mod::num("FireResistMax", ModKind::Base, scaled(5.0)), &src);
+            }
+            "Sapphire" => {
+                env.new_mod(Mod::num("ColdResist", ModKind::Base, scaled(60.0)), &src);
+                env.new_mod(Mod::num("ColdResistMax", ModKind::Base, scaled(5.0)), &src);
+            }
+            "Silver" => {
+                let v = scaled(30.0);
+                env.new_mod(Mod::num("Speed", ModKind::Inc, v), &src);
+                env.new_mod(Mod::num("WarcrySpeed", ModKind::Inc, v), &src);
+                env.new_mod(Mod::num("TotemPlacementSpeed", ModKind::Inc, v), &src);
+            }
+            "Stibnite" => {
+                env.new_mod(Mod::num("Evasion", ModKind::Inc, scaled(150.0)), &src);
+            }
+            "Sulphur" => {
+                env.new_mod(Mod::num("Damage", ModKind::Inc, scaled(60.0)), &src);
+                env.new_mod(
+                    Mod::flag("Condition:OnConsecratedGround").tag(Tag::condition("Stationary")),
+                    &src,
+                );
+            }
+            "Topaz" => {
+                env.new_mod(Mod::num("LightningResist", ModKind::Base, scaled(60.0)), &src);
+                env.new_mod(Mod::num("LightningResistMax", ModKind::Base, scaled(5.0)), &src);
+            }
+            _ => {}
+        }
     }
 }
 

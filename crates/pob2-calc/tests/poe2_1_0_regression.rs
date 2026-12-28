@@ -3275,3 +3275,102 @@ Implicits: 0
         &pool.names[..pool.names.len().min(15)]
     );
 }
+
+/// Regression: PoE2 1.0 `Mageblood` (`Utility Belt`) expands each distinct `Legacy of <Flask>`
+/// once and scales every active Legacy by `1 + duplicates * (MagesLegacyEffect / 100)` with PoE2
+/// integer flooring (no double-counting duplicates).
+#[test]
+fn poe2_1_0_mageblood_legacies_and_duplicate_scaling() {
+    let pack = open_1_0_pack();
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let eval_belt = |lines: &str, extra_config: &str| {
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Duelist" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: UNIQUE
+Mageblood
+Utility Belt
+Item Level: 82
+Implicits: 2
+Has 2 Charm Slots
+20% of Flask Recovery applied Instantly
+{lines}
+    </Item>
+    <ItemSet id="1"><Slot name="Belt" itemId="1"/></ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1"><Gem enabled="true" nameSpec="Spark" level="10" quality="0"/></Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="0" nodes=""/></Tree>
+  <Config activeConfigSet="1"><ConfigSet id="1">{extra_config}</ConfigSet></Config>
+</PathOfBuilding2>"#
+        );
+        let doc = pob2_model::import(&xml, Some(&pack), &Default::default()).unwrap();
+        let opts = Phase2Options {
+            build: BuildOptions::default(),
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+
+    let num = |snap: &BaseSnapshot, k: &str| snap.base_eval.player.get(k).unwrap_or(0.0);
+
+    // Baseline bare character (no Mageblood)
+    let bare = eval_belt("", "");
+    let bare_fire = num(&bare, "FireResist");
+    let bare_chaos = num(&bare, "ChaosResist");
+    let bare_regen = num(&bare, "LifeRegenRecovery");
+
+    // 1. 0 duplicates: Gold (45% IIR) + Bismuth (+45% EleRes) + Granite (+2000 Arm) + Basalt (150% inc Arm)
+    //    scale = 1.0 => IIR = 45, Armour = 2000 * (1 + 1.50) = 5000, EleRes += 45
+    let r0 = eval_belt(
+        "All Mage's Legacies have 50% increased effect per duplicate Mage's Legacy you have\n\
+         Legacy of Gold\nLegacy of Bismuth\nLegacy of Granite\nLegacy of Basalt",
+        "",
+    );
+    assert!((num(&r0, "LootRarity") - 45.0).abs() < 1e-6, "0 dup Gold must give 45% IIR, got {}", num(&r0, "LootRarity"));
+    assert!((num(&r0, "Armour") - 5000.0).abs() < 1e-6, "0 dup Granite+Basalt must give 5000 Armour, got {}", num(&r0, "Armour"));
+    assert!((num(&r0, "FireResist") - (bare_fire + 45.0)).abs() < 1e-6, "0 dup Bismuth must give +45 FireRes");
+
+    // 2. 1 duplicate @ 50%: 2x Gold + Bismuth + Granite
+    //    scale = 1.50 => Gold = floor(45*1.5)=67 (NOT 90!), Bismuth = +67, Granite = +3000
+    let r1 = eval_belt(
+        "All Mage's Legacies have 50% increased effect per duplicate Mage's Legacy you have\n\
+         Legacy of Gold\nLegacy of Gold\nLegacy of Bismuth\nLegacy of Granite",
+        "",
+    );
+    assert!((num(&r1, "LootRarity") - 67.0).abs() < 1e-6, "1 dup @ 50% 2x Gold must give 67% IIR, got {}", num(&r1, "LootRarity"));
+    assert!((num(&r1, "Armour") - 3000.0).abs() < 1e-6, "1 dup @ 50% Granite must give 3000 Armour, got {}", num(&r1, "Armour"));
+    assert!((num(&r1, "ColdResist") - (bare_fire + 67.0)).abs() < 1e-6, "1 dup @ 50% Bismuth must give +67 ColdRes");
+
+    // 3. 2 duplicates @ 44%: 2x Gold + 2x Ruby => scale = 1.88
+    //    Gold = floor(45*1.88)=84, Ruby = +floor(60*1.88)=+112 FireRes & +floor(5*1.88)=+9 Max FireRes (84% cap)
+    let r2 = eval_belt(
+        "All Mage's Legacies have 44% increased effect per duplicate Mage's Legacy you have\n\
+         +50% to Fire Resistance\n\
+         Legacy of Gold\nLegacy of Gold\nLegacy of Ruby\nLegacy of Ruby",
+        "",
+    );
+    assert!((num(&r2, "LootRarity") - 84.0).abs() < 1e-6, "2 dup @ 44% Gold must give 84% IIR, got {}", num(&r2, "LootRarity"));
+    assert!((num(&r2, "FireResist") - 84.0).abs() < 1e-6, "2 dup @ 44% Ruby must raise FireResist cap to 84%, got {}", num(&r2, "FireResist"));
+
+    // 4. Amethyst (+45 Chaos), Quicksilver (30% MS), Sulphur (Consecrated Ground while Stationary)
+    let r3 = eval_belt(
+        "All Mage's Legacies have 50% increased effect per duplicate Mage's Legacy you have\n\
+         Legacy of Amethyst\nLegacy of Quicksilver\nLegacy of Sulphur\nLegacy of Silver",
+        r#"<Input name="conditionStationary" number="1"/>"#,
+    );
+    assert!((num(&r3, "ChaosResist") - (bare_chaos + 45.0)).abs() < 1e-6, "Amethyst must give +45 ChaosRes");
+    assert!((num(&r3, "EffectiveMovementSpeedMod") - 1.30).abs() < 0.01, "Quicksilver must give 30% MS, got {}", num(&r3, "EffectiveMovementSpeedMod"));
+    assert!(num(&r3, "LifeRegenRecovery") > bare_regen, "Sulphur while Stationary must grant Consecrated Ground LifeRegen");
+}
