@@ -1216,9 +1216,24 @@ pub fn perform_after_buffs(env: &mut Env<'_>, fx: Option<&SkillEffects>) {
     });
 }
 
-/// After the player's `doActorCharges` / `doActorMisc`: the same for the minion.
+/// After the player's `doActorCharges` / `doActorMisc`: propagate Presence-based `AllyRageRegen`
+/// (`Bloodvial of Komaki` / `Warlord Berserker`, gated on player `Condition:GainedRageRecently`)
+/// into minion `RageRegen` / `Condition:CanGainRage`, then run minion charges and misc buffs.
 pub fn perform_after_misc(env: &mut Env<'_>) {
+    let ally_rage_regen = if env.flag(&["SelfAurasCannotAffectAllies"]) {
+        0.0
+    } else {
+        env.sum(ModKind::Base, &["AllyRageRegen"])
+    };
     with_minion_env(env, |m| {
+        if ally_rage_regen > 0.0 && !m.flag(&["HiddenMonster"]) {
+            let src = "Allies in Presence";
+            m.player.add_mod(crate::perform::sourced(Mod::num("RageRegen", ModKind::Base, ally_rage_regen), src));
+            m.player.add_mod(crate::perform::sourced(Mod::flag("Condition:CanGainRage"), src));
+            if m.sum(ModKind::Base, &["MaximumRage"]) <= 0.0 {
+                m.player.add_mod(crate::perform::sourced(Mod::num("MaximumRage", ModKind::Base, 30.0), "Base"));
+            }
+        }
         crate::perform::charges(m);
         crate::perform::misc_buffs(m);
     });
@@ -1552,7 +1567,7 @@ pub(crate) fn build_cached_minion_base(env: &mut Env<'_>, fx: Option<&SkillEffec
         ]) || env.player.has_mod(
             ModKind::Base,
             &q,
-            &["TakenFromSpectresBeforeYou", "TakenFromCompanionBeforeYou", "TakenFromCompanionBeforeYouFromDeflected"],
+            &["TakenFromSpectresBeforeYou", "TakenFromCompanionBeforeYou", "TakenFromCompanionBeforeYouFromDeflected", "AllyRageRegen"],
         ) || (setup.companion
             && env.player.has_mod(
                 ModKind::Base,
@@ -1645,6 +1660,7 @@ pub(crate) fn build_cached_minion_base(env: &mut Env<'_>, fx: Option<&SkillEffec
         let ((), misc_read) = pob2_mods::ReadTrace::scope(|| {
             perform_after_misc(env);
         });
+        extra_aura_read.merge(&misc_read);
         minion_self_read.merge(&misc_read);
 
         let st_mid = env.minion.as_ref().expect("just installed");

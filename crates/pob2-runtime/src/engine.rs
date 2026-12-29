@@ -1652,6 +1652,108 @@ Completely Fictional Unparsed Line For Test</Item>
     }
 
     #[test]
+    fn komaki_ally_rage_regen_propagates_to_minions_and_squire_and_clears_padding_flag() {
+        let e = calc_engine();
+        let base_build = |with_komaki: bool, extra_cfg: &str| {
+            let komaki_line = if with_komaki {
+                "\nAllies in your Presence Regenerate 3 Rage per second if you have gained Rage Recently"
+            } else {
+                ""
+            };
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Blood Sceptre
+Rattling Sceptre
+Implicits: 0{komaki_line}</Item>
+    <Item id="2">Rarity: RARE
+Test Staff
+Sinister Quarterstaff
+Physical Damage: 250-400
+Critical Hit Chance: 13%
+Attacks per Second: 1.30
+Implicits: 0</Item>
+    <ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet>
+    <ItemSet id="2" title="Squire"><Slot name="Weapon 1" itemId="2"/></ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem enabled="true" nameSpec="Summon Squire" level="20" quality="0"/>
+      <Gem enabled="true" nameSpec="Whirling Assault" level="20" quality="0"/>
+    </Skill>
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem enabled="true" nameSpec="Skeletal Warrior" level="20" quality="0"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes=""/></Tree>
+  <Config activeConfigSet="1"><ConfigSet id="1">{extra_cfg}</ConfigSet></Config>
+</PathOfBuilding2>"#
+            )
+        };
+
+        // 1. Without GainedRageRecently, Komaki must NOT grant free Rage to Squire or minions.
+        e.load(&base_build(false, ""), None).unwrap();
+        let squire_base = e.call("summary", json!({ "main": 1 })).unwrap()["minion"]["CombinedDPS"].as_f64().unwrap();
+        assert!(squire_base > 0.0);
+
+        e.load(&base_build(true, ""), None).unwrap();
+        let squire_komaki_idle = e.call("summary", json!({ "main": 1 })).unwrap()["minion"]["CombinedDPS"].as_f64().unwrap();
+        assert!(
+            (squire_komaki_idle - squire_base).abs() < 1e-6,
+            "Komaki without GainedRageRecently must not grant Squire Rage: base={squire_base} idle={squire_komaki_idle}"
+        );
+
+        // 2. With GainedRageRecently active (explicit config OR player RageRegen), Komaki grants
+        //    Squire full 30% MORE Rage damage.
+        e.load(&base_build(true, r#"<Input name="conditionGainedRageRecently" boolean="true"/>"#), None).unwrap();
+        let squire_komaki_active = e.call("summary", json!({ "main": 1 })).unwrap()["minion"]["CombinedDPS"].as_f64().unwrap();
+        let squire_ratio = squire_komaki_active / squire_base;
+        assert!(
+            (squire_ratio - 1.30).abs() < 0.02,
+            "Komaki with GainedRageRecently must grant Squire 30% MORE Rage DPS: ratio={squire_ratio:.4}"
+        );
+
+        let player_regen_xml = base_build(true, "").replace(
+            "Allies in your Presence Regenerate 3 Rage per second if you have gained Rage Recently",
+            "Regenerate 2 Rage per second\nAllies in your Presence Regenerate 3 Rage per second if you have gained Rage Recently",
+        );
+        e.load(&player_regen_xml, None).unwrap();
+        let squire_via_player_regen = e.call("summary", json!({ "main": 1 })).unwrap()["minion"]["CombinedDPS"].as_f64().unwrap();
+        let squire_regen_ratio = squire_via_player_regen / squire_base;
+        assert!(
+            (squire_regen_ratio - 1.30).abs() < 0.02,
+            "Player RageRegen must satisfy GainedRageRecently for Komaki Squire Rage: ratio={squire_regen_ratio:.4}"
+        );
+
+        // 3. Regular attack minion (Skeletal Warrior) receives RageRegen & 30% MORE Rage hit damage
+        //    (>=1.30x post-armour Phys DPS) when active, and 0 Rage bonus when Komaki is absent.
+        let m_cfg = r#"<Input name="conditionGainedRageRecently" boolean="true"/><Input name="multiplierMinionRage" number="30"/>"#;
+        e.load(&base_build(false, m_cfg), None).unwrap();
+        let warrior_no_komaki = e.call("summary", json!({ "main": 2 })).unwrap()["minion"]["CombinedDPS"].as_f64().unwrap();
+        assert!(warrior_no_komaki > 0.0);
+
+        e.load(&base_build(true, m_cfg), None).unwrap();
+        let warrior_with_komaki = e.call("summary", json!({ "main": 2 })).unwrap()["minion"]["CombinedDPS"].as_f64().unwrap();
+        let warrior_ratio = warrior_with_komaki / warrior_no_komaki;
+        assert!(
+            (1.29..=1.36).contains(&warrior_ratio),
+            "Komaki with GainedRageRecently + multiplierMinionRage=30 must grant Skeletal Warrior 30% MORE Rage DPS (plus Phys armour penetration): ratio={warrior_ratio:.4}"
+        );
+
+        // 4. `calc.rs` padding check recognizes `AllyRageRegen` (does not flag `multiplierRage`).
+        e.load(&base_build(true, r#"<Input name="multiplierRage" number="20"/>"#), None).unwrap();
+        let s = e.call("summary", json!({ "main": 1 })).unwrap();
+        let pflags = s["checks"]["padding_flags"].as_array().unwrap();
+        assert!(
+            !pflags.iter().any(|f| f["var"] == "multiplierRage"),
+            "Komaki AllyRageRegen must satisfy multiplierRage source check: {pflags:?}"
+        );
+    }
+
+    #[test]
     fn rank_listings_ranks_builds_pareto_frontier_and_detects_better_but_break() {
         let e = calc_engine();
         let xml = r#"<?xml version="1.0" encoding="UTF-8"?>

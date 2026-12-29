@@ -743,6 +743,27 @@ impl ConfigContext {
                         }
                     }
                 }
+                "multiplierMinionRage" => {
+                    if let ConfigValue::Number(n) = val {
+                        if n > 0.0 {
+                            let inner = sourced(
+                                Mod::num("Multiplier:RageStack", ModKind::Base, n)
+                                    .tag(Tag::new(pob2_mods::TagKind::Other("IgnoreCond".into())))
+                                    .tag(Tag::condition("Combat"))
+                                    .tag(Tag::condition("CanGainRage")),
+                                "Config",
+                            );
+                            player.push(sourced(
+                                Mod::new(
+                                    "MinionModifier",
+                                    ModKind::List,
+                                    ModValue::List(ListPayload::Wrapped { inner: Box::new(inner), fields: BTreeMap::new() }),
+                                ),
+                                "Config",
+                            ));
+                        }
+                    }
+                }
                 // `conditionEnemyArmourBroken` is handled natively in `mechanics::conditions::armour_break_mods`.
                 "resistancePenalty" | "enemyLevel" | "conditionEnemyArmourBroken" => {}
                 _ if o.apply_hook.is_some() => {

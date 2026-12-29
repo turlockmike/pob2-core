@@ -758,7 +758,9 @@ fn rules_base(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "skills have {num}% chance to not remove elemental infusions but still count as consuming them if you've lost an archon buff in the past {num} seconds" => {
             vec![c(b("InfusionNotRemovedChance", a), "LostArchonRecently"), b("LostArchonWindow", d)]
         }
-        "{num} maximum stacks of puppet master" => vec![b("PuppetMasterMaxStacks", a)],
+        // Unified with `poe2_ext_tree.rs` (`MaxPuppetMasterStacks`); Puppet Master's base per-stack
+        // buff/cap/duration is not yet defined in `packs/poe2-1_0.pack` (leave calc wiring for exact pack verification).
+        "{num} maximum stacks of puppet master" => vec![b("MaxPuppetMasterStacks", a)],
         "{num} to maximum number of spectral spirits" => vec![b("ActiveSpectralSpiritLimit", a)],
         "{num}% chance for mace slam skills you use yourself to cause an additional aftershock" => vec![b("AftershockChance", a).with_flags(ModFlags::MACE)],
         "{num}% chance for remnants you pick up to count as picking up an additional remnant" => vec![b("RemnantDoublePickupChance", a)],
@@ -1477,7 +1479,12 @@ mod tests {
         let m = p("Critical Hits with this weapon inflicts Corrupted Blood on Hit equal to 24% of Damage Dealt").unwrap();
         assert_eq!((m[0].name.as_str(), m[0].number()), ("WeaponCritCorruptedBloodPercent", Some(24.0)));
         let m = p("Allies in your Presence Regenerate 3 Rage per second if you have gained Rage Recently").unwrap();
-        assert_eq!((m[0].name.as_str(), m[0].number()), ("AllyRageRegen", Some(3.0)));
+        assert_eq!((m[0].name.as_str(), m[0].number(), m[0].tags.clone()), ("AllyRageRegen", Some(3.0), vec![Tag::condition("GainedRageRecently")]));
+        // Unified canonical name with `poe2_ext_tree.rs` (`MaxPuppetMasterStacks`)
+        let pm_item = p("+3 maximum stacks of Puppet Master").unwrap();
+        let pm_tree = crate::poe2_ext_tree::try_parse("+1 maximum stacks of puppet master").unwrap();
+        assert_eq!((pm_item[0].name.as_str(), pm_item[0].kind.clone(), pm_item[0].number()), ("MaxPuppetMasterStacks", ModKind::Base, Some(3.0)));
+        assert_eq!(pm_item[0].name, pm_tree[0].name);
         let m = p("Bolts Pierce 1 additional target").unwrap();
         assert_eq!((m[0].name.as_str(), m[0].number()), ("PierceCount", Some(1.0)));
         let m = p("Ambushing Hits with this Weapon inflict Corrupted Blood on Hit equal to 30% of Damage dealt").unwrap();

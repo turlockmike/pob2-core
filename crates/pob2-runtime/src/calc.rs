@@ -531,7 +531,7 @@ fn detect_padding_flags(doc: &BuildDoc, e1: &BuildEvaluation, e2: &Phase2Evaluat
     if cfg.user_set.contains("multiplierRage") {
         if let Some(ConfigValue::Number(n)) = cfg.input.get("multiplierRage") {
             if *n > 0.0 {
-                let has_src = corpus.has_mod(&["RageOnHit", "RageRegen", "AlliesGainRage", "RageOnMeleeHit"])
+                let has_src = corpus.has_mod(&["RageOnHit", "RageRegen", "AllyRageRegen", "RageOnMeleeHit"])
                     || corpus.has_gem_containing(&["rage", "berserk", "raging cry", "ancestral cry"])
                     || corpus.has_text_matching(|t| {
                         t.contains("rage") && (t.contains("gain") || t.contains("grant") || t.contains("regenerate") || t.contains("per second") || t.contains("on hit") || t.contains("on melee"))

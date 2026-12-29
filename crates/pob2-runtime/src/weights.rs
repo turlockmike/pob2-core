@@ -193,6 +193,8 @@ fn weapon_category_from_item_type(item_type: &str) -> Option<(&'static str, &'st
         "dagger" => Some(("weapon.dagger", "Bloodletting Dagger", SlotArchetype::AttackWeapon)),
         "claw" => Some(("weapon.claw", "Arced Claw", SlotArchetype::AttackWeapon)),
         "flail" => Some(("weapon.flail", "Abyssal Flail", SlotArchetype::AttackWeapon)),
+        "talisman" => Some(("weapon.talisman", "Wildwood Talisman", SlotArchetype::AttackWeapon)),
+        "trap" => Some(("weapon.trap", "Masterwork Trap", SlotArchetype::AttackWeapon)),
         "focus" => Some(("armour.focus", "Tasalian Focus", SlotArchetype::Armour)),
         "shield" | "tower shield" | "crest shield" | "targe" => Some(("armour.shield", "Omen Crest Shield", SlotArchetype::Armour)),
         "buckler" => Some(("armour.buckler", "Painted Buckler", SlotArchetype::Armour)),
@@ -320,6 +322,8 @@ pub fn resolve_slot(raw: &str) -> Result<SlotMeta, ErrorObject> {
         "dagger" => base_meta("Weapon 1", "weapon.dagger", "Bloodletting Dagger", SlotArchetype::AttackWeapon),
         "claw" => base_meta("Weapon 1", "weapon.claw", "Arced Claw", SlotArchetype::AttackWeapon),
         "flail" => base_meta("Weapon 1", "weapon.flail", "Abyssal Flail", SlotArchetype::AttackWeapon),
+        "talisman" => base_meta("Weapon 1", "weapon.talisman", "Wildwood Talisman", SlotArchetype::AttackWeapon),
+        "trap" => base_meta("Weapon 1", "weapon.trap", "Masterwork Trap", SlotArchetype::AttackWeapon),
         "weapon" | "weapon 1" | "mainhand" | "main-hand" => SlotMeta {
             is_generic_weapon: true,
             ..base_meta("Weapon 1", "weapon", "Cultist Greathammer", SlotArchetype::AttackWeapon)
@@ -352,7 +356,7 @@ pub fn resolve_slot(raw: &str) -> Result<SlotMeta, ErrorObject> {
         },
         _ => {
             return Err(ErrorObject::bad_args(format!(
-                "unsupported slot {raw:?}; expected one of all, gear, jewels, squire, amulet, helmet, gloves, boots, body, belt, ring, ring 2, jewel, sapphire, ruby, emerald, focus, shield, buckler, quiver, sceptre, wand, staff, bow, crossbow, quarterstaff, spear, mace, sword, axe, dagger, claw, flail, weapon, weapon 2, squire-weapon, squire-gloves, squire-boots, squire-helmet, squire-body, squire-shield"
+                "unsupported slot {raw:?}; expected one of all, gear, jewels, squire, amulet, helmet, gloves, boots, body, belt, ring, ring 2, jewel, sapphire, ruby, emerald, focus, shield, buckler, quiver, sceptre, wand, staff, bow, crossbow, quarterstaff, spear, mace, sword, axe, dagger, claw, flail, talisman, trap, weapon, weapon 2, squire-weapon, squire-gloves, squire-boots, squire-helmet, squire-body, squire-shield"
             )));
         }
     };
@@ -869,7 +873,7 @@ fn probe_defs(meta: &SlotMeta, traits: &BuildTraits) -> Vec<ProbeDef> {
         SlotArchetype::SquireArmour => squire_armour_probes(meta),
         SlotArchetype::Jewel => jewel_probes(meta, traits),
         SlotArchetype::Quiver => quiver_probes(),
-        SlotArchetype::AttackWeapon => attack_weapon_probes(),
+        SlotArchetype::AttackWeapon => attack_weapon_probes(meta),
     }
 }
 
@@ -915,7 +919,7 @@ fn defensive_probes(meta: &SlotMeta, traits: &BuildTraits) -> Vec<ProbeDef> {
         defs.push(ProbeDef { stat_key: "minion_crit", label: "Minion Crit Chance", mod_line: "Minions have 30% increased Critical Hit Chance", unit: 30.0, trade_id: "explicit.stat_491450213", max_weight: 6.0 });
         defs.push(ProbeDef { stat_key: "minion_crit_dmg", label: "Minion Crit Damage Bonus", mod_line: "Minions have 25% increased Critical Damage Bonus", unit: 25.0, trade_id: "explicit.stat_1854213750", max_weight: 6.0 });
         defs.push(ProbeDef { stat_key: "minion_dmg", label: "Minion % Damage", mod_line: "Minions deal 25% increased Damage", unit: 25.0, trade_id: "explicit.stat_1589917703", max_weight: 6.0 });
-        defs.push(ProbeDef { stat_key: "minion_as", label: "Minion Attack & Cast Speed", mod_line: "Minions have 10% increased Attack Speed", unit: 10.0, trade_id: "explicit.stat_3091578504", max_weight: 8.0 });
+        defs.push(ProbeDef { stat_key: "minion_as", label: "Minion Attack & Cast Speed", mod_line: "Minions have 10% increased Attack and Cast Speed", unit: 10.0, trade_id: "explicit.stat_3091578504", max_weight: 8.0 });
     }
     if !traits.uses_minions && matches!(meta.pob_slot, "Ring 1" | "Ring 2") {
         // PoE2 1.0.1 buffed Ring % Elemental/Chaos Damage (6 tiers up to T1 35-40%, midpoint 37.5%).
@@ -936,6 +940,10 @@ fn defensive_probes(meta: &SlotMeta, traits: &BuildTraits) -> Vec<ProbeDef> {
     }
     if meta.can_roll_minion_levels && traits.uses_minions {
         defs.push(ProbeDef { stat_key: "minion_lvl", label: "+Minion Skill Levels", mod_line: "+1 to Level of all Minion Skills", unit: 1.0, trade_id: "explicit.stat_2162097452", max_weight: 45.0 });
+    }
+    if meta.trade_category == "armour.focus" && traits.uses_minions {
+        // PoE2 1.0 Focus rolls +1 to Level of all Minion Skills as an Amanamu Desecrated Prefix (`ilvl 65`).
+        defs.push(ProbeDef { stat_key: "desec_minion_lvl", label: "+Minion Skill Levels (Desecrated)", mod_line: "+1 to Level of all Minion Skills", unit: 1.0, trade_id: "desecrated.stat_2162097452", max_weight: 45.0 });
     }
     if meta.can_roll_spell_levels && !traits.uses_minions {
         defs.push(ProbeDef { stat_key: "spell_lvl", label: "+Spell Skill Levels", mod_line: "+1 to Level of all Spell Skills", unit: 1.0, trade_id: "explicit.stat_124131830", max_weight: 45.0 });
@@ -1113,7 +1121,7 @@ fn jewel_probes(meta: &SlotMeta, traits: &BuildTraits) -> Vec<ProbeDef> {
             defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "15% increased Critical Hit Chance", unit: 15.0, trade_id: "explicit.stat_587431675", max_weight: 8.0 });
         }
         if is_sapphire || is_ruby {
-            defs.push(ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "+15% to Critical Damage Bonus", unit: 15.0, trade_id: "explicit.stat_3556824919", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "15% increased Critical Damage Bonus", unit: 15.0, trade_id: "explicit.stat_3556824919", max_weight: 8.0 });
             defs.push(ProbeDef { stat_key: "aoe", label: "Area of Effect", mod_line: "8% increased Area of Effect", unit: 8.0, trade_id: "explicit.stat_280731498", max_weight: 6.0 });
         }
     }
@@ -1127,8 +1135,8 @@ fn quiver_probes() -> Vec<ProbeDef> {
         ProbeDef { stat_key: "bow_dmg", label: "% Increased Bow Damage", mod_line: "30% increased Damage with Bow Skills", unit: 30.0, trade_id: "explicit.stat_1241625305", max_weight: 6.0 },
         ProbeDef { stat_key: "proj_speed", label: "Projectile Speed", mod_line: "20% increased Projectile Speed", unit: 20.0, trade_id: "explicit.stat_3759663284", max_weight: 6.0 },
         ProbeDef { stat_key: "attack_speed", label: "Attack Speed", mod_line: "10% increased Attack Speed", unit: 10.0, trade_id: "explicit.stat_681332047", max_weight: 10.0 },
-        ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_587431675", max_weight: 6.0 },
-        ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "+25% to Critical Damage Bonus", unit: 25.0, trade_id: "explicit.stat_3556824919", max_weight: 6.0 },
+        ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance for Attacks", mod_line: "25% increased Critical Hit Chance for Attacks", unit: 25.0, trade_id: "explicit.stat_2194114101", max_weight: 6.0 },
+        ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus for Attacks", mod_line: "25% increased Critical Damage Bonus for Attack Damage", unit: 25.0, trade_id: "explicit.stat_3714003708", max_weight: 6.0 },
         ProbeDef { stat_key: "add_phys_atk", label: "Added Attack Physical Damage", mod_line: "Adds 15 to 25 Physical Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_3032590688", max_weight: 10.0 },
         ProbeDef { stat_key: "add_fire_atk", label: "Added Attack Fire Damage", mod_line: "Adds 15 to 25 Fire Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1573130764", max_weight: 10.0 },
         ProbeDef { stat_key: "add_cold_atk", label: "Added Attack Cold Damage", mod_line: "Adds 15 to 25 Cold Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_4067062424", max_weight: 10.0 },
@@ -1139,15 +1147,32 @@ fn quiver_probes() -> Vec<ProbeDef> {
 }
 
 /// Player martial weapons.
-fn attack_weapon_probes() -> Vec<ProbeDef> {
-    vec![
-        // AttackWeapon (Mace / Bow / Crossbow / Quarterstaff / Spear / Sword / Axe / Dagger / Claw / Flail).
-        ProbeDef { stat_key: "phys_dmg", label: "% Increased Physical Damage", mod_line: "80% increased Physical Damage", unit: 80.0, trade_id: "explicit.stat_1509134228", max_weight: 6.0 },
+fn attack_weapon_probes(meta: &SlotMeta) -> Vec<ProbeDef> {
+    let mut defs = Vec::new();
+    // AttackWeapon (Mace / Bow / Crossbow / Quarterstaff / Spear / Sword / Axe / Dagger / Claw / Flail / Talisman / Trap).
+    if !matches!(meta.trade_category, "weapon.bow" | "weapon.crossbow") {
+        defs.push(ProbeDef { stat_key: "melee_lvl", label: "+Melee Skill Levels", mod_line: "+3 to Level of all Melee Skills", unit: 3.0, trade_id: "explicit.stat_9187492", max_weight: 60.0 });
+    }
+    if matches!(meta.trade_category, "weapon.bow" | "weapon.crossbow" | "weapon.spear" | "weapon.trap" | "weapon") {
+        defs.push(ProbeDef { stat_key: "proj_lvl", label: "+Projectile Skill Levels", mod_line: "+3 to Level of all Projectile Skills", unit: 3.0, trade_id: "explicit.stat_1202301673", max_weight: 60.0 });
+    }
+    defs.extend([
+        ProbeDef { stat_key: "attack_lvl_crafted", label: "+Attack Skill Levels (Essence)", mod_line: "+3 to Level of all Attack Skills", unit: 3.0, trade_id: "crafted.stat_3035140377", max_weight: 60.0 },
+        ProbeDef { stat_key: "attack_lvl", label: "+Attack Skill Levels", mod_line: "+3 to Level of all Attack Skills", unit: 3.0, trade_id: "explicit.stat_3035140377", max_weight: 60.0 },
+        ProbeDef { stat_key: "phys_dmg", label: "% Increased Physical Damage", mod_line: "80% increased Physical Damage", unit: 80.0, trade_id: "explicit.stat_1509134228", max_weight: 8.0 },
+        ProbeDef { stat_key: "add_phys", label: "Added Physical Damage", mod_line: "Adds 80 to 140 Physical Damage", unit: 110.0, trade_id: "explicit.stat_1940865751", max_weight: 8.0 },
+        ProbeDef { stat_key: "add_fire", label: "Added Fire Damage", mod_line: "Adds 80 to 140 Fire Damage", unit: 110.0, trade_id: "explicit.stat_709508406", max_weight: 8.0 },
+        ProbeDef { stat_key: "add_cold", label: "Added Cold Damage", mod_line: "Adds 80 to 140 Cold Damage", unit: 110.0, trade_id: "explicit.stat_1037193709", max_weight: 8.0 },
+        ProbeDef { stat_key: "add_light", label: "Added Lightning Damage", mod_line: "Adds 80 to 140 Lightning Damage", unit: 110.0, trade_id: "explicit.stat_3336890334", max_weight: 8.0 },
+        ProbeDef { stat_key: "wed", label: "% Elemental Damage with Attacks", mod_line: "80% increased Elemental Damage with Attacks", unit: 80.0, trade_id: "explicit.stat_387439868", max_weight: 8.0 },
         ProbeDef { stat_key: "attack_speed", label: "Attack Speed (Local)", mod_line: "15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_210067635", max_weight: 10.0 },
-        ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance (Local)", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_2375316951", max_weight: 6.0 },
+        ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance (Local)", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_2375316951", max_weight: 8.0 },
+        ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "+30% to Critical Damage Bonus", unit: 30.0, trade_id: "explicit.stat_2694482655", max_weight: 8.0 },
         ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 6.0 },
         ProbeDef { stat_key: "dex", label: "Dexterity", mod_line: "+30 to Dexterity", unit: 30.0, trade_id: "pseudo.pseudo_total_dexterity", max_weight: 4.0 },
-    ]
+        ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 4.0 },
+    ]);
+    defs
 }
 
 /// The slot a request asks about, resolved against the build, with its zero-mod baseline.
@@ -1611,7 +1636,7 @@ fn weight_scale(meta: &SlotMeta, raw_scores: &BTreeMap<&'static str, RawScore>) 
     } else {
         let max_off = raw_scores
             .iter()
-            .filter(|(k, _)| !matches!(**k, "minion_lvl" | "spell_lvl" | "melee_lvl" | "proj_lvl" | "lucky_crit_parried"))
+            .filter(|(k, _)| !matches!(**k, "minion_lvl" | "spell_lvl" | "melee_lvl" | "proj_lvl" | "attack_lvl" | "attack_lvl_crafted" | "lucky_crit_parried"))
             .map(|(_, x)| x.per_unit)
             .fold(0.0_f64, f64::max)
             .max(0.05);
@@ -3201,6 +3226,8 @@ mod tests {
             ("dagger", SlotArchetype::AttackWeapon, "weapon.dagger", None),
             ("claw", SlotArchetype::AttackWeapon, "weapon.claw", None),
             ("flail", SlotArchetype::AttackWeapon, "weapon.flail", None),
+            ("talisman", SlotArchetype::AttackWeapon, "weapon.talisman", None),
+            ("trap", SlotArchetype::AttackWeapon, "weapon.trap", None),
             ("squire-shield", SlotArchetype::SquireArmour, "armour.shield", None),
         ] {
             let m = resolve_slot(alias).unwrap_or_else(|e| panic!("failed to resolve {alias}: {}", e.message));
@@ -3221,7 +3248,13 @@ mod tests {
             "Minions have 30% increased Critical Hit Chance",
             "Minions have 25% increased Critical Damage Bonus",
             "Minions deal 25% increased Damage",
-            "Minions have 10% increased Attack Speed",
+            "Minions have 10% increased Attack and Cast Speed",
+            "25% increased Critical Hit Chance for Attacks",
+            "25% increased Critical Damage Bonus for Attack Damage",
+            "15% increased Critical Damage Bonus",
+            "+3 to Level of all Attack Skills",
+            "+3 to Level of all Projectile Skills",
+            "80% increased Elemental Damage with Attacks",
             "Aura Skills have 10% increased Magnitudes",
             "+1 to Level of all Minion Skills",
             "Allies in your Presence deal 80% increased Damage",
@@ -3375,7 +3408,7 @@ mod tests {
             "amulet", "helmet", "gloves", "boots", "body", "belt", "ring 1", "ring 2",
             "focus", "weapon 2", "shield", "buckler", "quiver", "sceptre", "wand", "staff",
             "bow", "crossbow", "quarterstaff", "spear", "mace", "two-hand mace", "sword",
-            "two-hand sword", "axe", "two-hand axe", "dagger", "claw", "flail", "weapon 1",
+            "two-hand sword", "axe", "two-hand axe", "dagger", "claw", "flail", "talisman", "trap", "weapon 1",
             "squire-weapon", "squire-gloves", "squire-boots", "squire-helmet", "squire-body",
             "squire-shield",
         ];
@@ -3762,5 +3795,112 @@ Implicits: 0
         assert_eq!(hotw["unique"], "Heart of the Well");
         assert_eq!(hotw["is_jewel"], true);
         assert!(hotw["trade_url"].as_str().unwrap().starts_with("https://www.pathofexile.com/trade2/search/poe2/"));
+    }
+
+    #[test]
+    fn k31_probes_and_slot_resolution_match_poe2_1_0_1() {
+        // 1. Quiver crit probes emit PoE2 1.0.1 attack-scoped Trade2 IDs & INC crit dmg.
+        let qp = quiver_probes();
+        let q_cc = qp.iter().find(|p| p.stat_key == "crit_chance").unwrap();
+        let q_cd = qp.iter().find(|p| p.stat_key == "crit_dmg").unwrap();
+        assert_eq!(q_cc.trade_id, "explicit.stat_2194114101");
+        assert_eq!(q_cc.mod_line, "25% increased Critical Hit Chance for Attacks");
+        assert_eq!(q_cd.trade_id, "explicit.stat_3714003708");
+        assert_eq!(q_cd.mod_line, "25% increased Critical Damage Bonus for Attack Damage");
+
+        // 2. Jewel crit dmg probe uses INC ("15% increased Critical Damage Bonus"), not flat BASE.
+        let non_minion = BuildTraits { is_ci: false, uses_minions: false, uses_squire: false, has_banner_gem: false, has_blasphemy_gem: false };
+        let sap_meta = resolve_slot("sapphire").unwrap();
+        let jp = jewel_probes(&sap_meta, &non_minion);
+        let j_cd = jp.iter().find(|p| p.stat_key == "crit_dmg").unwrap();
+        assert_eq!(j_cd.trade_id, "explicit.stat_3556824919");
+        assert_eq!(j_cd.mod_line, "15% increased Critical Damage Bonus");
+
+        // 3. Ring & Amulet minion_as probe uses "Attack and Cast Speed" (`explicit.stat_3091578504`).
+        let minion_traits = BuildTraits { is_ci: false, uses_minions: true, uses_squire: false, has_banner_gem: false, has_blasphemy_gem: false };
+        for alias in ["ring 1", "amulet"] {
+            let meta = resolve_slot(alias).unwrap();
+            let dp = defensive_probes(&meta, &minion_traits);
+            let mas = dp.iter().find(|p| p.stat_key == "minion_as").unwrap();
+            assert_eq!(mas.trade_id, "explicit.stat_3091578504");
+            assert_eq!(mas.mod_line, "Minions have 10% increased Attack and Cast Speed");
+        }
+
+        // 4. Focus includes Desecrated `+1 to Level of all Minion Skills` on minion builds.
+        let focus_meta = resolve_slot("focus").unwrap();
+        let fp = defensive_probes(&focus_meta, &minion_traits);
+        let f_ml = fp.iter().find(|p| p.stat_key == "desec_minion_lvl").unwrap();
+        assert_eq!(f_ml.trade_id, "desecrated.stat_2162097452");
+        assert_eq!(f_ml.mod_line, "+1 to Level of all Minion Skills");
+
+        // 5. Expanded player attack_weapon_probes cover core martial mods by weapon class.
+        let bow_probes = attack_weapon_probes(&resolve_slot("bow").unwrap());
+        let bow_ids: Vec<&str> = bow_probes.iter().map(|p| p.trade_id).collect();
+        for req in [
+            "explicit.stat_1202301673",
+            "explicit.stat_3035140377",
+            "crafted.stat_3035140377",
+            "explicit.stat_1509134228",
+            "explicit.stat_1940865751",
+            "explicit.stat_709508406",
+            "explicit.stat_1037193709",
+            "explicit.stat_3336890334",
+            "explicit.stat_387439868",
+            "explicit.stat_2694482655",
+        ] {
+            assert!(bow_ids.contains(&req), "bow attack_weapon_probes missing {req}: {bow_ids:?}");
+        }
+        assert!(!bow_ids.contains(&"explicit.stat_9187492"), "bow must not probe +Melee skills");
+
+        let mace_ids: Vec<&str> = attack_weapon_probes(&resolve_slot("mace").unwrap()).iter().map(|p| p.trade_id).collect();
+        assert!(mace_ids.contains(&"explicit.stat_9187492"));
+        assert!(!mace_ids.contains(&"explicit.stat_1202301673"));
+
+        // 6. Talisman & Trap resolve cleanly in both `resolve_slot` and `weapon_category_from_item_type`.
+        let tal = resolve_slot("talisman").unwrap();
+        assert_eq!(tal.trade_category, "weapon.talisman");
+        assert_eq!(tal.archetype, SlotArchetype::AttackWeapon);
+        assert_eq!(weapon_category_from_item_type("Talisman").map(|x| x.0), Some("weapon.talisman"));
+
+        let trp = resolve_slot("trap").unwrap();
+        assert_eq!(trp.trade_category, "weapon.trap");
+        assert_eq!(trp.archetype, SlotArchetype::AttackWeapon);
+        assert_eq!(weapon_category_from_item_type("Trap").map(|x| x.0), Some("weapon.trap"));
+
+        // 7. End-to-end eval: caster-minion build scores Ring minion_as & Focus desec_minion_lvl > 0.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let pack = std::sync::Arc::new(pob2_data::Pack::open(root.join("packs/poe2-1_0.pack")).unwrap());
+        let eng = Engine::new(pack, crate::engine::EngineOptions::default());
+        let caster_minion_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes=""/></Tree>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">
+      <Gem nameSpec="Skeletal Frost Mage" level="18" enabled="true"/>
+    </Skill>
+  </SkillSet></Skills>
+</PathOfBuilding2>"#;
+        eng.load(caster_minion_xml, None).unwrap();
+        let tok = CancelToken::new();
+
+        let ring_res = eng.weights(&WeightsParams { slot: Some("ring 1".into()), ..Default::default() }, &tok).unwrap();
+        let ring_mas = ring_res["weights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == "explicit.stat_3091578504")
+            .expect("caster-minion Ring weights must include minion Attack & Cast Speed");
+        assert!(ring_mas["weight"].as_f64().unwrap() > 0.0, "caster-minion Ring minion_as must score > 0: {ring_mas}");
+
+        let focus_res = eng.weights(&WeightsParams { slot: Some("focus".into()), ..Default::default() }, &tok).unwrap();
+        let focus_ml = focus_res["weights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == "desecrated.stat_2162097452")
+            .expect("minion Focus weights must include desecrated +1 Minion Skills");
+        assert!(focus_ml["weight"].as_f64().unwrap() > 0.0, "Focus desecrated +1 Minion must score > 0: {focus_ml}");
     }
 }

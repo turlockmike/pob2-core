@@ -35,11 +35,13 @@ pub const CFG_MISSING_UNRESERVED_LIFE: &str = "multiplierMissingUnreservedLifePe
 pub const CFG_ENEMY_ARMOUR_BROKEN: &str = "conditionEnemyArmourBroken";
 /// PoE2 1.0.1 Assassin `Soul Collector` config var: current Killstreak count (milestones at 150 / 200 / 350 / 450).
 pub const CFG_KILLSTREAK: &str = "multiplierKillstreak";
+/// PoE2-native config var: "Have you gained Rage Recently?" (`Condition:GainedRageRecently`, e.g. `Bloodvial of Komaki` / `Warlord Berserker`).
+pub const CFG_GAINED_RAGE_RECENTLY: &str = "conditionGainedRageRecently";
 /// Low Life threshold ("Low Life: 35% or less of maximum Life").
 pub const LOW_LIFE_PERCENT: f64 = 35.0;
 
 /// The PoE2-native config vars this module reads (not in PoB2's config schema).
-pub const NATIVE_CONFIG_VARS: &[&str] = &[CFG_ARCHON_BUFF, CFG_INVOCATION_SPELL, CFG_UNDEAD_MINION, CFG_MISSING_UNRESERVED_LIFE, CFG_KILLSTREAK];
+pub const NATIVE_CONFIG_VARS: &[&str] = &[CFG_ARCHON_BUFF, CFG_INVOCATION_SPELL, CFG_UNDEAD_MINION, CFG_MISSING_UNRESERVED_LIFE, CFG_KILLSTREAK, CFG_GAINED_RAGE_RECENTLY];
 
 /// `(alias condition, actor, source condition)` — the alias holds while `actor` has the source.
 pub const CONDITION_ALIASES: &[(&str, &str, &str)] = &[
@@ -73,7 +75,11 @@ pub fn alias_mods() -> Vec<Mod> {
 /// The config-derived condition and multiplier mods.
 pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
     let mut out = Vec::new();
-    for (var, cond) in [(CFG_ARCHON_BUFF, "ArchonBuff"), (CFG_INVOCATION_SPELL, "InvocationSpell")] {
+    for (var, cond) in [
+        (CFG_ARCHON_BUFF, "ArchonBuff"),
+        (CFG_INVOCATION_SPELL, "InvocationSpell"),
+        (CFG_GAINED_RAGE_RECENTLY, "GainedRageRecently"),
+    ] {
         if config.flag(var) {
             out.push(sourced(Mod::flag(&format!("Condition:{cond}"))));
         }

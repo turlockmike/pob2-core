@@ -636,6 +636,9 @@ pub(super) fn rage(env: &mut Env<'_>) {
     if stacks == max_stacks {
         env.new_mod(Mod::flag("Condition:HaveMaximumRage"), "");
     }
+    if stacks > 0.0 || env.sum(ModKind::Base, &["RageRegen"]) > 0.0 {
+        env.new_mod(Mod::flag("Condition:GainedRageRecently"), "Rage");
+    }
     // Rage falls by 5 per second once you were not hit and gained none for 4 seconds.
     let (base_delay, base_loss) = (4.0, 5.0);
     env.out("InherentRageLossDelay", base_delay + env.sum(ModKind::Base, &["InherentRageLossDelay"]));

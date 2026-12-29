@@ -367,10 +367,7 @@ impl<'a> Eval<'a> {
             .map(|s| libm::floor(int / s.light_per_int_step) * midpoint((s.light_per_int_min, s.light_per_int_max)))
             .sum::<f64>();
         // Abyssus (flat Phys per Rage when Squire has Rage).
-        let has_rage = self.damage_has_source(&["Rage"])
-            || self.socketed("rage")
-            || self.env.sum(ModKind::Base, &["CompanionRageOnHit"]) > 0.0
-            || gear.all_slots().iter().any(|s| s.has_rage_on_hit);
+        let has_rage = self.damage_has_source(&["Rage"]) || self.has_external_rage_source();
         let eff_rage = if has_rage { values::MAX_RAGE + gear.sum(|s| s.max_rage_add) } else { 0.0 };
         let per_rage_phys = if eff_rage > 0.0 {
             gear.all_slots()
@@ -527,6 +524,16 @@ impl<'a> Eval<'a> {
         }
     }
 
+    /// True when the Squire can generate/sustain Rage from supports, gear, Companion Presence
+    /// (`Idol of Silk`), or Ally Presence Rage regen (`Bloodvial of Komaki` / `Warlord Berserker`,
+    /// gated by `Condition:GainedRageRecently` and `!SelfAurasCannotAffectAllies`).
+    fn has_external_rage_source(&self) -> bool {
+        self.socketed("rage")
+            || self.env.sum(ModKind::Base, &["CompanionRageOnHit"]) > 0.0
+            || (!self.env.flag(&["SelfAurasCannotAffectAllies"]) && self.env.sum(ModKind::Base, &["AllyRageRegen"]) > 0.0)
+            || self.squire.gear.all_slots().iter().any(|s| s.has_rage_on_hit)
+    }
+
     /// More damage of the minion's modifiers, the skills in use, Rage and socketed supports. A
     /// support whose effect is among the minion's modifiers (Feeding Frenzy always is) is not counted
     /// again.
@@ -538,11 +545,7 @@ impl<'a> Eval<'a> {
         let counted_rage = self.damage_has_source(&["Rage"]);
         let extra_rage = self.squire.gear.sum(|s| s.max_rage_add);
         let rage = 1.0 + (values::MAX_RAGE + extra_rage) / 100.0;
-        if !counted_rage
-            && (self.socketed("rage")
-                || self.env.sum(ModKind::Base, &["CompanionRageOnHit"]) > 0.0
-                || self.squire.gear.all_slots().iter().any(|s| s.has_rage_on_hit))
-        {
+        if !counted_rage && self.has_external_rage_source() {
             more *= rage;
         } else if counted_rage && extra_rage > 0.0 {
             more *= rage / (1.0 + values::MAX_RAGE / 100.0);
