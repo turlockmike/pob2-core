@@ -21,6 +21,7 @@ PACK_UNIT_TESTS=(
   engine::tests::encyclopedia_rpc_matches_the_sdk_handler
   engine::tests::framing_ignores_blank_lines_and_rejects_bad_input
   engine::tests::in_process_call_uses_the_transport_dispatch
+  engine::tests::komaki_ally_rage_regen_propagates_to_minions_and_squire_and_clears_padding_flag
   engine::tests::load_with_squire_gear_attaches_squire_item_set
   engine::tests::phase2_set_main_evaluate_and_config_methods
   engine::tests::rank_listings_ranks_builds_pareto_frontier_and_detects_better_but_break
@@ -43,6 +44,7 @@ PACK_UNIT_TESTS=(
   tests::wasm_engine_refuses_a_pack_without_rules
   weights::tests::all_fallback_bases_exist_in_v1_0_pack
   weights::tests::all_new_probe_mod_lines_parse_under_v1_0_parser
+  weights::tests::k31_probes_and_slot_resolution_match_poe2_1_0_1
   weights::tests::squire_weapon_weights_cover_full_poe2_1_0_pool_and_block_zero_crit_bases
   weights::tests::weights_batch_all_and_jewels_share_snapshot
   weights::tests::weights_comma_separated_slot_list_returns_custom_scope

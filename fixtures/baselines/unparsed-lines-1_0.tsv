@@ -326,7 +326,6 @@ unique	Raise Zombie does not Consume a Corpse or Power Charge
 unique	Raised Zombies are always empowered
 unique	Raised Zombies have infinite Duration
 unique	Rallies for {num}% of Weapon Damage
-unique	Recover Energy Shield equal to {num}% of Armour over {num} seconds when you Block
 unique	Recover {num}% of maximum Life per maximum Rage over {num} seconds when you Warcry while at maximum Rage
 unique	Regenerate {num} Life per second per {num} Corrupted Blood removed by your Hits Recently
 unique	Runic Influx
@@ -585,8 +584,6 @@ base	Map contains a Bloodbound Feeder
 base	Mark Skills have {num} to Limit
 base	Maximum base Critical Hit Chance for Spells is {num}%
 base	Minion to deal {num}% more Damage
-base	Minions deal {num}% increased Damage per {num} of your maximum Life
-base	Minions have {num}% increased Critical Hit Chance per {num} of your maximum Life
 base	Modifiers which make Ignite deal damage faster also affect how quickly it Spreads
 base	No Movement Speed Penalty from Blocking Skills
 base	Non-Channelling Spells Gain {num}% of Damage as extra Fire damage for each {num} current Mana you have
@@ -611,7 +608,6 @@ base	Raised Zombies are always empowered
 base	Raised Zombies have infinite Duration
 base	Rallies for {num}% of Weapon Damage
 base	Ready Stance has {num}% less Movement Speed Penalty
-base	Recover Energy Shield equal to {num}% of Armour over {num} seconds when you Block
 base	Recover {num}% of maximum Life per maximum Rage over {num} seconds when you Warcry while at maximum Rage
 base	Recover {num}% of your maximum Life on reaching Low Life, no more than once every {num} seconds
 base	Regenerate Mana equal to {num}% of maximum Life per second
