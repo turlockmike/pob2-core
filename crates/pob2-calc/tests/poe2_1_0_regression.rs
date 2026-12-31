@@ -3405,3 +3405,71 @@ Has 2 Charm Slots
     check_cap(subj_entry, &mut found_cap);
     assert!(found_cap, "Subjugation PerStat Armour cap must be present");
 }
+
+/// Regression (PoE2 1.0.1): Player-side `+X to Level of all <Attack/Melee/Whirling Assault> Skills`
+/// (e.g. `Prism of Belief` Diamond or player Amulet `+Melee Skills`) does NOT apply to attack gems
+/// socketed inside `Summon Squire` — only the gem's own level/corruption and Squire's own equipment
+/// scale Squire's socketed skills.
+#[test]
+fn poe2_1_0_1_player_prism_of_belief_does_not_scale_squire_socketed_skills() {
+    let pack = open_1_0_pack();
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+    let opts = Phase2Options { build: BuildOptions::default(), main_socket_group: Some(1), main_active_skill: Some(1) };
+
+    let mk = |extra_player_mod: &str| {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="97" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Amulet
+Stellar Amulet
+Implicits: 0
++20 to Strength
+{extra_player_mod}</Item>
+    <Item id="2">Rarity: RARE
+Squire Staff
+Gothic Quarterstaff
+Physical Damage: 300-500
+Critical Hit Chance: 10%
+Attacks per Second: 1.50
+Implicits: 0
++80 to Dexterity
++80 to Intelligence</Item>
+    <ItemSet id="1"><Slot name="Amulet" itemId="1"/></ItemSet>
+    <ItemSet id="2" title="Squire"><Slot name="Weapon 1" itemId="2"/></ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemAscendancySquireCompanion" skillId="SquireCompanionPlayer" nameSpec="Summon Squire" level="20" quality="0"/>
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemWhirlingAssault" skillId="WhirlingAssaultPlayer" nameSpec="Whirling Assault" level="20" quality="20"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986,52006"/></Tree>
+</PathOfBuilding2>"#
+        )
+    };
+    let eval_dps = |extra: &str| -> f64 {
+        let doc = pob2_model::import(&mk(extra), Some(&pack), &Default::default()).expect("import");
+        let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None);
+        snap.base_eval.minion.as_ref().expect("squire").get("CombinedDPS").unwrap_or(0.0)
+    };
+    let base_dps = eval_dps("");
+    let prism_dps = eval_dps("+3 to Level of all Whirling Assault Skills");
+    let melee_dps = eval_dps("+3 to Level of all Melee Skills");
+    assert!(base_dps > 100.0, "expected positive baseline Squire DPS, got {base_dps}");
+    assert!(
+        (prism_dps - base_dps).abs() < 1e-6,
+        "player Prism of Belief (+3 Whirling Assault) must NOT scale Squire's Whirling Assault (base={base_dps}, got={prism_dps})"
+    );
+    assert!(
+        (melee_dps - base_dps).abs() < 1e-6,
+        "player +3 Melee Skills must NOT scale Squire's Whirling Assault (base={base_dps}, got={melee_dps})"
+    );
+}

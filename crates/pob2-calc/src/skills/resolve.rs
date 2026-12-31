@@ -498,9 +498,17 @@ fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &E
                 } else {
                     gp.quality
                 };
+                // PoE2 1.0: Player-side global `+X to Level of all <Attack/Melee/Whirling Assault>
+                // Skills` (e.g. `Prism of Belief`, player Amulet/Gloves) does NOT apply to skills
+                // socketed inside `Summon Squire` — only the gem's own level/corruption, linked
+                // support-gem property mods, and Squire's own equipment (`gear.melee_skill_levels`)
+                // scale Squire's socketed skills.
+                let is_squire_socketed_skill = is_squire_group && !crate::squire::is_squire_skill_id(&ae.id);
                 let gem_properties = match gp.gem {
-                    Some(gem) => apply_gem_mods(cat, gem, !is_granted && gp.corrupted, &props, &mut level, &mut quality),
-                    None => Vec::new(),
+                    Some(gem) if !is_squire_socketed_skill => {
+                        apply_gem_mods(cat, gem, !is_granted && gp.corrupted, &props, &mut level, &mut quality)
+                    }
+                    _ => Vec::new(),
                 };
                 drafts.push(Draft {
                     group: g.index,
