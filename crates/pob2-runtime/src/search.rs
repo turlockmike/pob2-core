@@ -163,7 +163,17 @@ pub fn search(pack: &Pack, query: &str, domains: &[&'static str], tree_version: 
                         continue;
                     }
                     let id = format!("{name}#{}:{}", pack.str(u.file), u.ordinal);
-                    let other = BTreeMap::from([("base".to_owned(), json!(pack.str(u.base)))]);
+                    let mut other = BTreeMap::from([("base".to_owned(), json!(pack.str(u.base)))]);
+                    let divine_sources: Vec<&str> = u
+                        .meta
+                        .iter()
+                        .filter(|&&(k, _)| pack.str(k) == "DivineRerollsModIdentity")
+                        .map(|&(_, v)| pack.str(v))
+                        .collect();
+                    if !divine_sources.is_empty() {
+                        other.insert("divine_rerolls_mod_identity".to_owned(), json!(true));
+                        other.insert("divine_reroll_sources".to_owned(), json!(divine_sources));
+                    }
                     out.push(Ranked { score: nm.map(|(s, _)| s).unwrap_or(3), dist_key: 0, domain: d, id_key: id.clone(), hit: hit(NodeRef::Text(id), name, d, spans, other) });
                 }
             }

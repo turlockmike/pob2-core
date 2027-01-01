@@ -27,7 +27,7 @@ fn detonation_hit_time(off: &Off<'_, '_>) -> Option<f64> {
         return None;
     }
     let (time, limit) = (off.o[0].num("DetonationTime"), off.o[0].num("ActiveEarthquakeLimit"));
-    (time > 0.0 && limit > 0.0).then(|| time / limit)
+    (time > 0.0 && limit > 0.0).then_some(time / limit)
 }
 
 pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {

@@ -2193,6 +2193,10 @@
         [
           "Radius",
           "Variable"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "local_jewel_variable_ring_radius_value [1..=8] (discrete_enum(8))"
         ]
       ],
       "implicits": 0,
@@ -4006,6 +4010,14 @@
         [
           "Corrupted",
           "true"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "local_additional_vivisection_random_keystone_index [1..=38] (handler:passive_keystone_index)"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "local_vivisection_random_keystone_index [1..=38] (handler:passive_keystone_index)"
         ]
       ],
       "implicits": 0,
@@ -5456,6 +5468,10 @@
         [
           "Radius",
           "Very Large"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "local_unique_jewel_alternate_tree_keystone [1..=3] (discrete_enum(5))"
         ]
       ],
       "implicits": 0,
@@ -6904,6 +6920,22 @@
         [
           "League",
           "Runes of Aldur"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "local_unique_mages_legacy_1 [1..=14] (handler:mages_legacy_index)"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "local_unique_mages_legacy_2 [1..=14] (handler:mages_legacy_index)"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "local_unique_mages_legacy_3 [1..=14] (handler:mages_legacy_index)"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "local_unique_mages_legacy_4 [1..=14] (handler:mages_legacy_index)"
         ]
       ],
       "implicits": 3,
@@ -10068,6 +10100,18 @@
         [
           "Corrupted",
           "true"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "unique_jewel_conquerors_demand_greater_affinity_selection [1..=19] (handler:greater_affinity)"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "unique_jewel_conquerors_demand_lesser_affinity_selection [1..=19] (handler:lesser_affinity)"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "unique_jewel_conquerors_demand_medium_affinity_selection [1..=59] (handler:medium_affinity)"
         ]
       ],
       "implicits": 0,
@@ -15473,6 +15517,10 @@
         [
           "Radius",
           "Very Large"
+        ],
+        [
+          "DivineRerollsModIdentity",
+          "local_unique_jewel_alternate_tree_keystone [1..=5] (discrete_enum(5))"
         ]
       ],
       "implicits": 0,

@@ -187,7 +187,7 @@ pub(super) fn build_items_section(
     }
     emotions.sort_by(|a, b| i.get(a.id).cmp(i.get(b.id)));
 
-    let uniques = build_uniques(tables, loaded_uniques, &base_name_set, i);
+    let uniques = build_uniques(tables, csd_general, loaded_uniques, &base_name_set, i);
     let affixes = build_affixes(tables, csd_general, i)?;
 
     Ok(ItemsSection {

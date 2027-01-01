@@ -230,6 +230,39 @@ struct CompiledClaim {
 const NEGATIONS: [&str; 17] =
     ["not", "never", "no", "nor", "cannot", "doesn", "don", "isn", "aren", "won", "didn", "wasn", "shouldn", "unlike", "instead", "myth", "false"];
 
+/// Split free text into sentence-level spans on newlines and sentence-ending punctuation followed
+/// by whitespace (`. `, `! `, `? `), keeping decimal numbers (`1.0.1`) and semicolons intact.
+fn split_sentences(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let bytes = line.as_bytes();
+        let mut start = 0usize;
+        let mut i = 0usize;
+        while i < bytes.len() {
+            let is_end = matches!(bytes[i], b'.' | b'!' | b'?')
+                && (i + 1 == bytes.len() || bytes[i + 1].is_ascii_whitespace());
+            if is_end {
+                let seg = line[start..=i].trim();
+                if !seg.is_empty() {
+                    out.push(seg);
+                }
+                i += 1;
+                while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                start = i;
+                continue;
+            }
+            i += 1;
+        }
+        let tail = line[start..].trim();
+        if !tail.is_empty() {
+            out.push(tail);
+        }
+    }
+    out
+}
+
 /// Split `|`-separated phrases into normalized words; `Err` on an empty phrase.
 fn phrases(group: &str) -> Result<Vec<Phrase>, String> {
     group
@@ -434,12 +467,10 @@ impl Encyclopedia {
 
     /// Anti-hallucination check of a term or free-text statement. One warning per entry, sorted by
     /// how it matched (claim, name, PoE1 term) then `id`:
-    /// - `claim`: the text states a known false claim ([`TrapClaim`]) and does not deny it;
+    /// - `claim`: a sentence states a known false claim ([`TrapClaim`]) and does not deny it;
     /// - `name`: the whole text names a PoE1-only or redesigned mechanic;
-    /// - `poe1_term`: the text mentions a PoE1-only mechanic by name (not in a denial).
+    /// - `poe1_term`: a sentence mentions a PoE1-only mechanic by name (not in a denial).
     pub fn check_poe1_traps(&self, text: &str) -> Vec<TrapWarning> {
-        let norm = normalize(text);
-        let words: Vec<&str> = norm.split(' ').filter(|w| !w.is_empty()).collect();
         let mut found: BTreeMap<usize, (TrapMatch, Option<usize>)> = BTreeMap::new();
         let mut put = |i: usize, m: TrapMatch, claim: Option<usize>| {
             let slot = found.entry(i).or_insert((m, claim));
@@ -450,7 +481,14 @@ impl Encyclopedia {
         if let Some(e) = self.resolve(text).filter(|e| matches!(e.status, Status::PoE1Only | Status::Redesigned)) {
             put(self.by_name[&normalize(&e.id)], TrapMatch::Name, None);
         }
-        if !negated(&words) {
+        // Check each sentence independently so a negation in one sentence ("You don't need MS.")
+        // never masks a real trap in another sentence ("Buy a 39% Mageblood and Divine it to 50%.").
+        for sentence in split_sentences(text) {
+            let norm = normalize(sentence);
+            let words: Vec<&str> = norm.split(' ').filter(|w| !w.is_empty()).collect();
+            if words.is_empty() || negated(&words) {
+                continue;
+            }
             for (i, ix) in self.indexed.iter().enumerate() {
                 let hit = ix.claims.iter().position(|c| {
                     c.groups.iter().all(|g| g.iter().any(|p| phrase_in(&words, p))) && !c.unless.iter().any(|p| phrase_in(&words, p))
@@ -924,7 +962,9 @@ mod tests {
         ("Run Determination and Grace auras on your build", "spirit-reservation", "Spirit", Some("SpiritReserved")),
         ("Converted damage scales with both physical and elemental increased damage", "damage-conversion", "FINAL damage type", Some("Conversion")),
         ("Mageblood gives permanent utility flasks with 4 magic flasks", "mageblood", "no utility flasks", Some("FlaskEffect")),
-        ("Buy a low-roll Mageblood and Divine it to 50% effect", "mageblood", "rerolls which Legacy", Some("FlaskEffect")),
+        ("Buy a low-roll Mageblood and Divine it to 50% effect", "mageblood", "rerolls WHICH Legacy", Some("FlaskEffect")),
+        ("You don't need movement speed. Buy a 39% Mageblood and Divine it to 50% effect.", "mageblood", "rerolls WHICH Legacy", Some("FlaskEffect")),
+        ("Divine a Controlled Metamorphosis to fix its elemental resistance roll while keeping Massive Ring", "mageblood", "Controlled Metamorphosis", Some("FlaskEffect")),
         ("Moving enemies take 3x bleed damage", "bleed", "2x (doubled)", Some("BleedDPS")),
         ("Poison stacks infinitely by default on bosses", "poison", "1 Poison stack", Some("PoisonStacksMax")),
         ("Base maximum block chance caps at 75% in PoE2", "block", "50% base cap", Some("BlockChanceMax")),
@@ -1034,6 +1074,8 @@ mod tests {
             "PoE2 has no Recombinator and no Orb of Alteration or Orb of Scouring",
             "Use Blink (60 Spirit) or Dodge Roll instead of Flame Dash or Molten Shell",
             "Never Divine a PoE2 Mageblood because Divining rerolls which Legacy mods are on the belt",
+            "Socket Greater Body Rune in Chest once resists are capped to scale ES and Spirit",
+            "Corvus Mantle chest base scales Ravenous Swarm alongside Pale Sovereign's Demand",
         ] {
             assert_eq!(enc.check_poe1_traps(text), vec![], "false positive on {text:?}");
         }

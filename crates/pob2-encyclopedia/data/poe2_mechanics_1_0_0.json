@@ -583,15 +583,15 @@
           "correction": "PoE2 Mageblood is Redesigned: it scales with duplicate legacy copies (up to 14 Legacy duplicates) and does not grant permanent utility flasks, because PoE2 has no utility flasks (engine: FlaskEffect)."
         },
         {
-          "claim": "Divine a PoE2 Mageblood to raise its (25-50)% duplicate-effect roll while keeping its Legacy mods",
+          "claim": "Divine a PoE2 Unique with rollable identity-selecting stats (Mageblood, Pale Sovereign's Demand, Controlled Metamorphosis, Flesh Crucible, Heroic Tragedy, Undying Hate) to chase a numeric roll while keeping its chosen mods",
           "match_all": [
-            "mageblood",
+            "mageblood|pale sovereign|controlled metamorphosis|flesh crucible|heroic tragedy|undying hate",
             "divine|divining|reroll the effect|reroll effect|roll higher|roll it to"
           ],
           "unless": [
-            "rerolls which|rerolls the mods|rerolls the legacies|rerolls legacy|never divine|do not divine|cannot divine"
+            "rerolls which|rerolls the mods|rerolls the legacies|rerolls legacy|rerolls affinities|rerolls ring|rerolls keystone|never divine|do not divine|cannot divine"
           ],
-          "correction": "In PoE2 1.0.1, using a Divine Orb on Mageblood rerolls which Legacy of ... modifiers are on the belt (destroying your desired Legacy combination), not just the (25-50)% effect roll. Never Divine a Mageblood with good Legacies — buy a belt that already has the natural % roll you want."
+          "correction": "In PoE2 1.0.1 (Mods.datc64 + stat_descriptions.csd), Mageblood (local_unique_mages_legacy_1..4 [1..=14]), Pale Sovereign's Demand (affinity_selection [1..=19]/[1..=59]), Controlled Metamorphosis (ring_radius [1..=8]), Flesh Crucible (random_keystone [1..=38]), and Heroic Tragedy / Undying Hate (alternate_tree_keystone) bind discrete identity-selecting stats to rollable intervals (lo < hi). Using a Divine Orb rerolls WHICH Legacy/Affinity/Radius/Keystone/Leader mods are on the item, not just numeric values — never Divine one with desired mods; buy the desired roll naturally."
         }
       ]
     },
@@ -1615,7 +1615,7 @@
           "claim": "Energy Shield can never exceed its maximum / Meditate stops at max ES",
           "match_all": [
             "meditate|es|energy shield",
-            "capped|stops at|stop at|limited to max|cap at max"
+            "capped at max|capped at maximum|es is capped|energy shield is capped|stops at|stop at|limited to max|cap at max"
           ],
           "unless": [
             "ward"
@@ -1927,11 +1927,11 @@
         {
           "claim": "Use Omen of the Sovereign, Liege, or Blackblooded with a Preserved/Ancient Rib on Armour, Shield, or Focus",
           "match_all": [
-            "sovereign|liege|blackblooded",
+            "omen of the sovereign|sovereign omen|omen of the liege|liege omen|blackblooded|lord omen",
             "rib|armour|armor|helmet|boots|gloves|chest|focus|shield|buckler"
           ],
           "unless": [
-            "cannot|not|false|never|weapons|jewellery|jawbone|collarbone|ineligible"
+            "cannot|not|false|never|weapons|jewellery|jawbone|collarbone|ineligible|pale sovereign"
           ],
           "correction": "Abyssal Lord Omens (Omen of the Sovereign/Liege/Blackblooded) ONLY work on Preserved/Ancient Jawbones (Weapons/Quivers) and Collarbones (Amulets/Rings/Belts) — never on Ribs (Armour/Shield/Focus/Buckler) or Gnawed bones."
         }

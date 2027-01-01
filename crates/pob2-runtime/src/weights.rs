@@ -2349,6 +2349,10 @@ struct UniqueItem {
     name: String,
     base: String,
     lines: Vec<String>,
+    /// Client `Mods.datc64` + `.csd` evidence when a Divine Orb rerolls a discrete
+    /// identity-selecting stat (`lo < hi`) on this Unique (e.g. Mageblood Legacies,
+    /// Pale Sovereign's Demand Affinities, Controlled Metamorphosis ring radius, Timeless Jewels).
+    divine_rerolls_mod_identity: Vec<String>,
 }
 
 /// Find a Unique by exact name, else by a part of its name.
@@ -2367,10 +2371,17 @@ fn find_unique(pack: &pob2_data::Pack, unique_query: &str) -> Result<UniqueItem,
         });
 
     if let Some(u) = found_pack {
+        let divine_rerolls_mod_identity: Vec<String> = u
+            .meta
+            .iter()
+            .filter(|&&(k, _)| pack.str(k) == "DivineRerollsModIdentity")
+            .map(|&(_, v)| pack.str(v).to_owned())
+            .collect();
         Ok(UniqueItem {
             name: pack.str(u.name).to_owned(),
             base: pack.str(u.base).to_owned(),
             lines: u.lines.iter().map(|&s| pack.str(s).to_owned()).collect(),
+            divine_rerolls_mod_identity,
         })
     } else {
         Err(ErrorObject::not_found(format!(
@@ -2593,6 +2604,15 @@ fn compute_unique_weights(
     });
     let trade_url = trade_search_url(ctx.league, &trade_query);
 
+    let divine_rerolls_identity = !item.divine_rerolls_mod_identity.is_empty();
+    let divine_warning = divine_rerolls_identity.then(|| {
+        format!(
+            "Divine Orb rerolls discrete identity-selecting modifier stats on {} ({}) — do NOT Divine to chase numeric rolls; buy the desired roll naturally.",
+            item.name,
+            item.divine_rerolls_mod_identity.join(", "),
+        )
+    });
+
     Ok(json!({
         "schema": SCHEMA,
         "pack_hash": ctx.pack_hash,
@@ -2603,6 +2623,9 @@ fn compute_unique_weights(
         "league": ctx.league,
         "mode": ctx.mode,
         "dps_metric": ctx.dps_stat,
+        "divine_rerolls_mod_identity": divine_rerolls_identity,
+        "divine_reroll_sources": item.divine_rerolls_mod_identity,
+        "divine_warning": divine_warning,
         "estimates": estimate::in_uniques(ctx.traits.uses_squire),
         "variable_lines": variable_out,
         "fixed_lines": lines.fixed,
@@ -3771,6 +3794,8 @@ Implicits: 0
             .unwrap();
         assert_eq!(psd["unique"], "Pale Sovereign's Demand");
         assert_eq!(psd["is_jewel"], true);
+        assert_eq!(psd["divine_rerolls_mod_identity"], true);
+        assert!(psd["divine_warning"].as_str().is_some_and(|w| w.contains("do NOT Divine")));
         let vars = psd["variable_lines"].as_array().unwrap();
         assert!(!vars.is_empty());
         let spread = |line: &str| {
@@ -3782,7 +3807,23 @@ Implicits: 0
         assert_eq!(spread("Grants Greater Molten Affinity"), 0.0, "no fire items");
         assert!(psd["trade_url"].as_str().unwrap().contains("Pale%20Sovereign"));
 
-        // 2. Pack Unique Jewel: Heart of the Well.
+        // 2. Mageblood: client Mods.datc64 + CSD prove Divine Orb rerolls Legacy selections [1..=14].
+        let mb = eng
+            .weights(
+                &WeightsParams {
+                    unique: Some("Mageblood".into()),
+                    ..Default::default()
+                },
+                &tok,
+            )
+            .unwrap();
+        assert_eq!(mb["unique"], "Mageblood");
+        assert_eq!(mb["divine_rerolls_mod_identity"], true);
+        let mb_srcs = mb["divine_reroll_sources"].as_array().unwrap();
+        assert_eq!(mb_srcs.len(), 4, "Mageblood has 4 Legacy slots: {mb_srcs:?}");
+        assert!(mb["divine_warning"].as_str().is_some_and(|w| w.contains("local_unique_mages_legacy_1")));
+
+        // 3. Pack Unique Jewel: Heart of the Well (no rollable identity-selecting stat in Mods.datc64).
         let hotw = eng
             .weights(
                 &WeightsParams {
@@ -3794,7 +3835,21 @@ Implicits: 0
             .unwrap();
         assert_eq!(hotw["unique"], "Heart of the Well");
         assert_eq!(hotw["is_jewel"], true);
+        assert_eq!(hotw["divine_rerolls_mod_identity"], false);
+        assert!(hotw["divine_warning"].is_null());
         assert!(hotw["trade_url"].as_str().unwrap().starts_with("https://www.pathofexile.com/trade2/search/poe2/"));
+
+        // 4. `search` on uniques also surfaces `divine_rerolls_mod_identity` from the pack.
+        let s_mb = crate::search::search(
+            eng.pack(),
+            "Mageblood",
+            &["uniques"],
+            None,
+            5,
+            None,
+        );
+        assert_eq!(s_mb[0].name, "Mageblood");
+        assert_eq!(s_mb[0].other.get("divine_rerolls_mod_identity"), Some(&json!(true)));
     }
 
     #[test]

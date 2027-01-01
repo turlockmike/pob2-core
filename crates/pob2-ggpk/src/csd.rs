@@ -342,6 +342,99 @@ impl CsdDatabase {
         }
         self.describe_stats(&smap)
     }
+
+    /// Return every stat ID in this `.csd` database whose integer value selects a discrete
+    /// named modifier/entity rather than a plain scalar quantity.
+    ///
+    /// A stat is identity-selecting when its descriptor either:
+    /// 1. Uses a non-arithmetic lookup/index/hash handler (e.g. `mages_legacy_index`,
+    ///    `lesser_affinity`, `medium_affinity`, `greater_affinity`, `passive_hash`,
+    ///    `passive_keystone_index`, `specific_skill`, `display_indexable_support`), OR
+    /// 2. Dispatches across `>= 2` distinct `LimitBound::Eq(k)` rules at that stat's slot
+    ///    without interpolating `{pos}` as a raw number (e.g. `local_jewel_variable_ring_radius_value`
+    ///    mapping `1..8` to ring sizes, or `local_unique_jewel_alternate_tree_keystone` mapping
+    ///    `1..3` to Timeless Jewel leaders).
+    ///
+    /// When a `Mods.datc64` row binds such a stat to a rollable interval `lo < hi`, a Divine Orb
+    /// randomizes the stat's integer value and therefore **rerolls which modifier/effect the item
+    /// grants**, not just a scalar magnitude.
+    pub fn identity_selecting_stats(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for desc in &self.descriptors {
+            if desc.stats.is_empty() {
+                continue;
+            }
+            // 1. Lookup / enum / hash formatter handlers.
+            for rule in &desc.rules {
+                for (handler, arg_1based) in &rule.handlers {
+                    if is_arithmetic_csd_handler(handler) {
+                        continue;
+                    }
+                    if let Some(pos) = arg_1based.checked_sub(1) {
+                        if let Some(sid) = desc.stats.get(pos) {
+                            out.entry(sid.clone())
+                                .or_insert_with(|| format!("handler:{handler}"));
+                        }
+                    }
+                }
+            }
+            // 2. Discrete multi-label `LimitBound::Eq(k)` dispatch (e.g. Ring radius 1..8, Timeless leader 1..3).
+            for (pos, sid) in desc.stats.iter().enumerate() {
+                if out.contains_key(sid) {
+                    continue;
+                }
+                let mut eq_texts: BTreeMap<i64, BTreeSet<String>> = BTreeMap::new();
+                let mut prints_pos_numerically = false;
+                let ph_indexed = format!("{{{pos}");
+                for rule in &desc.rules {
+                    let uses_pos_ph = rule.text.contains(&ph_indexed)
+                        || (pos == 0 && rule.text.contains("{}"));
+                    if let Some(LimitBound::Eq(k)) = rule.limits.get(pos) {
+                        if uses_pos_ph {
+                            prints_pos_numerically = true;
+                        }
+                        eq_texts.entry(*k).or_default().insert(rule.text.clone());
+                    }
+                }
+                if !prints_pos_numerically && eq_texts.len() >= 2 {
+                    let distinct_texts: BTreeSet<&str> = eq_texts
+                        .values()
+                        .flat_map(|s| s.iter().map(String::as_str))
+                        .collect();
+                    if distinct_texts.len() >= 2 {
+                        out.insert(sid.clone(), format!("discrete_enum({})", eq_texts.len()));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// True for CSD formatting handlers that only scale, shift, or negate a numeric value.
+pub fn is_arithmetic_csd_handler(handler: &str) -> bool {
+    matches!(
+        handler,
+        "negate"
+            | "negate_and_double"
+            | "double"
+            | "add_one"
+            | "subtract_one"
+            | "plus_two_hundred"
+            | "invert_chance"
+            | "canonical_stat"
+            | "times_one_point_five"
+            | "times_twenty"
+            | "30%_of_value"
+            | "60%_of_value"
+            | "one_hundred_divide_by_value"
+            | "multiplicative_damage_modifier"
+            | "multiplicative_permyriad_damage_modifier"
+            | "deciseconds_to_seconds"
+    ) || handler.starts_with("divide_by_")
+        || handler.starts_with("multiply_by_")
+        || handler.starts_with("milliseconds_to_seconds")
+        || handler.starts_with("per_minute_to_per_second")
 }
 
 /// Render passive/weapon skill point grant lines from `PassiveSkills.datc64` columns
@@ -667,5 +760,43 @@ description
                 "100 Passive Skill Points become Weapon Set Skill Points",
             ]
         );
+    }
+
+    #[test]
+    fn identity_selecting_stats_distinguishes_lookup_and_discrete_enums_from_scalars() {
+        let sample = "\
+description
+\t1 local_unique_mages_legacy_1
+\t1
+\t\t# \"Legacy of {0}\" mages_legacy_index 1
+description
+\t2 unique_jewel_specific_skill_level_+_level unique_jewel_specific_skill_level_+_skill
+\t1
+\t\t1|# # \"+{0} to Level of all {1} Skills\" specific_skill 2
+description
+\t1 local_jewel_variable_ring_radius_value
+\t2
+\t\t1 \"Only affects Passives in Very Small Ring\"
+\t\t2 \"Only affects Passives in Small Ring\"
+description
+\t1 attack_speed_+%
+\t2
+\t\t1|# \"{0}%% increased Attack Speed\"
+\t\t#|-1 \"{0}%% reduced Attack Speed\" negate 1
+description
+\t1 skill_duration_sec
+\t2
+\t\t1 \"Lasts {0} second\"
+\t\t2|# \"Lasts {0} seconds\"
+";
+        let mut db = CsdDatabase::default();
+        db.parse_text(sample);
+        let ids = db.identity_selecting_stats();
+        assert_eq!(ids.get("local_unique_mages_legacy_1").map(String::as_str), Some("handler:mages_legacy_index"));
+        assert_eq!(ids.get("unique_jewel_specific_skill_level_+_skill").map(String::as_str), Some("handler:specific_skill"));
+        assert!(!ids.contains_key("unique_jewel_specific_skill_level_+_level"));
+        assert_eq!(ids.get("local_jewel_variable_ring_radius_value").map(String::as_str), Some("discrete_enum(2)"));
+        assert!(!ids.contains_key("attack_speed_+%"));
+        assert!(!ids.contains_key("skill_duration_sec"));
     }
 }
