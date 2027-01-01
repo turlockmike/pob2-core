@@ -3127,7 +3127,7 @@ Aura Skills have 40% increased Magnitudes</Item>
     <Skill enabled="true" slot="Body Armour" source="Item:1:The Fallen Formation, Lamellar Mail" mainActiveSkill="1" set1="true" set2="false">
       <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemEnduringLegacyReservation" skillId="EnduringLegacyReservationPlayer" nameSpec="Enduring Legacy" level="14" quality="0"/>
       <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemWarBanner" skillId="WarBannerReservationPlayer" nameSpec="War Banner" level="15" quality="0"/>
-    </Skill>
+    </Skill><Skill enabled="true" mainActiveSkill="1" set1="true" set2="false"><Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemWarBanner" skillId="WarBannerReservationPlayer" nameSpec="War Banner" level="15" quality="0"/></Skill>
   </SkillSet></Skills>
   <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986,59779,42350,61438,28510,45969,25374,53589,48670,51299,35265,31903,37258,28304,21762,28175,48026,20842,4661"/></Tree>
 </PathOfBuilding2>"#;

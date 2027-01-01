@@ -669,11 +669,9 @@ pub fn collect_effects_ex(
                         continue;
                     }
                     // Enduring Legacy `enduring_legacy_aura_effect_+%_final` scaling:
-                    // - When a banner is socketed inside Enduring Legacy, the pack's statMap may
-                    //   already apply `AuraEffect MORE` from `SupportEnduringLegacyReservationPlayer`,
-                    //   or our native mapping may carry `EnduringLegacyAuraEffect`.
-                    // - If the banner is ALSO planted (`explicit_banner_planted`), strongest wins:
-                    //   the planted banner's full strength (without EL penalty) beats EL's penalty.
+                    // Enduring Legacy cannot physically place its socketed banners, so EL banners
+                    // always keep EL's magnitude multiplier under a distinct buff key (`Enduring
+                    // Legacy: <Banner>`), allowing a separate planted standalone Banner to stack.
                     let el_scale_factor = if is_banner && el_auto {
                         let el_pack_more = s
                             .skill_mod_db
@@ -684,32 +682,24 @@ pub fn collect_effects_ex(
                                     && m.source_label.as_deref() == Some("Skill:SupportEnduringLegacyReservationPlayer")
                             })
                             .fold(1.0_f64, |acc, m| acc * (1.0 + m.number().unwrap_or(0.0) / 100.0));
-                        let el_native_more = {
-                            let own = sq.more(&["EnduringLegacyAuraEffect"]);
-                            if own != 1.0 {
-                                own
-                            } else if el_pack_more == 1.0 {
-                                el_fallback_more
-                            } else {
-                                1.0
-                            }
-                        };
-                        if explicit_banner_planted {
-                            // Strongest-wins: compare planted (undoing pack EL penalty) vs EL-active.
-                            let planted_factor = if el_pack_more > 0.0 { 1.0 / el_pack_more } else { 1.0 };
-                            planted_factor.max(el_native_more)
+                        let own = sq.more(&["EnduringLegacyAuraEffect"]);
+                        if own != 1.0 {
+                            own
+                        } else if el_pack_more == 1.0 {
+                            el_fallback_more
                         } else {
-                            el_native_more
+                            1.0
                         }
                     } else {
                         1.0
                     };
+                    let buff_key = if is_banner && el_auto { format!("Enduring Legacy: {}", b.name) } else { b.name.clone() };
                     if !(env.flag(&["SelfAurasCannotAffectAllies"]) || env.flag(&["SelfAurasOnlyAffectYou"]) || env.flag(&["SelfAuraSkillsCannotAffectAllies"])) {
                         let inc = sq.sum(ModKind::Inc, &["AuraEffect", "BuffEffect"]);
                         let more = sq.more(&["AuraEffect", "BuffEffect"]) * sq.calc_mod(&["Magnitude"]) * el_scale_factor;
                         let mut mods = b.mods.clone();
                         mods.extend(extra_aura_mods(env, s, "ExtraAuraEffect", el_auto));
-                        fx.minion_buffs.push(MinionBuff { kind: "Aura".into(), name: b.name.clone(), mods, skill_inc: inc, skill_more: more, allies_only_grant: false });
+                        fx.minion_buffs.push(MinionBuff { kind: "Aura".into(), name: buff_key.clone(), mods, skill_inc: inc, skill_more: more, allies_only_grant: false });
                     }
                     if sq.data("auraCannotAffectSelf") {
                         continue;
@@ -723,7 +713,7 @@ pub fn collect_effects_ex(
                     fx.player_conditions.push(affected);
                     let mut src = scaled(&b.mods, mult, false);
                     src.extend(scaled(&extra_aura_mods(env, s, "ExtraAuraEffect", el_auto), mult, false));
-                    merge_player_buff(&mut player_buffs, &mut order, &b.name, src, false);
+                    merge_player_buff(&mut player_buffs, &mut order, &buff_key, src, false);
                 }
                 "Debuff" | "AuraDebuff" => {
                     let stacks = debuff_stacks(&sq, b);

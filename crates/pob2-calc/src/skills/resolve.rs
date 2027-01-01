@@ -700,55 +700,8 @@ fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &E
             ));
         }
     }
-    // PoE2 1.0 `Enduring Legacy` (granted by The Fallen Formation):
-    // Reserves 60 Spirit per socketed Banner skill, replacing each Banner's standalone 30-Spirit
-    // reservation while honoring each Banner's ReservationEfficiency (e.g. Q20 = 10%) and any
-    // additional flat reservation / multipliers from supports (e.g. Refraction II +10 Spirit).
     if res_pools != Some([false, false, false]) {
-        let el_indices: Vec<usize> = skills
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| s.effect.id == "EnduringLegacyReservationPlayer" && s.disabled.is_none())
-            .map(|(i, _)| i)
-            .collect();
-        for el_i in el_indices {
-            let el_group = skills[el_i].group;
-            let banner_idxs: Vec<usize> = skills
-                .iter()
-                .enumerate()
-                .filter(|&(j, t)| {
-                    j != el_i
-                        && t.group == el_group
-                        && t.disabled.is_none()
-                        && t.has_type(cat, "Banner")
-                        && t.supports.iter().any(|sp| sp.effect_id == "SupportEnduringLegacyReservationPlayer")
-                })
-                .map(|(j, _)| j)
-                .collect();
-            if !banner_idxs.is_empty() {
-                let mut raw_total = 0.0_f64;
-                let mut base_total = 0.0_f64;
-                for &j in &banner_idxs {
-                    let b = &skills[j];
-                    let prev = b.reservation.spirit;
-                    let extra = (prev.base_flat - 30.0).max(0.0);
-                    let b_base = 60.0 + extra;
-                    base_total += b_base;
-                    let eff_denom = (1.0 + prev.efficiency.max(-100.0) / 100.0) * prev.efficiency_more;
-                    if prev.more > 0.0 && prev.inc > -100.0 && eff_denom > 0.0 {
-                        let mult = b.reservation.multiplier.max(0.0);
-                        raw_total += b_base * mult * (100.0 + prev.inc) / 100.0 * prev.more / eff_denom;
-                    }
-                    skills[j].reservation.spirit = PoolReservation::default();
-                }
-                skills[el_i].reservation.applies = true;
-                skills[el_i].reservation.spirit = PoolReservation {
-                    flat: round0(raw_total).max(0.0),
-                    base_flat: base_total,
-                    ..Default::default()
-                };
-            }
-        }
+        apply_enduring_legacy_reservations(cat, &mut skills);
     }
 
     let other_set_groups = groups
@@ -757,4 +710,53 @@ fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &E
         .map(|g| g.index)
         .collect();
     SkillSet { skills, main_skill, weapon_set: env_set, main_socket_group: main_group, group_count, other_set_groups, requirements, diagnostics: diags, omitted }
+}
+
+/// PoE2 1.0 `Enduring Legacy` (granted by The Fallen Formation): reserves 60 Spirit per socketed
+/// Banner (honoring each Banner's ReservationEfficiency) plus any shared flat-reservation support
+/// (`Refraction II` +10, `Vitality II` +40) charged ONCE instead of once per Banner.
+fn apply_enduring_legacy_reservations(cat: &SkillCatalog, skills: &mut [ActiveSkill<'_>]) {
+    let el_indices: Vec<usize> = skills
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.effect.id == "EnduringLegacyReservationPlayer" && s.disabled.is_none())
+        .map(|(i, _)| i)
+        .collect();
+    for el_i in el_indices {
+        let el_group = skills[el_i].group;
+        let banner_idxs: Vec<usize> = skills
+            .iter()
+            .enumerate()
+            .filter(|&(j, t)| {
+                j != el_i
+                    && t.group == el_group
+                    && t.disabled.is_none()
+                    && t.has_type(cat, "Banner")
+                    && t.supports.iter().any(|sp| sp.effect_id == "SupportEnduringLegacyReservationPlayer")
+            })
+            .map(|(j, _)| j)
+            .collect();
+        if banner_idxs.is_empty() {
+            continue;
+        }
+        let (mut raw_total, mut base_total, mut shared_extra) = (0.0_f64, 0.0_f64, 0.0_f64);
+        for &j in &banner_idxs {
+            let b = &skills[j];
+            let prev = b.reservation.spirit;
+            shared_extra = shared_extra.max((prev.base_flat - 30.0).max(0.0));
+            base_total += 60.0;
+            let eff_denom = (1.0 + prev.efficiency.max(-100.0) / 100.0) * prev.efficiency_more;
+            if prev.more > 0.0 && prev.inc > -100.0 && eff_denom > 0.0 {
+                let mult = b.reservation.multiplier.max(0.0);
+                raw_total += 60.0 * mult * (100.0 + prev.inc) / 100.0 * prev.more / eff_denom;
+            }
+            skills[j].reservation.spirit = PoolReservation::default();
+        }
+        skills[el_i].reservation.applies = true;
+        skills[el_i].reservation.spirit = PoolReservation {
+            flat: round0(raw_total + shared_extra).max(0.0),
+            base_flat: base_total + shared_extra,
+            ..Default::default()
+        };
+    }
 }
