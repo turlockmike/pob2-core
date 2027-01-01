@@ -924,6 +924,7 @@ mod tests {
         ("Run Determination and Grace auras on your build", "spirit-reservation", "Spirit", Some("SpiritReserved")),
         ("Converted damage scales with both physical and elemental increased damage", "damage-conversion", "FINAL damage type", Some("Conversion")),
         ("Mageblood gives permanent utility flasks with 4 magic flasks", "mageblood", "no utility flasks", Some("FlaskEffect")),
+        ("Buy a low-roll Mageblood and Divine it to 50% effect", "mageblood", "rerolls which Legacy", Some("FlaskEffect")),
         ("Moving enemies take 3x bleed damage", "bleed", "2x (doubled)", Some("BleedDPS")),
         ("Poison stacks infinitely by default on bosses", "poison", "1 Poison stack", Some("PoisonStacksMax")),
         ("Base maximum block chance caps at 75% in PoE2", "block", "50% base cap", Some("BlockChanceMax")),
@@ -1032,6 +1033,7 @@ mod tests {
             "Endgame uses Waystones and Precursor Tablets in Towers",
             "PoE2 has no Recombinator and no Orb of Alteration or Orb of Scouring",
             "Use Blink (60 Spirit) or Dodge Roll instead of Flame Dash or Molten Shell",
+            "Never Divine a PoE2 Mageblood because Divining rerolls which Legacy mods are on the belt",
         ] {
             assert_eq!(enc.check_poe1_traps(text), vec![], "false positive on {text:?}");
         }

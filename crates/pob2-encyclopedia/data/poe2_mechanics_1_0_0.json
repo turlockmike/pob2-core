@@ -558,9 +558,9 @@
       "category": "Uniques",
       "status": "Redesigned",
       "patch": "1.0.1",
-      "summary": "PoE2 Mageblood scales with duplicate legacy copies (up to 14 Legacy duplicates) and does not grant permanent utility flasks, because PoE2 has no utility flasks.",
-      "poe2_formula": null,
-      "poe1_difference": "PoE1 Mageblood makes magic utility flask effects permanent.",
+      "summary": "PoE2 Mageblood rolls 4 Mage's Legacies (Legacy of Gold/Bismuth/Basalt/etc.) plus a (25-50)% increased Effect of Mage's Legacies for each duplicate copy (scaling with up to 14 Legacy duplicates) and does not grant permanent utility flasks, because PoE2 has no utility flasks. CRITICAL: Using a Divine Orb on PoE2 Mageblood rerolls WHICH Legacy of ... modifiers are on the belt (not just the numeric % roll) — NEVER Divine a Mageblood that already has the desired Legacies; buy the desired % roll naturally.",
+      "poe2_formula": "legacy_multiplier = 1 + duplicate_legacy_copies * (effect_roll_pct / 100); Divine Orb rerolls BOTH the Legacy mod selection AND the (25-50)% roll",
+      "poe1_difference": "PoE1 Mageblood makes magic utility flask effects permanent, and Divining it only rerolls the 2-4 flask count without changing fixed mod slots.",
       "engine_stats": [
         "FlaskEffect"
       ],
@@ -581,6 +581,17 @@
             "poe1|legacy duplicate"
           ],
           "correction": "PoE2 Mageblood is Redesigned: it scales with duplicate legacy copies (up to 14 Legacy duplicates) and does not grant permanent utility flasks, because PoE2 has no utility flasks (engine: FlaskEffect)."
+        },
+        {
+          "claim": "Divine a PoE2 Mageblood to raise its (25-50)% duplicate-effect roll while keeping its Legacy mods",
+          "match_all": [
+            "mageblood",
+            "divine|divining|reroll the effect|reroll effect|roll higher|roll it to"
+          ],
+          "unless": [
+            "rerolls which|rerolls the mods|rerolls the legacies|rerolls legacy|never divine|do not divine|cannot divine"
+          ],
+          "correction": "In PoE2 1.0.1, using a Divine Orb on Mageblood rerolls which Legacy of ... modifiers are on the belt (destroying your desired Legacy combination), not just the (25-50)% effect roll. Never Divine a Mageblood with good Legacies — buy a belt that already has the natural % roll you want."
         }
       ]
     },
