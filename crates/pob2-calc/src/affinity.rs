@@ -25,7 +25,7 @@ const TAG_WORDS: [(&str, &[&str]); 19] = [
     ("ailment", &["ignite", "shock", "freeze", "chill", "poison", "bleed", "ailment"]),
     ("armour", &["armour"]),
     ("attack", &["attack", "melee", "accuracy"]),
-    ("aura", &["aura", "presence"]),
+    ("aura", &["aura"]),
     ("caster", &["spell", "cast speed"]),
     ("chaos", &["chaos"]),
     ("cold", &["cold"]),
@@ -80,4 +80,30 @@ pub fn item_tag_multipliers(items: &[EquippedSlot]) -> (BTreeMap<String, f64>, V
         }
     }
     (out, inferred)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sceptre_presence_wording_does_not_infer_aura_tag() {
+        let mut tags = BTreeSet::new();
+        let line = "allies in your presence deal 85% increased damage";
+        tags.extend(
+            TAG_WORDS
+                .iter()
+                .filter(|(_, words)| words.iter().any(|w| line.contains(w)))
+                .map(|(tag, _)| *tag),
+        );
+        assert!(!tags.contains("aura"), "Presence mods on Sceptres do not carry the Aura tag: {tags:?}");
+
+        let aura_line = "aura skills have 12% increased magnitudes";
+        let aura_tags: BTreeSet<&str> = TAG_WORDS
+            .iter()
+            .filter(|(_, words)| words.iter().any(|w| aura_line.contains(w)))
+            .map(|(tag, _)| *tag)
+            .collect();
+        assert!(aura_tags.contains("aura"));
+    }
 }
