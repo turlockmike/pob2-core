@@ -59,7 +59,7 @@ usage:
                                                      (default AllDPS); also `pob2 upgrade KIND BUILD`
   pob2 weights BUILD --slot S [--unique NAME] [--mode balanced|damage|survival] [--league L]
                [--max-price N] [--currency divine|chaos|exalted|relative] [--no-flux] [--min-es N]
-               [--min-minion N] [--min-weight N] [--main G] [--preset P] [--config k=v]...
+               [--min-minion N] [--min-weight N] [--min-sockets N] [--main G] [--preset P] [--config k=v]...
                                                      character-specific marginal stat weights (sum_to_beat,
                                                      linearity_check, martial other_bases, --unique roll spreads)
                                                      + Flux-aware PoE2 1.0 Trade2 Weighted Sum link for slot S
@@ -289,6 +289,8 @@ pub struct Args {
     pub min_minion: Option<u32>,
     /// `weights --min-weight N`.
     pub min_weight: Option<f64>,
+    /// `weights --min-sockets N`.
+    pub min_sockets: Option<u32>,
     /// `import-ggg --into BUILD.xml`: existing build whose Config/minion counts are preserved.
     pub into: Option<PathBuf>,
     /// `import-ggg --out FILE`: write exported PoB2 XML directly to FILE.
@@ -399,6 +401,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         min_es: None,
         min_minion: None,
         min_weight: None,
+        min_sockets: None,
         into: None,
         out: None,
         radius: None,
@@ -560,26 +563,13 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--level" => a.level = Some(positive(&value("--level")?, "--level")?),
             "--metric" => a.metric = Some(value("--metric")?),
             "--league" => a.league = Some(value("--league")?),
-            "--max-price" => {
-                let s = value("--max-price")?;
-                let n: f64 = s.parse().map_err(|_| format!("--max-price {s}: expected positive number"))?;
-                if !n.is_finite() || n <= 0.0 {
-                    return Err(format!("--max-price {s}: expected positive number"));
-                }
-                a.max_price = Some(n);
-            }
+            "--max-price" => a.max_price = Some(parse_f64_flag(&value("--max-price")?, "--max-price", true)?),
             "--currency" => a.currency = Some(value("--currency")?),
             "--no-flux" => a.no_flux = true,
             "--min-es" => a.min_es = Some(value("--min-es")?.parse().map_err(|_| "--min-es needs a non-negative integer".to_owned())?),
             "--min-minion" => a.min_minion = Some(value("--min-minion")?.parse().map_err(|_| "--min-minion needs a non-negative integer".to_owned())?),
-            "--min-weight" => {
-                let s = value("--min-weight")?;
-                let n: f64 = s.parse().map_err(|_| format!("--min-weight {s}: expected finite number"))?;
-                if !n.is_finite() {
-                    return Err(format!("--min-weight {s}: expected finite number"));
-                }
-                a.min_weight = Some(n);
-            }
+            "--min-sockets" => a.min_sockets = Some(value("--min-sockets")?.parse().map_err(|_| "--min-sockets needs a non-negative integer".to_owned())?),
+            "--min-weight" => a.min_weight = Some(parse_f64_flag(&value("--min-weight")?, "--min-weight", false)?),
             "--item" => a.items.push(PathBuf::from(value("--item")?)),
             "--rune" => a.runes.push(value("--rune")?),
             "--index" => a.index = Some(positive(&value("--index")?, "--index")?),
@@ -645,4 +635,13 @@ fn positive(v: &str, name: &str) -> Result<u32, String> {
 /// The trimmed, non-empty items of a comma-separated flag value.
 fn list(v: &str) -> impl Iterator<Item = String> + '_ {
     v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned)
+}
+
+/// A finite (and optionally strictly positive) float flag value.
+fn parse_f64_flag(s: &str, name: &str, must_be_pos: bool) -> Result<f64, String> {
+    let kind = if must_be_pos { "positive" } else { "finite" };
+    match s.parse::<f64>() {
+        Ok(n) if n.is_finite() && (!must_be_pos || n > 0.0) => Ok(n),
+        _ => Err(format!("{name} {s}: expected {kind} number")),
+    }
 }

@@ -361,6 +361,9 @@ pub(super) fn weights_cmd(args: &Args, started: Instant) -> i32 {
     if let Some(w) = args.min_weight {
         params["min_weight"] = json!(w);
     }
+    if let Some(s) = args.min_sockets {
+        params["min_sockets"] = json!(s);
+    }
     if let Some(u) = &args.unique {
         params["unique"] = json!(u);
     }

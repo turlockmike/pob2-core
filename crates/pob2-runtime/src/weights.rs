@@ -81,6 +81,8 @@ pub struct WeightsParams {
     pub min_minion: Option<u32>,
     #[serde(default, alias = "minWeight")]
     pub min_weight: Option<f64>,
+    #[serde(default, alias = "minSockets")]
+    pub min_sockets: Option<u32>,
     /// `--unique <Name>`: perturb only variable/rollable lines between `roll=0` and `roll=1`
     /// to emit a build-specific Unique roll-spread weighted Trade2 URL.
     #[serde(default)]
@@ -1035,8 +1037,8 @@ fn squire_gloves_probes() -> Vec<ProbeDef> {
         ProbeDef { stat_key: "add_cold_atk", label: "Added Attack Cold Damage", mod_line: "Adds 15 to 25 Cold Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_4067062424", max_weight: 10.0 },
         ProbeDef { stat_key: "add_light_atk", label: "Added Attack Lightning Damage", mod_line: "Adds 5 to 35 Lightning Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1754445556", max_weight: 10.0 },
         ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_587431675", max_weight: 8.0 },
-        ProbeDef { stat_key: "crit_dmg_crafted", label: "Critical Damage Bonus (Essence)", mod_line: "27% increased Critical Damage Bonus", unit: 27.0, trade_id: "crafted.stat_3556824919", max_weight: 8.0 },
-        ProbeDef { stat_key: "augment_effect_crafted", label: "Socketed Augment Effect (Horror)", mod_line: "60% increased effect of Socketed Augment Items", unit: 60.0, trade_id: "crafted.stat_2081918629", max_weight: 10.0 },
+        ProbeDef { stat_key: "crit_dmg_crafted", label: "Critical Damage Bonus (Essence)", mod_line: "27% increased Critical Damage Bonus", unit: 27.0, trade_id: "explicit.stat_3556824919", max_weight: 8.0 },
+        ProbeDef { stat_key: "augment_effect_crafted", label: "Socketed Augment Effect (Horror)", mod_line: "60% increased effect of Socketed Augment Items", unit: 60.0, trade_id: "explicit.stat_2081918629", max_weight: 10.0 },
         ProbeDef { stat_key: "str", label: "Strength", mod_line: "+25 to Strength", unit: 25.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 },
         ProbeDef { stat_key: "lucky_crit_parried", label: "Lucky Crit vs Parried", mod_line: "Critical Hit Chance is Lucky against Parried enemies", unit: 1.0, trade_id: "rune.stat_935518591", max_weight: 80.0 },
     ]
@@ -2015,26 +2017,24 @@ fn item_filters(
             json!({ "filters": { "category": { "option": meta.trade_category } } }),
         );
     }
+    let mut eq_filters = serde_json::Map::new();
     // Exclude 0% base-crit Quarterstaff traps (e.g. Dreaming Quarterstaff) whenever crit scales DPS.
     if meta.trade_category == "weapon.warstaff"
-        && weights
-            .iter()
-            .any(|w| w.id == "explicit.stat_2375316951" || w.id == "explicit.stat_2694482655")
+        && weights.iter().any(|w| w.id == "explicit.stat_2375316951" || w.id == "explicit.stat_2694482655")
     {
-        filters_obj.insert(
-            "equipment_filters".into(),
-            json!({ "filters": { "crit": { "min": 10.0 } } }),
-        );
+        eq_filters.insert("crit".into(), json!({ "min": 10.0 }));
         hard_filter_desc.push(">= 10% Base Crit (excludes 0% crit bases)".into());
     }
-    if let Some(es_min) = min_es_filter(ctx, meta) {
-        if es_min > 0 && meta.archetype == SlotArchetype::Armour {
-            filters_obj.insert(
-                "equipment_filters".into(),
-                json!({ "filters": { "es": { "min": es_min } } }),
-            );
-            hard_filter_desc.push(format!(">= {es_min} ES (Q20 projected)"));
-        }
+    if let Some(es_min) = min_es_filter(ctx, meta).filter(|&v| v > 0 && meta.archetype == SlotArchetype::Armour) {
+        eq_filters.insert("es".into(), json!({ "min": es_min }));
+        hard_filter_desc.push(format!(">= {es_min} ES (Q20 projected)"));
+    }
+    if let Some(s_min) = ctx.params.min_sockets.filter(|&v| v > 0) {
+        eq_filters.insert("rune_sockets".into(), json!({ "min": s_min }));
+        hard_filter_desc.push(format!(">= {s_min} Rune Sockets"));
+    }
+    if !eq_filters.is_empty() {
+        filters_obj.insert("equipment_filters".into(), json!({ "filters": eq_filters }));
     }
     if ctx.flux_enabled && meta.has_resist_probes() {
         filters_obj.insert(
@@ -3734,6 +3734,9 @@ Implicits: 0
             res["trade_query"]["query"]["filters"]["equipment_filters"]["filters"]["crit"]["min"],
             json!(10.0)
         );
+        // Verify --min-sockets merges rune_sockets.min into equipment_filters cleanly.
+        let res_3s = eng.weights(&WeightsParams { slot: Some("squire-gloves".into()), min_sockets: Some(3), ..Default::default() }, &tok).unwrap();
+        assert_eq!(res_3s["trade_query"]["query"]["filters"]["equipment_filters"]["filters"]["rune_sockets"]["min"], json!(3));
         // Wave 2: sum_to_beat, linearity_check, and martial other_bases are present.
         assert!(res["sum_to_beat"].as_f64().is_some());
         assert!(res["linearity_check"]["largest_gap_pct"].as_f64().is_some());
@@ -3863,13 +3866,16 @@ Implicits: 0
         assert_eq!(q_cd.trade_id, "explicit.stat_3714003708");
         assert_eq!(q_cd.mod_line, "25% increased Critical Damage Bonus for Attack Damage");
 
-        // 2. Jewel crit dmg probe uses INC ("15% increased Critical Damage Bonus"), not flat BASE.
+        // 2. Jewel & Squire Gloves crit dmg / augment effect probes use broad `explicit.*` IDs.
         let non_minion = BuildTraits { is_ci: false, uses_minions: false, uses_squire: false, has_banner_gem: false, has_blasphemy_gem: false };
         let sap_meta = resolve_slot("sapphire").unwrap();
         let jp = jewel_probes(&sap_meta, &non_minion);
         let j_cd = jp.iter().find(|p| p.stat_key == "crit_dmg").unwrap();
         assert_eq!(j_cd.trade_id, "explicit.stat_3556824919");
         assert_eq!(j_cd.mod_line, "15% increased Critical Damage Bonus");
+        let sg = squire_gloves_probes();
+        assert_eq!(sg.iter().find(|p| p.stat_key == "crit_dmg_crafted").unwrap().trade_id, "explicit.stat_3556824919");
+        assert_eq!(sg.iter().find(|p| p.stat_key == "augment_effect_crafted").unwrap().trade_id, "explicit.stat_2081918629");
 
         // 3. Ring & Amulet minion_as probe uses "Attack and Cast Speed" (`explicit.stat_3091578504`).
         let minion_traits = BuildTraits { is_ci: false, uses_minions: true, uses_squire: false, has_banner_gem: false, has_blasphemy_gem: false };
