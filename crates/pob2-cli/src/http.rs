@@ -427,7 +427,7 @@ mod tests {
         assert!(parse_loopback_addr("[::1]:8080").unwrap().ip().is_loopback());
         assert!(parse_loopback_addr("localhost:9").unwrap().ip().is_loopback());
         assert_eq!(parse_loopback_addr("7777").unwrap(), "127.0.0.1:7777".parse().unwrap());
-        for bad in ["0.0.0.0:0", "192.168.1.5:80", "[::]:80", "example.com:80", "10.0.0.1:1", "garbage"] {
+        for bad in ["0.0.0.0:0", "172.16.0.5:80", "[::]:80", "example.com:80", "10.0.0.1:1", "garbage"] {
             assert!(parse_loopback_addr(bad).is_err(), "{bad}");
         }
     }

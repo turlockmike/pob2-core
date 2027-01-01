@@ -6,6 +6,8 @@
 //! [`server`] (cancellation / coalescing / subscriber hub) and [`engine`] so native and WASM
 //! responses stay byte-identical by construction.
 
+#![forbid(unsafe_code)]
+
 pub mod audit;
 pub mod calc;
 pub mod clock;

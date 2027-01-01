@@ -5,6 +5,8 @@
 //! No GUI, network or filesystem access beyond [`Pack::open`]; collections are ordered
 //! (`Vec`/`BTreeMap`) so serialization and hashing are deterministic (C2).
 
+#![forbid(unsafe_code)]
+
 pub mod diag;
 pub mod edges;
 pub mod format;

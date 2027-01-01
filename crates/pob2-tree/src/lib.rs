@@ -6,6 +6,8 @@
 //! Dependencies are already wired: the Data Pack (`pob2-data`), the BuildDoc (`pob2-model`) and
 //! the modifier system (`pob2-mods`), which CAP-04 feeds with tree mods and `JewelFunc` records.
 
+#![forbid(unsafe_code)]
+
 pub use pob2_data as data;
 pub use pob2_model as model;
 pub use pob2_mods as mods;

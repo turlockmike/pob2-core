@@ -1,0 +1,468 @@
+{
+  "schema_version": 1,
+  "budgets": {
+    "max_prod_rs_lines": 800,
+    "max_test_rs_lines": 1000,
+    "max_py_file_lines": 800,
+    "max_js_ts_file_lines": 800,
+    "max_prod_rs_fn_lines": 120,
+    "max_prod_py_fn_lines": 100
+  },
+  "legacy_prod_rs_lines": {
+    "crates/pob2-calc/src/ailments.rs": 868,
+    "crates/pob2-calc/src/breakdown.rs": 1102,
+    "crates/pob2-calc/src/buffs.rs": 1020,
+    "crates/pob2-calc/src/config.rs": 906,
+    "crates/pob2-calc/src/defence.rs": 1071,
+    "crates/pob2-calc/src/ehp/mitigation.rs": 854,
+    "crates/pob2-calc/src/equipment.rs": 843,
+    "crates/pob2-calc/src/gem.rs": 1188,
+    "crates/pob2-calc/src/minions.rs": 2269,
+    "crates/pob2-calc/src/optimize.rs": 804,
+    "crates/pob2-calc/src/perform/init.rs": 1076,
+    "crates/pob2-calc/src/perform/mod.rs": 994,
+    "crates/pob2-calc/src/phase2/pass1.rs": 1106,
+    "crates/pob2-calc/src/skills/active.rs": 815,
+    "crates/pob2-calc/src/snapshot/mod.rs": 1244,
+    "crates/pob2-calc/src/squire/gear.rs": 984,
+    "crates/pob2-calc/src/sweep/power_report.rs": 1128,
+    "crates/pob2-cli/src/mcp.rs": 1002,
+    "crates/pob2-ggpk/src/dump_lists.rs": 1409,
+    "crates/pob2-ggpk/src/main.rs": 1252,
+    "crates/pob2-ggpk/src/overlay.rs": 895,
+    "crates/pob2-ggpk/src/smoke_calc.rs": 1025,
+    "crates/pob2-model/src/ggg.rs": 1071,
+    "crates/pob2-model/src/listings.rs": 854,
+    "crates/pob2-model/src/pob_xml.rs": 903,
+    "crates/pob2-mods/src/db/mod.rs": 1218,
+    "crates/pob2-mods/src/parser.rs": 1017,
+    "crates/pob2-mods/src/poe2_ext_items.rs": 1385,
+    "crates/pob2-mods/src/poe2_ext_tree.rs": 2388,
+    "crates/pob2-pack/src/compile.rs": 1167,
+    "crates/pob2-parity/src/gate.rs": 811,
+    "crates/pob2-parity/src/phase6.rs": 1404,
+    "crates/pob2-runtime/src/calc.rs": 1163,
+    "crates/pob2-runtime/src/engine.rs": 1737,
+    "crates/pob2-runtime/src/phase6.rs": 933,
+    "crates/pob2-runtime/src/weights.rs": 3164,
+    "crates/pob2-tree/src/effective.rs": 918,
+    "crates/pob2-tree/src/paths.rs": 1255
+  },
+  "legacy_test_rs_lines": {
+    "crates/pob2-calc/tests/phase11_mechanics.rs": 1372,
+    "crates/pob2-calc/tests/phase6_sweeps.rs": 1322,
+    "crates/pob2-calc/tests/poe2_1_0_regression.rs": 3475,
+    "crates/pob2-cli/tests/cli.rs": 1026,
+    "crates/pob2-mods/tests/moddb.rs": 1052
+  },
+  "legacy_py_file_lines": {
+    "tools/pob2-audit.py": 1203
+  },
+  "legacy_js_ts_file_lines": {
+    "sdk/ts/src/index.d.ts": 1289,
+    "sdk/ts/src/index.js": 1402,
+    "sdk/ts/test/client.test.js": 849,
+    "sdk/ts/test/mock-server.js": 1851
+  },
+  "legacy_long_rs_fns": {
+    "crates/pob2-calc/src/ailments.rs": {
+      "damaging_ailment": 169,
+      "pass_ailments": 343
+    },
+    "crates/pob2-calc/src/buffs.rs": {
+      "collect_effects_ex": 392
+    },
+    "crates/pob2-calc/src/combo/graph.rs": {
+      "evaluate_combo_with": 159,
+      "finish": 140
+    },
+    "crates/pob2-calc/src/combo/inventory.rs": {
+      "inventory": 188
+    },
+    "crates/pob2-calc/src/combo/timeline.rs": {
+      "run_timeline": 196
+    },
+    "crates/pob2-calc/src/ehp/max_hit.rs": {
+      "compute_max_hit_taken": 176
+    },
+    "crates/pob2-calc/src/ehp/mitigation.rs": {
+      "compute_hit_mitigation": 414,
+      "defence_prerequisites": 159
+    },
+    "crates/pob2-calc/src/ehp/pools.rs": {
+      "compute_pool_layers": 291,
+      "reduce_pools_by_damage": 134
+    },
+    "crates/pob2-calc/src/ehp/recovery.rs": {
+      "compute_ehp_and_recoup": 183,
+      "enemy_degen": 123
+    },
+    "crates/pob2-calc/src/equipment.rs": {
+      "equipment_state_parsed": 350
+    },
+    "crates/pob2-calc/src/geometry.rs": {
+      "evaluate_geometry_and_ailments": 150
+    },
+    "crates/pob2-calc/src/item/parse.rs": {
+      "parse_item": 240
+    },
+    "crates/pob2-calc/src/item/weapon.rs": {
+      "build_for_slot": 235
+    },
+    "crates/pob2-calc/src/minions.rs": {
+      "build_cached_minion_base": 240,
+      "build_minion_setup": 136,
+      "install_fast_minion_ex": 125
+    },
+    "crates/pob2-calc/src/offence/ailments.rs": {
+      "dot_and_combined": 165
+    },
+    "crates/pob2-calc/src/offence/conversions.rs": {
+      "apply_offence_conversions": 542
+    },
+    "crates/pob2-calc/src/offence/crit_hit.rs": {
+      "hit_and_speed": 269
+    },
+    "crates/pob2-calc/src/offence/damage.rs": {
+      "damage": 485
+    },
+    "crates/pob2-calc/src/offence/mod.rs": {
+      "run": 295
+    },
+    "crates/pob2-calc/src/offence/speed_dps.rs": {
+      "costs": 200,
+      "repeats": 125
+    },
+    "crates/pob2-calc/src/optimize.rs": {
+      "optimize_links": 180,
+      "optimize_respec": 201
+    },
+    "crates/pob2-calc/src/overlay/edits.rs": {
+      "edited_doc": 142,
+      "plan": 179
+    },
+    "crates/pob2-calc/src/overlay/eval.rs": {
+      "whatif": 144
+    },
+    "crates/pob2-calc/src/perform/buffs.rs": {
+      "charges": 158
+    },
+    "crates/pob2-calc/src/perform/init.rs": {
+      "build_init_env_cache": 137,
+      "init_env": 125,
+      "init_env_cached_ex": 322
+    },
+    "crates/pob2-calc/src/phase2/fulldps_analysis.rs": {
+      "analyze_pass": 153
+    },
+    "crates/pob2-calc/src/phase2/pass1.rs": {
+      "pass1_core": 136
+    },
+    "crates/pob2-calc/src/phase2/pass2.rs": {
+      "run_pass2_sweep": 124
+    },
+    "crates/pob2-calc/src/phase2/traced.rs": {
+      "run": 158
+    },
+    "crates/pob2-calc/src/resources.rs": {
+      "evaluate_resource_economy": 197,
+      "from_eval": 146
+    },
+    "crates/pob2-calc/src/skills/active.rs": {
+      "build_skill_ex": 402
+    },
+    "crates/pob2-calc/src/skills/resolve.rs": {
+      "resolve_skills_scoped_inner": 470
+    },
+    "crates/pob2-calc/src/snapshot/mod.rs": {
+      "build": 390,
+      "compute_plain_jewels": 122
+    },
+    "crates/pob2-calc/src/snapshot/tree_diff.rs": {
+      "fast_node_diff": 188
+    },
+    "crates/pob2-calc/src/squire/gear.rs": {
+      "apply_resolved_squire_mods": 226,
+      "apply_squire_special_line": 134,
+      "parse_squire_item": 145
+    },
+    "crates/pob2-calc/src/survival/mod.rs": {
+      "from_eval": 133
+    },
+    "crates/pob2-calc/src/survival/profiles.rs": {
+      "evaluate_pinnacle_boss_cycle": 158
+    },
+    "crates/pob2-calc/src/sweep/power_report.rs": {
+      "classify_overlay": 147,
+      "power_report_multi": 438,
+      "precompute_plain_nodes": 216
+    },
+    "crates/pob2-cli/src/cli/args.rs": {
+      "parse_args": 321
+    },
+    "crates/pob2-cli/src/cli/inspect.rs": {
+      "batch_cmd": 138
+    },
+    "crates/pob2-cli/src/mcp.rs": {
+      "dispatch_tool": 151,
+      "handle_message_with_cache": 134,
+      "tool_definitions": 220
+    },
+    "crates/pob2-ggpk/src/build_pack/bases.rs": {
+      "build_bases": 247
+    },
+    "crates/pob2-ggpk/src/build_pack/items.rs": {
+      "build_items_section": 142
+    },
+    "crates/pob2-ggpk/src/build_pack/mod.rs": {
+      "assemble_pack_contents": 177
+    },
+    "crates/pob2-ggpk/src/build_pack/skills.rs": {
+      "build_skills_and_details": 674
+    },
+    "crates/pob2-ggpk/src/build_pack/tree.rs": {
+      "build_trees_section": 521
+    },
+    "crates/pob2-ggpk/src/build_pack/uniques.rs": {
+      "build_divine_identity_matchers": 146
+    },
+    "crates/pob2-ggpk/src/build_pack/verify.rs": {
+      "verify_pack_against_ref": 177
+    },
+    "crates/pob2-ggpk/src/build_pack/world.rs": {
+      "build_monsters_section": 160
+    },
+    "crates/pob2-ggpk/src/csd.rs": {
+      "render_rule": 164
+    },
+    "crates/pob2-ggpk/src/diff.rs": {
+      "build_ggg_gem_id_map": 159,
+      "compute_live_pack_diff": 229
+    },
+    "crates/pob2-ggpk/src/dump_lists.rs": {
+      "build_gems_dump": 340,
+      "build_spectres_dump": 179,
+      "build_uniques_dump": 221
+    },
+    "crates/pob2-ggpk/src/main.rs": {
+      "cmd_inventory": 173,
+      "cmd_report": 300
+    },
+    "crates/pob2-ggpk/src/overlay.rs": {
+      "apply_overlays": 481
+    },
+    "crates/pob2-ggpk/src/semantics.rs": {
+      "export_semantics_from_pack": 231
+    },
+    "crates/pob2-ggpk/src/slice5.rs": {
+      "decode_slice5": 153
+    },
+    "crates/pob2-ggpk/src/smoke_calc.rs": {
+      "evaluate_pack_on_archetype": 176,
+      "evaluate_pack_on_build": 183
+    },
+    "crates/pob2-model/src/clipboard.rs": {
+      "to_pob": 150
+    },
+    "crates/pob2-model/src/ggg.rs": {
+      "build_item": 226,
+      "merge_character_sync": 190
+    },
+    "crates/pob2-model/src/ggg_build.rs": {
+      "import": 158
+    },
+    "crates/pob2-model/src/itemtext.rs": {
+      "parse": 148
+    },
+    "crates/pob2-model/src/listings.rs": {
+      "parse_stacked_blocks": 121,
+      "parse_trade2_card": 218
+    },
+    "crates/pob2-model/src/resolve.rs": {
+      "resolve": 298
+    },
+    "crates/pob2-model/src/squire.rs": {
+      "format_squire_item_text": 259
+    },
+    "crates/pob2-mods/src/db/eval.rs": {
+      "eval_inner": 130
+    },
+    "crates/pob2-mods/src/parser.rs": {
+      "parse_mod": 469
+    },
+    "crates/pob2-mods/src/poe2_ext.rs": {
+      "parse_charges_combo_parry_recoup": 142,
+      "parse_unique_and_rune_combat": 223
+    },
+    "crates/pob2-mods/src/poe2_ext_items.rs": {
+      "exclusive_families": 150,
+      "exclusive_table": 398,
+      "rules_base": 144,
+      "rules_unique": 330
+    },
+    "crates/pob2-mods/src/poe2_ext_tree.rs": {
+      "parse_ailments_debuffs_ground": 266,
+      "parse_armour_deflect_block_recoup": 262,
+      "parse_charges_combo_volatility_rage": 272,
+      "parse_companions_shapeshift_beasts": 163,
+      "parse_offence_slams_spells_weapons": 413,
+      "parse_poe2_1_0_tree": 485,
+      "parse_recovery_flasks_charms_remnants": 174
+    },
+    "crates/pob2-pack/src/compile.rs": {
+      "compile": 592,
+      "compile_tree": 294
+    },
+    "crates/pob2-runtime/src/audit.rs": {
+      "audit_gear": 266
+    },
+    "crates/pob2-runtime/src/calc.rs": {
+      "detect_padding_flags": 148
+    },
+    "crates/pob2-runtime/src/engine.rs": {
+      "dispatch": 303,
+      "sockets": 146
+    },
+    "crates/pob2-runtime/src/listings.rs": {
+      "rank_listings": 283
+    },
+    "crates/pob2-runtime/src/search.rs": {
+      "search": 159
+    },
+    "crates/pob2-runtime/src/sessions.rs": {
+      "apply_one": 128
+    },
+    "crates/pob2-runtime/src/weights.rs": {
+      "resolve_slot": 157,
+      "trade_slot_affixes": 166,
+      "trade_slot_impacts": 167
+    },
+    "crates/pob2-tree/src/effective.rs": {
+      "build": 256
+    },
+    "crates/pob2-tree/src/graph.rs": {
+      "new": 269
+    },
+    "crates/pob2-tree/src/modlist.rs": {
+      "build_node": 132
+    },
+    "crates/pob2-tree/src/node.rs": {
+      "resolve_node": 124
+    },
+    "crates/pob2-tree/src/paths.rs": {
+      "build_once": 296
+    }
+  },
+  "legacy_long_py_fns": {
+    "tools/ggg-sync.py": {
+      "login": 102
+    },
+    "tools/pob2-audit.py": {
+      "_build_runtime_overrides": 114,
+      "_estimate_squire_dps": 159,
+      "_parse_xml_meta": 135,
+      "audit": 228,
+      "print_report": 139
+    },
+    "tools/pob2-fetch.py": {
+      "selftest": 146
+    }
+  },
+  "legacy_too_many_arguments_allows": {
+    "crates/pob2-calc/src/breakdown.rs": 1,
+    "crates/pob2-calc/src/combo/graph.rs": 1,
+    "crates/pob2-calc/src/ehp/recovery.rs": 1,
+    "crates/pob2-calc/src/equipment.rs": 1,
+    "crates/pob2-calc/src/fulldps.rs": 8,
+    "crates/pob2-calc/src/perform/init.rs": 3,
+    "crates/pob2-calc/src/phase2/fulldps_analysis.rs": 1,
+    "crates/pob2-calc/src/phase2/fulldps_pass.rs": 2,
+    "crates/pob2-calc/src/phase2/mod.rs": 4,
+    "crates/pob2-calc/src/phase2/offdef_analysis.rs": 2,
+    "crates/pob2-calc/src/phase2/pass1.rs": 15,
+    "crates/pob2-calc/src/phase2/pass2.rs": 3,
+    "crates/pob2-calc/src/phase2/replay.rs": 2,
+    "crates/pob2-calc/src/recovery.rs": 1,
+    "crates/pob2-calc/src/skills/active.rs": 3,
+    "crates/pob2-calc/src/skills/resolve.rs": 2,
+    "crates/pob2-calc/src/skills/stat_map.rs": 1,
+    "crates/pob2-calc/src/snapshot/evaluate.rs": 2,
+    "crates/pob2-calc/src/snapshot/main_sweep.rs": 1,
+    "crates/pob2-calc/src/snapshot/mod.rs": 3,
+    "crates/pob2-calc/src/snapshot/pass1_cache.rs": 3,
+    "crates/pob2-calc/src/sweep/power_report.rs": 1,
+    "crates/pob2-ggpk/src/build_pack/mod.rs": 1,
+    "crates/pob2-ggpk/src/build_pack/skills.rs": 1,
+    "crates/pob2-ggpk/src/build_pack/tree.rs": 1,
+    "crates/pob2-ggpk/src/build_pack/world.rs": 1,
+    "crates/pob2-ggpk/src/smoke_calc.rs": 2,
+    "crates/pob2-parity/src/phase2.rs": 1,
+    "crates/pob2-parity/src/phase6.rs": 1,
+    "crates/pob2-runtime/src/audit.rs": 1,
+    "crates/pob2-runtime/src/calc.rs": 2,
+    "crates/pob2-runtime/src/phase6.rs": 1,
+    "crates/pob2-runtime/src/weights.rs": 1,
+    "crates/pob2-tree/src/modlist.rs": 1,
+    "crates/pob2-tree/src/node.rs": 1,
+    "crates/pob2-tree/src/paths.rs": 1
+  },
+  "legacy_undocumented_allows": {
+    "crates/pob2-calc/src/breakdown.rs": 1,
+    "crates/pob2-calc/src/combo/graph.rs": 1,
+    "crates/pob2-calc/src/combo/mod.rs": 1,
+    "crates/pob2-calc/src/config.rs": 1,
+    "crates/pob2-calc/src/ehp/max_hit.rs": 1,
+    "crates/pob2-calc/src/ehp/mitigation.rs": 1,
+    "crates/pob2-calc/src/ehp/pools.rs": 1,
+    "crates/pob2-calc/src/ehp/recovery.rs": 1,
+    "crates/pob2-calc/src/equipment.rs": 1,
+    "crates/pob2-calc/src/fulldps.rs": 8,
+    "crates/pob2-calc/src/item/parse.rs": 3,
+    "crates/pob2-calc/src/offence/mod.rs": 1,
+    "crates/pob2-calc/src/optimize.rs": 1,
+    "crates/pob2-calc/src/overlay/eval.rs": 4,
+    "crates/pob2-calc/src/overlay/mod.rs": 2,
+    "crates/pob2-calc/src/perform/init.rs": 3,
+    "crates/pob2-calc/src/phase1.rs": 1,
+    "crates/pob2-calc/src/phase2/env_delta.rs": 1,
+    "crates/pob2-calc/src/phase2/fulldps_analysis.rs": 1,
+    "crates/pob2-calc/src/phase2/fulldps_pass.rs": 2,
+    "crates/pob2-calc/src/phase2/mod.rs": 4,
+    "crates/pob2-calc/src/phase2/offdef_analysis.rs": 2,
+    "crates/pob2-calc/src/phase2/pass1.rs": 15,
+    "crates/pob2-calc/src/phase2/pass2.rs": 3,
+    "crates/pob2-calc/src/phase2/replay.rs": 2,
+    "crates/pob2-calc/src/recovery.rs": 1,
+    "crates/pob2-calc/src/skills/active.rs": 3,
+    "crates/pob2-calc/src/skills/resolve.rs": 2,
+    "crates/pob2-calc/src/skills/stat_map.rs": 1,
+    "crates/pob2-calc/src/skills/supports.rs": 1,
+    "crates/pob2-calc/src/snapshot/evaluate.rs": 2,
+    "crates/pob2-calc/src/snapshot/main_sweep.rs": 1,
+    "crates/pob2-calc/src/snapshot/mod.rs": 3,
+    "crates/pob2-calc/src/snapshot/pass1_cache.rs": 3,
+    "crates/pob2-calc/src/sweep/mod.rs": 2,
+    "crates/pob2-calc/src/sweep/power_report.rs": 2,
+    "crates/pob2-ggpk/src/build_pack/mod.rs": 1,
+    "crates/pob2-ggpk/src/build_pack/skills.rs": 1,
+    "crates/pob2-ggpk/src/build_pack/tree.rs": 1,
+    "crates/pob2-ggpk/src/build_pack/world.rs": 1,
+    "crates/pob2-ggpk/src/smoke_calc.rs": 2,
+    "crates/pob2-model/src/ggg.rs": 1,
+    "crates/pob2-mods/src/db/mod.rs": 1,
+    "crates/pob2-pack/src/testkit.rs": 1,
+    "crates/pob2-parity/src/phase2.rs": 1,
+    "crates/pob2-parity/src/phase6.rs": 2,
+    "crates/pob2-runtime/src/audit.rs": 1,
+    "crates/pob2-runtime/src/calc.rs": 2,
+    "crates/pob2-runtime/src/phase6.rs": 1,
+    "crates/pob2-runtime/src/weights.rs": 1,
+    "crates/pob2-tree/src/effective.rs": 1,
+    "crates/pob2-tree/src/graph.rs": 2,
+    "crates/pob2-tree/src/modlist.rs": 1,
+    "crates/pob2-tree/src/node.rs": 1,
+    "crates/pob2-tree/src/paths.rs": 1,
+    "crates/pob2-tree/src/view.rs": 1,
+    "crates/pob2-wasm/src/lib.rs": 3
+  }
+}

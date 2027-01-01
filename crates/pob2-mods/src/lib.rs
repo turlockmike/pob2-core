@@ -5,6 +5,8 @@
 //! The parser is built from in-memory rule bytes (`ModParser::from_rules_json`), produced by
 //! `gen/extract_rules.lua` into `packs/parser-rules.json`; the core never reads the filesystem.
 
+#![forbid(unsafe_code)]
+
 pub mod db;
 pub mod flags;
 pub mod lit;

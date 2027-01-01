@@ -19,6 +19,8 @@
 //! - [`parity`]: typed `pob2-parity/1` reports and the validator the TS SDK mirrors.
 //! - [`schema`]: JSON Schema generation.
 
+#![forbid(unsafe_code)]
+
 pub mod build;
 pub mod params;
 pub mod parity;

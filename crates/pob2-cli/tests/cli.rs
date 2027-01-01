@@ -726,7 +726,7 @@ fn http_auth_guards_rpc_ws_fixtures_and_report() {
 
 #[test]
 fn http_bind_errors() {
-    for addr in ["0.0.0.0:0", "192.168.1.10:8080", "example.com:80"] {
+    for addr in ["0.0.0.0:0", "172.16.0.10:8080", "example.com:80"] {
         let (code, out, err) = run(&["serve", "--http", addr], None);
         assert_eq!(code, 2, "{addr}");
         assert!(out.is_empty());

@@ -58,6 +58,8 @@
 //! The result is a `pob2-parity/1` [`ParityReport`] validated with
 //! [`pob2_sdk::validate_parity_report`]; a report failing validation is red (`parity.report_invalid`).
 
+#![forbid(unsafe_code)]
+
 pub mod divergences;
 mod gate;
 pub mod phase1;

@@ -28,6 +28,8 @@
 //! Tree input arrives through the self-contained [`tree::TreeInput`]; [`phase1::tree_input`]
 //! fills it from a `pob2_tree::EffectiveTree`.
 
+#![cfg_attr(target_arch = "wasm32", forbid(unsafe_code))]
+
 pub mod affinity;
 pub mod ailments;
 pub mod breakdown;

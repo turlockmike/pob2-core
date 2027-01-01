@@ -63,8 +63,10 @@ def checks():
             ["node", "--test", *(t for t in tests("sdk/ts/test") if t != wasm_test)],
             ["node", "--test", *tests("ui/test")],
             ["node", "ui/check.mjs"]]),
-        "scripts": ("Python tools (offline)", [
+        "scripts": ("Python tools & structural gate (offline)", [
             [py, "tools/ci/check.py", "--selftest"],
+            [py, "tools/ci/check_structure.py"],
+            [py, "-m", "unittest", "tools/ci/test_check_structure.py"],
             [py, "tools/pob2-fetch.py", "--selftest"],
             [py, "tools/test_pob2_fetch.py"],
             [py, "tools/get-pack.py", "--selftest"]]),

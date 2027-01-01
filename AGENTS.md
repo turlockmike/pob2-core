@@ -16,18 +16,25 @@ See also `CONTRIBUTING.md` and `docs/ARCHITECTURE.md` (section 4 maps each conce
 
 ## Core Invariants (Non-Negotiable)
 
-1. **C1 — Pure Cross-Platform Rust:** Core crates (`pob2-data`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-calc`, `pob2-sdk`, `pob2-runtime`) stay zero-IO, zero-network, and WASM-safe.
+1. **C1 — Pure Cross-Platform Rust:** Core crates (`pob2-data`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-calc`, `pob2-encyclopedia`, `pob2-sdk`, `pob2-runtime`) stay zero-IO (beyond `Pack::open`), zero-network, zero-`std::process`, and WASM-safe, with `#![forbid(unsafe_code)]` on all zero-unsafe crates (`wasm32` forbid on `pob2-calc`).
 2. **C2 — Bit-Exact Determinism:** Same `.pack` + `BuildDoc` + query produces identical `f64` outputs across OS, threads, and WASM.
 3. **C3 — Zero Silent Drops:** Emit structured `Diagnostic`s and track intentional PoE2 divergences in `docs/divergences.json`.
-4. **Fix-on-Sight Bug Rule (Non-Negotiable):** Whenever you discover ANY broken code, test, script, or tool in this workspace, diagnose and fix it immediately without asking permission, add a regression test, verify clippy/tests/selftest pass, and report the fix.
-5. **Git Hygiene — Keep `main` Merged & Up to Date:** Never leave verified changes uncommitted or stranded on side branches across sessions. Run clippy/tests/selftest + public-repo hygiene checks, commit cleanly, and keep `main` merged and up to date (never leave dirty working trees behind).
-6. **Zero Hardcoding — Pure Game Rules & Data-Driven Computation (Non-Negotiable):** Never hardcode per-slot mod lists, preferred mod substrings, stat-threshold heuristics, or guessed mechanics. Always read the authoritative game data (`.pack`, `poe2db_1_0.json`, client `.datc64`, exact currency/skill descriptions) first and derive every pool, constraint, and probability directly from game rules and data. The only permitted exception is an explicitly documented upstream game or data bug (tracked in `docs/divergences.json`).
+4. **Structural Discipline & Extract-Before-Extending (Programmatically Enforced by `tools/ci/check_structure.py`):**
+   - Budgets: production `.rs <= 800` non-test lines, test `.rs <= 1,000` lines, `tools/*.py <= 800` lines, `sdk/` & `ui/src/` `.js/.ts/.mjs <= 800` lines, production Rust `fn <= 120` lines, production Python `def <= 100` lines, `0` new `#[allow(clippy::too_many_arguments)]`, `0` new undocumented production `#[allow(...)]` (must carry `// allow: <reason>`).
+   - Legacy monoliths in `tools/ci/structure-ratchet.json` **may only shrink** — CI fails if any ratcheted file or function grows by even 1 line. Extract a submodule first, then run `python tools/ci/check_structure.py --tighten`.
+5. **Fix-on-Sight Bug Rule (Non-Negotiable):** Whenever you discover ANY broken code, test, script, or tool in this workspace, diagnose and fix it immediately without asking permission, add a regression test, verify clippy/tests/selftest pass, and report the fix.
+6. **Git Hygiene — Keep `main` Merged & Up to Date:** Never leave verified changes uncommitted or stranded on side branches across sessions. Run clippy/tests/selftest + structural/hygiene checks, commit cleanly, and keep `main` merged and up to date (never leave dirty working trees behind).
+7. **Zero Hardcoding — Pure Game Rules & Data-Driven Computation (Non-Negotiable):** Never hardcode per-slot mod lists, preferred mod substrings, stat-threshold heuristics, or guessed mechanics. Always read the authoritative game data (`.pack`, `poe2db_1_0.json`, client `.datc64`, exact currency/skill descriptions) first and derive every pool, constraint, and probability directly from game rules and data. The only permitted exception is an explicitly documented upstream game or data bug (tracked in `docs/divergences.json`).
 
 ## Fast Verification Commands
 
 ```powershell
 # Everything CI runs, in one command (needs packs/poe2-1_0.pack for the pack-backed part)
 python tools/ci/check.py
+
+# Structural, C1, boundary & hygiene gate (<1s)
+python tools/ci/check_structure.py --summary
+python -m unittest tools/ci/test_check_structure.py
 
 # Fast core unit tests (~1-3s)
 cargo test -p pob2-model --lib

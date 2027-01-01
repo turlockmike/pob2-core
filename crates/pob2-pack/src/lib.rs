@@ -2,6 +2,8 @@
 //! `tools/pack-exporter/export.lua` → validate → normalise → compile → `packs/*.pack` +
 //! `coverage.json`. Same Raw IR ⇒ byte-identical pack (C2).
 
+#![forbid(unsafe_code)]
+
 pub mod compile;
 pub mod ir;
 pub mod testkit;

@@ -256,3 +256,39 @@ To keep the sweeps fast and 0-ULP bit-exact (benchmarks, measured before the mov
 - **No `HashMap` order leaks:** `ModDB` (`db/mod.rs`, `db/flat_map.rs`) and `Output` (`perform/mod.rs`) use pure-ALU FxHash flat tables internally for `O(1)` lookup, but **every externally visible or `f64`-accumulating iteration must remain sorted or insertion-ordered**.
 - **Preserve `ReadTrace` soundness:** Any new stat, condition, multiplier, or actor read added to `phase2/`, `perform/`, `minions.rs`, `offence/`, or `fulldps.rs` must flow through `ModDB` (or be guarded in `Pass1AttrGuard` / `SweepPass2Cache` / `FullDpsPerformGroup`) so incremental sweep caches remain 0-ULP bit-exact.
 - **Measure & verify 0-ULP bit-identity:** Run `cargo run --release -p pob2-calc --example phase12_profile` (and optional `--features profile-counters`), then verify bit-identity via `cargo test --release -p pob2-calc --test phase6_sweeps`, `cargo test --release -p pob2-calc --test phase12_pipeline`, and `cargo test --release -p pob2-parity --test phase5`.
+
+## 7. Code Structure & Low-Entropy Engineering Standards
+
+Every PR and commit is programmatically gated by `tools/ci/check_structure.py` (wired into `python tools/ci/check.py scripts` and GitHub Actions on Linux, Windows, and macOS).
+
+### Structural Budgets & Ratchet Policy
+
+| Scope | Budget | Policy |
+|---|---|---|
+| Production `.rs` files in `crates/` (non-`#[cfg(test)]` lines) | `<= 800` lines | Ratcheted in `tools/ci/structure-ratchet.json` |
+| Test `.rs` files in `crates/` (`tests/`, `benches/`, `examples/`, `*_tests.rs`) | `<= 1,000` lines | Ratcheted |
+| First-party `.py` files in `tools/` | `<= 800` lines | Ratcheted |
+| First-party `.js` / `.ts` / `.mjs` files in `sdk/` and `ui/src/` | `<= 800` lines | Ratcheted |
+| Production Rust `fn` bodies in `crates/` | `<= 120` lines | Ratcheted |
+| Production Python `def` bodies in `tools/` | `<= 100` lines | Ratcheted |
+| `#[allow(clippy::too_many_arguments)]` in production Rust | `0` new | Ratcheted (group arguments into a typed struct) |
+| Undocumented production `#[allow(...)]` | `0` new | Ratcheted (require `// allow: <reason>` on same or previous line) |
+
+### The Extract-Before-Extending Law
+
+Legacy monoliths recorded in `tools/ci/structure-ratchet.json` **may only shrink — CI fails if any ratcheted file or function grows by even 1 line**. Before adding new behavior to a file or function at its cap:
+
+1. Extract a cohesive submodule or helper function first so the parent shrinks cleanly.
+2. Lock in the improvement by running:
+   ```bash
+   python tools/ci/check_structure.py --tighten
+   python tools/ci/check_structure.py --summary
+   ```
+3. Never hand-edit `tools/ci/structure-ratchet.json` upward; fix the structure instead.
+
+### Hard-Banned Architectural & Hygiene Invariants (Zero Ratchet)
+
+- **C1 Pure Core & `#![forbid(unsafe_code)]`:** Pure zero-unsafe crates (`pob2-data`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-encyclopedia`, `pob2-sdk`, `pob2-runtime`, `pob2-ggpk`, `pob2-pack`, `pob2-parity`) must declare `#![forbid(unsafe_code)]`, and `pob2-calc` must forbid `unsafe_code` on `wasm32` (with native `unsafe` strictly isolated to `crates/pob2-calc/src/sweep/mod.rs`). Core library crates forbid `std::fs` (except `Pack::open` in `crates/pob2-data/src/pack.rs`), `std::net`, and `std::process`.
+- **Core vs. UI Boundary:** `crates/pob2-*` production code must never reference `apps/pob-redux` or `pob-redux.exe` outside the documented `pob2 ui --redux` launcher (`crates/pob2-cli/src/cli/io_cmd.rs`) and divergence verifier (`crates/pob2-parity/src/divergences.rs`).
+- **Single Source of Truth & Zero Hardcoding:** Derive item pools, weights, modifier caps, skill stats, and unique properties (such as Divine-rerollable identity stats from `.datc64` + `.csd`) directly from authoritative game data and the compiled `.pack` — never hardcode per-slot mod lists, preferred substrings, or guessed mechanics.
+- **Public-Repo Hygiene:** Zero personal Windows paths, LAN IPs, or session cookies anywhere in tracked files.

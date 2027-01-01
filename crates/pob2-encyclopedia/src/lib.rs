@@ -13,6 +13,8 @@
 //! assert_eq!(warn.status, Status::PoE1Only);
 //! ```
 
+#![forbid(unsafe_code)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
