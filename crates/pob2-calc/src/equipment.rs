@@ -556,7 +556,8 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
                 st.diagnostics.push(Diagnostic::info("item.jewel_socket_unavailable", CAP05, &env_slot, "jewel socket node is not allocated"));
                 continue;
             }
-            if let (Some(limit), false) = (parsed.limit, ignore_limits) {
+            let limit = parsed.limit.or_else(|| (parsed.title.as_deref() == Some("Grand Spectrum")).then_some(3));
+            if let (Some(limit), false) = (limit, ignore_limits) {
                 let key = if parsed.base.sub_type.as_deref() == Some("Timeless") { "Historic".to_string() } else { parsed.title.clone().unwrap_or_default() };
                 let n = jewel_limits.entry(key.clone()).or_insert(0);
                 if *n >= limit {
@@ -658,6 +659,9 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
             }
         }
         st.multipliers.insert(format!("RunesSocketedIn{slot}"), socketed);
+        if item_type == "Jewel" && parsed.title.as_deref() == Some("Grand Spectrum") {
+            bump(&mut st.multipliers, "GrandSpectrum", 1.0);
+        }
         if item_type == "Jewel" && parsed.base.sub_type.as_deref() == Some("Abyss") {
             let cond = format!("Have{}", parsed.base_name.replace(' ', ""));
             if !st.conditions.get(&cond).copied().unwrap_or(false) {
@@ -703,12 +707,7 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
         } else if resolved.name.contains("Kalandra's Touch") {
             let corrupted_key = if resolved.corrupted { ("CorruptedItem", -1.0) } else { ("NonCorruptedItem", 1.0) };
             bump(&mut st.multipliers, corrupted_key.0, corrupted_key.1);
-            let other = match slot.as_str() {
-                "Ring 1" => Some("Ring 2"),
-                "Ring 2" => Some("Ring 1"),
-                _ => None,
-            };
-            let other = other.and_then(|o| chosen.iter().find(|c| c.env_slot == o)).filter(|c| !c.parsed.name.contains("Kalandra's Touch"));
+            let other = crate::affinity::opposite_ring(&slot).and_then(|o| chosen.iter().find(|c| c.env_slot == o)).filter(|c| !c.parsed.name.contains("Kalandra's Touch"));
             if let Some(o) = other {
                 let copied: Vec<Mod> = o.parsed.resolve(num, st.can_use_bonded).mods.iter().filter(|m| !has_socketed_in(m)).map(|m| with_source(m, &resolved.mod_source)).collect();
                 st.item_mods.extend(scale_mods(&copied, scale));

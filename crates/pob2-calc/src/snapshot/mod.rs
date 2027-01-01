@@ -1163,7 +1163,7 @@ fn compute_plain_jewels(effective: &EffectiveTree, tree_input: &TreeInput, equip
             || slot.item.requirements.str != 0.0
             || slot.item.requirements.dex != 0.0
             || slot.item.requirements.int != 0.0
-            || slot.item.name.starts_with("The Adorned")
+            || slot.item.name.starts_with("The Adorned") || slot.parsed.title.as_deref() == Some("Grand Spectrum")
             || slot.item.runes.iter().take(slot.item.socket_count).any(|r| !r.is_empty() && r != "None")
         {
             continue;

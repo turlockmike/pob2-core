@@ -57,12 +57,31 @@ fn own_lines(item: &ParsedItem) -> impl Iterator<Item = &crate::item::ItemLine> 
     item.lines.iter().filter(|l| matches!(l.section, LineSection::Implicit | LineSection::Explicit))
 }
 
+/// Opposite ring slot mirrored by `Kalandra's Touch` (`Ring 1` <-> `Ring 2`).
+pub(crate) fn opposite_ring(slot: &str) -> Option<&'static str> {
+    match slot {
+        "Ring 1" => Some("Ring 2"),
+        "Ring 2" => Some("Ring 1"),
+        _ => None,
+    }
+}
+
 /// Multipliers of the equipped items, and the slots whose tags had to be inferred.
 pub fn item_tag_multipliers(items: &[EquippedSlot]) -> (BTreeMap<String, f64>, Vec<String>) {
     let mut out = BTreeMap::new();
     let mut inferred = Vec::new();
     for slot in items.iter().filter(|s| !matches!(s.parsed.base.item_type.as_str(), "Jewel" | "Flask" | "Charm")) {
-        let item = &slot.parsed;
+        let item = if slot.parsed.name.contains("Kalandra's Touch") {
+            let Some(other) = opposite_ring(&slot.slot)
+                .and_then(|o| items.iter().find(|s| s.slot == o))
+                .filter(|s| !s.parsed.name.contains("Kalandra's Touch"))
+            else {
+                continue;
+            };
+            &other.parsed
+        } else {
+            &slot.parsed
+        };
         let mut count = |name: String| *out.entry(name).or_insert(0.0) += 1.0;
         if item.modifier_tags.is_empty() && own_lines(item).next().is_some() {
             inferred.push(slot.slot.clone());
