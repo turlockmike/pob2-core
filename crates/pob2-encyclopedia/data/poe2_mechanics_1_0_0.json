@@ -1059,7 +1059,7 @@
         {
           "claim": "Base active trap limit is 5 traps (outdated 1.0.0 value)",
           "match_all": [
-            "trap",
+            "trap limit|active trap|traps|max trap|maximum trap",
             "limit|max|active",
             "5|five"
           ],
@@ -1578,7 +1578,7 @@
         {
           "claim": "Remnants of Kalguur restore Life, Mana or Energy Shield",
           "match_all": [
-            "kalguur",
+            "remnants of kalguur|kalguur remnant",
             "es|energy shield|life|mana"
           ],
           "unless": [
@@ -1881,7 +1881,7 @@
             "implicit|rune|fractured|unique|ventor"
           ],
           "unless": [
-            "cannot|not|only explicit"
+            "cannot|not|only explicit|unfractured|never"
           ],
           "correction": "Void Flux only targets unfractured explicit single-element resistances on uncorrupted rare items (never implicits, socketed runes, fractured mods, or uniques)."
         }
